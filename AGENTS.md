@@ -1,0 +1,54 @@
+## Project Overview
+
+Literature is an original online multiplayer card game application that will support human players, AI agents, private multiplayer rooms, and future player accounts.
+
+## Architecture
+
+- React and TypeScript provide the frontend.
+- Convex is the authoritative application backend and database.
+- Game logic will eventually be implemented as an independent, deterministic game engine.
+- The machine learning pipeline will be developed separately.
+- Do not introduce additional backend frameworks without explicit approval.
+
+## Development Standards
+
+- Use strict TypeScript.
+- Prefer clear, modular and maintainable implementations.
+- Avoid unnecessary abstractions.
+- Do not duplicate business logic.
+- Prefer explicit types over any.
+- Keep presentation and application logic separate.
+- Use descriptive names for functions, components and variables.
+- Do not introduce dependencies without justification.
+- Do not manually modify generated files.
+
+## Game Development Rules
+
+- [docs/RULES.md](docs/RULES.md) is the authoritative source of game rules.
+- Never invent or assume unspecified game mechanics.
+- The backend must be authoritative for gameplay state.
+- The frontend must never receive unauthorized hidden card information.
+- Human and AI players must follow the same game rules.
+- Gameplay logic must remain independent of UI components.
+
+## Security
+
+- Never commit secrets.
+- Validate backend inputs.
+- Enforce authorization on the backend.
+- Never trust client-supplied game state.
+- Never expose private game information to unauthorized players.
+
+## Agent Workflow
+
+Before implementing a feature:
+
+1. Read AGENTS.md and relevant project documentation.
+2. Inspect the existing code.
+3. Identify the intended scope.
+4. Request clarification for unresolved architectural or gameplay decisions.
+5. Implement only the requested functionality.
+6. Run relevant validation commands.
+7. Report changed files, verification results and remaining limitations.
+
+Do not commit, push, deploy, or modify production resources without explicit authorization.
