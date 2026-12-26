@@ -4,7 +4,15 @@
 **Ruleset:** [RULES.md](RULES.md) v1.1  
 **Flow reference:** [GAME_FLOWS.md](GAME_FLOWS.md)  
 **Implementation:** Pure TypeScript  
-**Status:** Proposed technical contract for implementation. This document does not change the approved gameplay rules.
+**Status:** Implemented engine contract for `@literature/game-engine`. This document does not change the approved gameplay rules.
+
+**Approved decisions (2026-12-25):** The project owner approved five interpretations, recorded in the sections named below. A4 is stricter than RULES.md 7.3; RULES.md is unchanged until that wording is separately approved.
+
+- **A1.** `currentPublicEvent` shows the outcome of a transition, not the turn start (Section 7).
+- **A2.** A voting round ends as soon as all three ballots are in without a majority (Sections 8.9 and 8.10).
+- **A3.** `latestRequest` stays visible until the next accepted request (Section 12.2).
+- **A4.** Naming an empty-handed teammate as a declared owner is rejected (Sections 8.4 and 8.5).
+- **A5.** A random fallback is announced as random, without the pool (Sections 7 and 9.2).
 
 ## 1. Purpose and Architecture
 
@@ -75,13 +83,9 @@ export type SeatIndex = 0 | 1 | 2 | 3 | 4 | 5
 export type SetId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 export type Suit = 'S' | 'C' | 'H' | 'D'
 export type Rank =
-  | '2' | '3' | '4' | '5' | '6' | '7' | '8'
-  | '9' | '10' | 'J' | 'Q' | 'K' | 'A'
+  '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A'
 
-export type CardId =
-  | `${Suit}:${Rank}`
-  | 'JOKER:RED'
-  | 'JOKER:BLACK'
+export type CardId = `${Suit}:${Rank}` | 'JOKER:RED' | 'JOKER:BLACK'
 
 export type GameId = string
 export type ActionId = string
@@ -110,17 +114,17 @@ Card assets and display names are outside the engine. The card ID must not chang
 
 ### 2.2 Immutable catalog
 
-| Set | Name | Membership |
-| --- | --- | --- |
-| 1 | Low Spades | S:2 through S:7 |
-| 2 | Low Clubs | C:2 through C:7 |
-| 3 | Low Hearts | H:2 through H:7 |
-| 4 | Low Diamonds | D:2 through D:7 |
-| 5 | High Spades | S:9, S:10, S:J, S:Q, S:K, S:A |
-| 6 | High Clubs | C:9, C:10, C:J, C:Q, C:K, C:A |
-| 7 | High Hearts | H:9, H:10, H:J, H:Q, H:K, H:A |
-| 8 | High Diamonds | D:9, D:10, D:J, D:Q, D:K, D:A |
-| 9 | Eights and Jokers | C:8, H:8, D:8, S:8, JOKER:RED, JOKER:BLACK |
+| Set | Name              | Membership                                 |
+| --- | ----------------- | ------------------------------------------ |
+| 1   | Low Spades        | S:2 through S:7                            |
+| 2   | Low Clubs         | C:2 through C:7                            |
+| 3   | Low Hearts        | H:2 through H:7                            |
+| 4   | Low Diamonds      | D:2 through D:7                            |
+| 5   | High Spades       | S:9, S:10, S:J, S:Q, S:K, S:A              |
+| 6   | High Clubs        | C:9, C:10, C:J, C:Q, C:K, C:A              |
+| 7   | High Hearts       | H:9, H:10, H:J, H:Q, H:K, H:A              |
+| 8   | High Diamonds     | D:9, D:10, D:J, D:Q, D:K, D:A              |
+| 9   | Eights and Jokers | C:8, H:8, D:8, S:8, JOKER:RED, JOKER:BLACK |
 
 Define one immutable catalog indexed by CardId and one derived index from SetId to its six card IDs.
 
@@ -149,10 +153,7 @@ export interface PlayerHand {
   readonly cards: readonly CardId[]
 }
 
-export type DeclarationOutcome =
-  | 'correct'
-  | 'incorrect'
-  | 'assignment_timeout'
+export type DeclarationOutcome = 'correct' | 'incorrect' | 'assignment_timeout'
 
 export interface SetAward {
   readonly setId: SetId
@@ -321,7 +322,7 @@ PublicEvent is specified in Section 7. It contains only information safe for all
 
 ## 4. Engine Public API
 
-The public package entry point should expose the following contracts. These are implementation targets, not existing executable code.
+The host package entry `@literature/game-engine` exposes the following contracts.
 
 ```ts
 export interface InitializeGameInput {
@@ -369,9 +370,7 @@ export function getLegalActions(
   nowMs: Millis,
 ): LegalActionsView
 
-export function getPublicState(
-  state: GameState,
-): PublicGameView
+export function getPublicState(state: GameState): PublicGameView
 
 export function getPlayerObservation(
   state: GameState,
@@ -390,9 +389,7 @@ export function getCurrentDeadline(
 export function isGameFinished(state: GameState): boolean
 ```
 
-These are declaration-style signatures to be implemented, not a TypeScript file to paste without function bodies. Supporting return types are specified in the following sections.
-
-The public package should separate internal authoritative APIs from safe observation types if imported by a client. The frontend never receives GameState.
+Supporting return types are specified in the following sections. The host export provides these functions. The client export `./client` provides observation types and catalog utilities. The frontend never receives `GameState`.
 
 ## 5. Commands and Action Payloads
 
@@ -405,10 +402,17 @@ export type Assignment = {
 }
 
 export type PlayerAction =
-  | { readonly type: 'REQUEST_CARD'; readonly cardId: CardId; readonly targetId: PlayerId }
+  | {
+      readonly type: 'REQUEST_CARD'
+      readonly cardId: CardId
+      readonly targetId: PlayerId
+    }
   | { readonly type: 'START_DECLARATION' }
   | { readonly type: 'SELECT_SET'; readonly setId: SetId }
-  | { readonly type: 'SUBMIT_DECLARATION'; readonly assignments: readonly Assignment[] }
+  | {
+      readonly type: 'SUBMIT_DECLARATION'
+      readonly assignments: readonly Assignment[]
+    }
   | { readonly type: 'SELECT_TEAMMATE'; readonly teammateId: PlayerId }
   | { readonly type: 'INITIATE_ENDGAME_VOTE'; readonly setId: SetId }
   | { readonly type: 'VOLUNTEER' }
@@ -443,17 +447,17 @@ Only the system actor can submit TIMER_EXPIRED. The phase token identifies the e
 
 ### 5.2 Action-phase permission matrix
 
-| Action | Required phase | Authorized actor |
-| --- | --- | --- |
-| REQUEST_CARD | question | Active player |
-| START_DECLARATION | question | Active player |
-| SELECT_SET | set_selection | Declarer |
-| SUBMIT_DECLARATION | assignment | Designated declarer |
-| SELECT_TEAMMATE | teammate_selection | Outgoing player |
-| INITIATE_ENDGAME_VOTE | endgame_idle | Eligible holder on remaining team |
-| VOLUNTEER | endgame_vote | Eligible holder on remaining team |
-| CAST_VOTE | turn_vote or endgame_vote | Member of voting team |
-| TIMER_EXPIRED | Any phase with a deadline | Trusted system actor |
+| Action                | Required phase            | Authorized actor                  |
+| --------------------- | ------------------------- | --------------------------------- |
+| REQUEST_CARD          | question                  | Active player                     |
+| START_DECLARATION     | question                  | Active player                     |
+| SELECT_SET            | set_selection             | Declarer                          |
+| SUBMIT_DECLARATION    | assignment                | Designated declarer               |
+| SELECT_TEAMMATE       | teammate_selection        | Outgoing player                   |
+| INITIATE_ENDGAME_VOTE | endgame_idle              | Eligible holder on remaining team |
+| VOLUNTEER             | endgame_vote              | Eligible holder on remaining team |
+| CAST_VOTE             | turn_vote or endgame_vote | Member of voting team             |
+| TIMER_EXPIRED         | Any phase with a deadline | Trusted system actor              |
 
 No PASS_TURN, CANCEL_DECLARATION, CHANGE_LOCKED_SET, FORCE_WIN, or direct transfer action exists.
 
@@ -510,8 +514,7 @@ export interface EngineError {
 }
 
 export type ValidationResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: EngineError }
+  { readonly ok: true } | { readonly ok: false; readonly error: EngineError }
 
 export interface InvariantViolation {
   readonly code: string
@@ -531,31 +534,35 @@ Commands represent intent. Domain events represent authoritative facts after an 
 
 Define a discriminated union of domain events with at least the following event types and payloads:
 
-| Domain event | Internal payload |
-| --- | --- |
-| GAME_INITIALIZED | Game ID, starting player, roster; private deal available in state |
-| CARD_REQUEST_RESOLVED | Requester, target, card, success/failure |
-| TURN_STARTED | Active player, deadline |
-| SET_SELECTION_STARTED | Declarer, deadline |
-| SET_SELECTION_CANCELLED | Declarer, elapsed time, remaining question time |
-| SET_LOCKED | Set ID, normal/endgame mode |
-| ASSIGNMENT_STARTED | Declarer, locked set, deadline |
-| DECLARATION_RESOLVED | Declarer, set, outcome, winning team |
-| SET_AWARDED | Set ID, winning team |
-| SCORE_UPDATED | Derived team scores |
-| TEAMMATE_SELECTION_REQUIRED | Outgoing player |
-| QUESTION_TIMED_OUT | Previous active player |
-| VOTE_ROUND_STARTED | Purpose, voting team, round, deadline |
-| VOLUNTEER_REGISTERED | Player, locked set |
-| VOTE_CAST | Voter, selected candidate, round |
-| VOTE_ROUND_FAILED | Round |
-| VOTE_RESOLVED | Selected player; majority or random fallback |
-| ENDGAME_STARTED | Remaining team |
-| GAME_FINISHED | Winner and final scores |
+| Domain event                | Internal payload                                                  |
+| --------------------------- | ----------------------------------------------------------------- |
+| GAME_INITIALIZED            | Game ID, starting player, roster; private deal available in state |
+| CARD_REQUEST_RESOLVED       | Requester, target, card, success/failure                          |
+| TURN_STARTED                | Active player, deadline                                           |
+| SET_SELECTION_STARTED       | Declarer, deadline                                                |
+| SET_SELECTION_CANCELLED     | Declarer, elapsed time, remaining question time                   |
+| SET_LOCKED                  | Set ID, normal/endgame mode                                       |
+| ASSIGNMENT_STARTED          | Declarer, locked set, deadline                                    |
+| DECLARATION_RESOLVED        | Declarer, set, outcome, winning team                              |
+| SET_AWARDED                 | Set ID, winning team                                              |
+| SCORE_UPDATED               | Derived team scores                                               |
+| TEAMMATE_SELECTION_REQUIRED | Outgoing player                                                   |
+| QUESTION_TIMED_OUT          | Previous active player                                            |
+| VOTE_ROUND_STARTED          | Purpose, voting team, round, deadline                             |
+| VOLUNTEER_REGISTERED        | Player, locked set                                                |
+| VOTE_CAST                   | Voter, selected candidate, round                                  |
+| VOTE_ROUND_FAILED           | Round                                                             |
+| VOTE_RESOLVED               | Selected player; majority or random fallback                      |
+| ENDGAME_STARTED             | Remaining team                                                    |
+| GAME_FINISHED               | Winner and final scores                                           |
 
 Private traces may include authoritative information needed for secure debugging or replay, but those traces are not returned to participants.
 
 PublicEvent is a separately defined, sanitized union for the latest permitted status: turn start, selection opened/cancelled, set locked, assignment started, declaration result, teammate selection required, voting status, endgame started, or game finished. Public request information is held in latestRequest. Do not include an event list, exact pre-declaration owners, hidden candidate pools, or unsubmitted assignments.
+
+**A1.** When a transition emits several events, `currentPublicEvent` shows the outcome, not the turn start: the declaration result, vote result, selection cancellation, or endgame start. `phase` already shows whose turn it is. If a declaration also starts the endgame, the declaration result is published and `phase` shows the endgame. If the declaration ends the game, the published event is game finished and it carries the last declaration result.
+
+**A5.** `VOTE_RESOLVED` and the public vote result name the chosen player and whether the choice was by majority or by random fallback. They never include the fallback pool, its size, or other holders.
 
 A vote event may expose the aggregate tally and voluntary candidates, not private eligibility. Do not expose individual ballots of other voters as a permanent reference. Each voter may see their own ballot.
 
@@ -618,7 +625,9 @@ Requires set_selection, designated declarer, valid unresolved SetId, one or more
 1. Lock the selected set by entering assignment mode normal with that set ID.
 2. Start a fresh 60-second assignment deadline.
 3. Emit SET_LOCKED and ASSIGNMENT_STARTED.
-4. Produce private assignment options: all self-owned cards are fixed to self; each other card may be assigned to either teammate.
+4. Produce private assignment options: all self-owned cards are fixed to self; each other card may be assigned to a teammate who holds at least one card.
+
+**A4.** An empty-handed teammate is not offered as an owner. If both teammates are empty-handed and the declarer lacks a card of the locked set, no legal submission exists; the set is awarded to the opponents when the 60-second assignment timer expires. Selecting such a set remains legal under RULES 7.1.
 
 Do not persist interactive assignment drafts in the core engine. The UI or simulator may construct a complete submission locally; editing a draft never refreshes a deadline.
 
@@ -634,6 +643,7 @@ Structural checks:
 - Every asserted owner is a member of the declarer's team.
 - All cards actually held by the declarer in the set are assigned to the declarer.
 - No other card is assigned to the declarer.
+- **A4.** No card is assigned to a teammate whose hand is empty. Such a submission is rejected as `INVALID_ASSIGNMENT`.
 
 Do not validate other players' private ownership while editing a draft. Only evaluate ownership after accepting a complete structurally legal submission.
 
@@ -682,20 +692,22 @@ Requires turn_vote or endgame_vote, voter on the voting team, open round and no 
 
 Record one ballot without resetting deadline. Emit VOTE_CAST. If a candidate has two valid votes, resolve the selection immediately in this same transition. Otherwise keep current phase ID and timer.
 
+**A2.** If the third ballot is recorded and no candidate has two votes, the round fails in the same transition. Rounds 1 and 2 start the next round with a fresh 60-second deadline, cleared ballots and a new phase ID. Round 3 proceeds to random fallback. A round with one or two ballots and no majority still runs until its deadline. A2 can only change the outcome when three candidates each receive one vote, because any smaller field gives some candidate two votes. The third ballot may consume randomness; if the tape is too short, return `RANDOMNESS_EXHAUSTED`, record no ballot, and allow the same command to be retried.
+
 ### 8.10 TIMER_EXPIRED
 
 Requires matching phase ID, trusted system actor, and nowMs at or after that phase's deadline.
 
-| Phase | Expiration behavior |
-| --- | --- |
-| question | End current turn; begin opponent vote round 1; no score or transfers |
-| set_selection | Cancel before lock, deduct elapsed selection time from saved question time, resume with positive remainder or enter opponent vote |
-| assignment | Settle locked set as assignment_timeout; award opposing team and remove six cards |
-| turn_vote | If round 1 or 2, clear ballots and start next 60-second round; after round 3 select random eligible candidate |
-| endgame_vote | Same round behavior; after round 3 select random actual eligible holder of locked set, even without volunteers |
-| teammate_selection | No deadline; reject timeout |
-| endgame_idle | No deadline; reject timeout |
-| finished | Reject or ignore stale event; no changes |
+| Phase              | Expiration behavior                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| question           | End current turn; begin opponent vote round 1; no score or transfers                                                                                                               |
+| set_selection      | Cancel before lock, deduct elapsed selection time from saved question time, resume with positive remainder or enter opponent vote                                                  |
+| assignment         | Settle locked set as assignment_timeout; award opposing team and remove six cards                                                                                                  |
+| turn_vote          | If round 1 or 2, clear ballots and start next 60-second round; after round 3 select random eligible candidate. A2 also ends a round early when the third ballot leaves no majority |
+| endgame_vote       | Same round behavior; after round 3 select random actual eligible holder of locked set, even without volunteers. A2 applies the same way                                            |
+| teammate_selection | No deadline; reject timeout                                                                                                                                                        |
+| endgame_idle       | No deadline; reject timeout                                                                                                                                                        |
+| finished           | Reject or ignore stale event; no changes                                                                                                                                           |
 
 Late callbacks for replaced timers must not cause duplicate effects. Section 10 defines the exact time arithmetic.
 
@@ -731,6 +743,10 @@ When majority is reached or random fallback is drawn:
 - Do not introduce the initial 10-second selection phase into endgame, because the set is already locked.
 
 When a new vote round begins, clear previous ballots and create a new phase ID and deadline. Keep the endgame locked set and volunteers for the duration of its voting session. There is no additional volunteer timer beyond that round's voting deadline.
+
+**A2.** A new round, or a round-3 fallback, also begins when the third ballot is recorded without a majority.
+
+**A5.** The public result of a random selection states that it was random and names only the chosen player.
 
 ### 9.3 Progression priority
 
@@ -775,14 +791,14 @@ If set selection starts with saved remaining question time R:
 
 Examples:
 
-| Saved question time | Selection outcome | Result |
-| --- | --- | --- |
-| 22,000 ms | Expires after 10,000 | Resume with 12,000 ms |
-| 10,000 ms | Expires | Immediate opponent vote |
-| 6,000 ms | Expires | Immediate opponent vote |
-| 6,000 ms | Valid selection at 8,000 ms | Begin full 60-second assignment |
-| Any | Invalid selection before deadline | Same selection timer |
-| Any | Valid set selected, then assignment expires | Opponent awarded locked set |
+| Saved question time | Selection outcome                           | Result                          |
+| ------------------- | ------------------------------------------- | ------------------------------- |
+| 22,000 ms           | Expires after 10,000                        | Resume with 12,000 ms           |
+| 10,000 ms           | Expires                                     | Immediate opponent vote         |
+| 6,000 ms            | Expires                                     | Immediate opponent vote         |
+| 6,000 ms            | Valid selection at 8,000 ms                 | Begin full 60-second assignment |
+| Any                 | Invalid selection before deadline           | Same selection timer            |
+| Any                 | Valid set selected, then assignment expires | Opponent awarded locked set     |
 
 The fourth row follows the independent 10-second selection window in RULES.md: the question timer remains suspended while choosing; deduction is applied on cancellation. A valid selection can therefore commit during the 10 seconds even if fewer than 10 seconds remained on the question timer.
 
@@ -872,6 +888,8 @@ Use legal kind none when the viewer cannot act, the game is finished or an appli
 
 Assignment options are generated from the declarer's own cards and teammate IDs, not true hidden owners. A complete incorrect allocation remains a legal submission. The observer must never receive a hint indicating which remaining assignment is correct.
 
+**A4.** `ownerOptions` lists only teammates who hold at least one card. An empty-handed teammate is omitted.
+
 For endgame voting, list volunteers only. canVolunteer is a private capability for the requesting viewer, not a public eligibility list. Do not expose unselected eligible fallback holders.
 
 ### 12.2 Public game view
@@ -910,18 +928,20 @@ export interface PlayerObservation {
 
 PublicPhaseView is an explicit sanitized union derived from GamePhase. Its allowed fields are described below. Do not implement it by spreading authoritative phase data.
 
-| Phase | Public fields beyond kind and phase ID |
-| --- | --- |
-| question | Active player, absolute deadline |
-| set_selection | Declarer, selection deadline; no eligible-set list or saved private choice |
-| assignment | Declarer, locked set, mode and assignment deadline |
-| teammate_selection | Outgoing player |
-| turn_vote | Voting team, round, deadline, public eligible candidates and aggregate tally |
-| endgame_idle | Remaining team |
-| endgame_vote | Remaining team, locked set, round, deadline, voluntary candidates and aggregate tally |
-| finished | Winning team |
+| Phase              | Public fields beyond kind and phase ID                                                |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| question           | Active player, absolute deadline                                                      |
+| set_selection      | Declarer, selection deadline; no eligible-set list or saved private choice            |
+| assignment         | Declarer, locked set, mode and assignment deadline                                    |
+| teammate_selection | Outgoing player                                                                       |
+| turn_vote          | Voting team, round, deadline, public eligible candidates and aggregate tally          |
+| endgame_idle       | Remaining team                                                                        |
+| endgame_vote       | Remaining team, locked set, round, deadline, voluntary candidates and aggregate tally |
+| finished           | Winning team                                                                          |
 
 All current timers are public display data; the host may provide current authoritative time separately. finalHands must remain null until finished, then contain all remaining hands. Every participant also receives their own current hand separately.
+
+**A3.** `latestRequest` remains visible until the next accepted request, including while a declaration or vote is in progress. A rejected request does not replace it.
 
 ### 12.3 Projection and no-history requirements
 
@@ -976,8 +996,8 @@ Architectural constraints for the adapter:
 - Randomness and timestamps must be determined by a trusted, runtime-compatible adapter and kept stable for a retried logical command as needed. Do not assume a particular Convex runtime API; verify it against the installed package.
 - Schedule deadline transitions using trusted system operations and phase IDs.
 - Never serialize engine private state or events into public queries.
-- Store state in the database using JSON-compatible representations. Exact table layout is deferred to DATABASE.md.
-- All application authorization (guest credentials, membership, request limits and authenticated seat lookup) belongs at the Convex boundary and is defense-in-depth with engine actor checks.
+- Store state in the database using JSON-compatible representations. Exact table layout is specified in [CONVEX.md](CONVEX.md).
+- All application authorization (authenticated accounts, membership, request limits and authenticated seat lookup) belongs at the Convex boundary and is defense-in-depth with engine actor checks. Confirmed account and room decisions are in [CONVEX.md](CONVEX.md).
 - No additional FastAPI or Node HTTP server is required for game engine integration.
 
 The simulator invokes initializeGame and applyAction directly rather than running Convex in every training loop.
@@ -1020,6 +1040,7 @@ Validate these at initialization and after each accepted transition. Treat viola
 - Votes target candidates permitted for their purpose.
 - Vote round is 1, 2 or 3.
 - A majority is consumed by the same transition that records it.
+- **A2.** Three recorded ballots without a majority cannot remain in an open round.
 - Invalid or duplicate actions cannot modify state.
 - A declaration resolution returns exactly one newly awarded set, even if multiple outcome events are emitted.
 - Terminal state cannot be changed by stale actions.
@@ -1054,86 +1075,67 @@ The Node simulator can eventually provide JSON-compatible reset, step, observe a
 
 For training, one may simulate deterministic time increments or timer expiration cases. Do not bypass the engine phase checks or implement a simplified incompatible ruleset without explicitly versioning it.
 
-## 16. Proposed Package Structure
+## 16. Package Structure
 
-Start with one engine package and minimal modules; decompose only as responsibilities become substantial.
+The implemented package is `@literature/game-engine`. Validation, requests, declarations, voting, lifecycle, and timers live in `transition.ts` rather than separate modules.
 
 ```text
-packages/
-└── game-engine/
-    ├── package.json
-    ├── tsconfig.json
-    ├── src/
-    │   ├── index.ts
-    │   ├── types.ts
-    │   ├── ruleset.ts
-    │   ├── catalog.ts
-    │   ├── initialize.ts
-    │   ├── queries.ts
-    │   ├── actions.ts
-    │   ├── validation.ts
-    │   ├── transition.ts
-    │   ├── requests.ts
-    │   ├── declarations.ts
-    │   ├── voting.ts
-    │   ├── lifecycle.ts
-    │   ├── timers.ts
-    │   ├── randomness.ts
-    │   ├── events.ts
-    │   ├── observations.ts
-    │   └── invariants.ts
-    └── tests/
-        ├── catalog.test.ts
-        ├── initialization.test.ts
-        ├── requests.test.ts
-        ├── declarations.test.ts
-        ├── timers.test.ts
-        ├── voting.test.ts
-        ├── endgame.test.ts
-        ├── observations.test.ts
-        └── simulation.test.ts
+packages/game-engine/
+  package.json            exports "." (host) and "./client"
+  tsconfig.json
+  src/
+    index.ts  client.ts  types.ts  client-types.ts
+    ruleset.ts  catalog.ts  initialize.ts  queries.ts
+    actions.ts  transition.ts  copy.ts  time.ts
+    randomness.ts  events.ts  observations.ts  invariants.ts
+  sim/                    not exported
+  tests/
+  mutants/
+  bench/
 ```
 
-Package layout must fit the repository's chosen workspace/package manager. Do not migrate package managers solely for this module. The engine public entry point exposes types and pure functions. Package boundaries should be verified against the installed Convex bundler when integrating; no framework-specific imports are allowed in the engine.
+The host export `.` provides the nine functions in section 4, `GameState`, domain events, trusted context, ruleset constants, and catalog helpers. The client export `./client` provides observation types, ruleset constants, and catalog utilities, and does not expose `GameState` or transition functions. The package uses the repository's npm workspaces. Package boundaries still need verification against the installed Convex bundler when integrating; no framework-specific imports are allowed in the engine.
 
 ## 17. Implementation Steps and Acceptance Tests
 
 ### 17.1 Milestones
 
-| Step | Implementation | Completion criterion |
-| --- | --- | --- |
-| 1 | Domain types, ruleset, catalog | 54 unique cards and correct nine sets |
-| 2 | Immutable state and selectors | Single ownership source, derived scores and counts |
-| 3 | Initialization and randomness | Seeded shuffle, deals and starter are reproducible |
-| 4 | Normal request transitions | Success/failure/invalid behavior passes tests |
-| 5 | Set selection and assignment | Both timers, locking, success/failure and penalties work |
-| 6 | Settlement and lifecycle | Empty hands, endgame entry, five-point victory behave correctly |
-| 7 | Voting and timer dispatch | Three-round logic, fallback, phase guards and expiry tests pass |
-| 8 | Endgame | Locking, volunteering, sequential declarations and empty-team victory pass |
-| 9 | Observation and legal actions | No private data leaks; humans and AI use same action rules |
-| 10 | Simulation and invariant testing | Seeded complete matches and replay succeed |
-| 11 | Convex integration | Implement separately only after engine validation |
+| Step | Implementation                   | Completion criterion                                                       |
+| ---- | -------------------------------- | -------------------------------------------------------------------------- |
+| 1    | Domain types, ruleset, catalog   | 54 unique cards and correct nine sets                                      |
+| 2    | Immutable state and selectors    | Single ownership source, derived scores and counts                         |
+| 3    | Initialization and randomness    | Seeded shuffle, deals and starter are reproducible                         |
+| 4    | Normal request transitions       | Success/failure/invalid behavior passes tests                              |
+| 5    | Set selection and assignment     | Both timers, locking, success/failure and penalties work                   |
+| 6    | Settlement and lifecycle         | Empty hands, endgame entry, five-point victory behave correctly            |
+| 7    | Voting and timer dispatch        | Three-round logic, fallback, phase guards and expiry tests pass            |
+| 8    | Endgame                          | Locking, volunteering, sequential declarations and empty-team victory pass |
+| 9    | Observation and legal actions    | No private data leaks; humans and AI use same action rules                 |
+| 10   | Simulation and invariant testing | Seeded complete matches and replay succeed                                 |
+| 11   | Convex integration               | Implement separately only after engine validation                          |
 
-Use Vitest for engine unit and integration tests. Property-based testing is recommended for random legal action sequences and conservation checks; introduce a dependency only when useful. Python is not required for the first ten milestones.
+Milestones 1 through 10 are implemented in `@literature/game-engine`. Milestone 11 remains later work.
+
+Use Vitest for engine unit and integration tests. Property-based tests cover random legal action sequences and conservation checks. Python is not required for the first ten milestones.
 
 ### 17.2 Required acceptance scenarios
 
-| Test group | Cases that must pass |
-| --- | --- |
-| Initialization | Duplicate seat or player rejected; invalid team sizes rejected; fixed canonical catalog; 6 hands of 9; unbiased-random selection mechanism; same tape gives same deal |
-| Requests | Success retains turn; failure transfers turn; one card transferred only; opponent's last card; ninth-set requests; held card, teammate, empty opponent and unrelated set rejected |
-| Normal declaration eligibility | Out-of-turn, empty hand, unknown set, resolved set, and zero possession rejected; only actual eligible sets exposed privately |
-| Set selection | Selection starts 10 seconds; no premature lock; valid lock begins 60 seconds; invalid selection keeps deadline; cancellation 22s to 12s; cancellation 6s to timeout; selection accepted at 9,999 ms, rejected at 10,000 ms |
-| Assignment | Six exact distinct cards; every declared owner teammate/self; self-owned mapping fixed; strategically wrong but structurally valid input resolves incorrect; malformed input rejected without hint; 60-second deadline; no switch/cancel |
-| Settlement | Correct set awarded to declaring team; incorrect/timeout to opponent; cards removed from all actual owners; one point per set; no duplicate award |
-| Normal lifecycle | Same declarer starts fresh 30 seconds when still nonempty; choose eligible teammate when outgoing empty; both-team/nonempty guard; team empty enters endgame |
-| Voting | 2 votes immediately resolve; one vote per voter; empty-handed voter allowed; invalid/noneligible candidate rejected; round resets ballots; three unresolved 60-second rounds; random eligible fallback |
-| Endgame | First initiation locks set; nonholder rejects; private volunteers; no volunteers can fall back to actual holder; sequential locks; no extra selection timer; 60-second assignment; empty team can win from incorrect declaration |
-| Terminal | All scores 5-0 through 5-4 and reversed; winner check before additional transfer or vote; unresolved cards remain in hands; no further actions; final reveal only when finished |
-| Timing and concurrency | Expired actions rejected at exact equality; obsolete timer callback ignored; same-phase vote does not reset timer; rejected input no reset; duplicate and racing commands handled atomically by host |
-| Privacy | Hidden-owner permutation consistent with own hand/public counts does not change legal request options; no private hand, seed, fallback pool, history or drafts in public view; different participant observes only own hand |
-| Determinism | Same state, commands, timestamps and random input reproduce same state/events; original state remains unchanged; invalid action consumes no random tape |
-| Simulation | Complete six-agent seeded games; validate invariants after every accepted transition; replay recorded commands; force timeout and endgame branches; no legal action bypasses rules |
+| Test group                     | Cases that must pass                                                                                                                                                                                                                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initialization                 | Duplicate seat or player rejected; invalid team sizes rejected; fixed canonical catalog; 6 hands of 9; unbiased-random selection mechanism; same tape gives same deal                                                                                                      |
+| Requests                       | Success retains turn; failure transfers turn; one card transferred only; opponent's last card; ninth-set requests; held card, teammate, empty opponent and unrelated set rejected                                                                                          |
+| Normal declaration eligibility | Out-of-turn, empty hand, unknown set, resolved set, and zero possession rejected; only actual eligible sets exposed privately                                                                                                                                              |
+| Set selection                  | Selection starts 10 seconds; no premature lock; valid lock begins 60 seconds; invalid selection keeps deadline; cancellation 22s to 12s; cancellation 6s to timeout; selection accepted at 9,999 ms, rejected at 10,000 ms                                                 |
+| Assignment                     | Six exact distinct cards; every declared owner teammate/self; self-owned mapping fixed; empty-handed teammate rejected; strategically wrong but structurally valid input resolves incorrect; malformed input rejected without hint; 60-second deadline; no switch/cancel   |
+| Settlement                     | Correct set awarded to declaring team; incorrect/timeout to opponent; cards removed from all actual owners; one point per set; no duplicate award                                                                                                                          |
+| Normal lifecycle               | Same declarer starts fresh 30 seconds when still nonempty; choose eligible teammate when outgoing empty; both-team/nonempty guard; team empty enters endgame                                                                                                               |
+| Voting                         | 2 votes immediately resolve; one vote per voter; empty-handed voter allowed; invalid/noneligible candidate rejected; round resets ballots; three unresolved 60-second rounds; third ballot without a majority ends the round; random eligible fallback announced as random |
+| Endgame                        | First initiation locks set; nonholder rejects; private volunteers; no volunteers can fall back to actual holder; sequential locks; no extra selection timer; 60-second assignment; empty team can win from incorrect declaration                                           |
+| Terminal                       | All scores 5-0 through 5-4 and reversed; winner check before additional transfer or vote; unresolved cards remain in hands; no further actions; final reveal only when finished                                                                                            |
+| Timing and concurrency         | Expired actions rejected at exact equality; obsolete timer callback ignored; same-phase vote does not reset timer; rejected input no reset; duplicate and racing commands handled atomically by host                                                                       |
+| Privacy                        | Hidden-owner permutation consistent with own hand/public counts does not change legal request options; no private hand, seed, fallback pool, history or drafts in public view; different participant observes only own hand                                                |
+| Determinism                    | Same state, commands, timestamps and random input reproduce same state/events; original state remains unchanged; invalid action consumes no random tape                                                                                                                    |
+| Simulation                     | Complete six-agent seeded games; validate invariants after every accepted transition; replay recorded commands; force timeout and endgame branches; no legal action bypasses rules                                                                                         |
 
 Use fixtures for specifically targeted branches rather than hoping a random simulator covers them. For automated full games, agents must choose legal actions or progress the simulation clock to a deadline; avoid a loop that repeatedly submits rejected actions without time advancement.
 
@@ -1156,11 +1158,11 @@ The game engine is ready for Convex integration when all of the following are tr
 
 The game rules intentionally leave these unresolved:
 
-- Player disconnect, reconnect, abandonment, forfeits and cancellation.
+- Player disconnect, reconnect, abandonment, forfeits and cancellation. Confirmed disconnect, pause, and substitute behavior is in [CONVEX.md](CONVEX.md); forfeits and cancellation remain unspecified.
 - Recovery if an empty-handed player fails to select a teammate.
 - Recovery if the remaining team never initiates another endgame set.
-- Permanent accounts and room/membership management.
-- Long-term replay retention and post-game history availability.
+- Permanent accounts and room/membership management. Confirmed product decisions for those application features are in [CONVEX.md](CONVEX.md); they are not engine rules.
+- Long-term replay retention and post-game history availability. Confirmed history retention for completed games is in [CONVEX.md](CONVEX.md).
 
 Do not implement automatic timeouts, random teammate selection, or fabricated winner conditions for the untimed states. Simulation policies can deliberately progress these states by taking an eligible action, without introducing new game rules.
 

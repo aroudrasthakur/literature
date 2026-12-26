@@ -3,15 +3,23 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "vite",
     "dev:backend": "convex dev",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && npm run typecheck -w @literature/game-engine",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "npm run test -w @literature/game-engine",
+    "test:extended": "npm run test:extended -w @literature/game-engine",
+    "test:stress": "npm run test:stress -w @literature/game-engine",
+    "test:mutation": "npm run test:mutation -w @literature/game-engine",
+    "bench": "npm run bench -w @literature/game-engine"
   },
   "engines": {
     "node": ">=24.0.0"

@@ -1,0 +1,60 @@
+name: Engine extended
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * *'
+
+jobs:
+  stress:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - shard: 1
+            seed_start: 1
+          - shard: 2
+            seed_start: 25001
+          - shard: 3
+            seed_start: 50001
+          - shard: 4
+            seed_start: 75001
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:stress
+        env:
+          SEED_START: ${{ matrix.seed_start }}
+          SEED_COUNT: 25000
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: engine-failures-${{ matrix.shard }}
+          path: packages/game-engine/tests/regression/fixtures
+          if-no-files-found: warn
+
+  mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:mutation
+
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run bench

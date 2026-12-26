@@ -1,0 +1,15 @@
+# Literature — Roadmap
+
+## Complete
+
+- Rules specification: [RULES.md](RULES.md) version 1.1 is the authoritative ruleset.
+- Game engine: `@literature/game-engine` implements the deterministic host and client package described in [GAME_ENGINE.md](GAME_ENGINE.md).
+- Application shell: React, Vite, and Convex scaffolding are in place. Gameplay UI is not implemented.
+
+## Next
+
+- Convex backend, rooms, authentication, and authorized gameplay, following [CONVEX.md](CONVEX.md).
+- React gameplay UI.
+- AI agents and the separate machine-learning pipeline. [AI.md](AI.md) is still an unapproved draft.
+
+Deferred gameplay policies in [RULES.md](RULES.md) section 18 remain unspecified and unimplemented.

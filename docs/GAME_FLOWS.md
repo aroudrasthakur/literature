@@ -1,5 +1,7 @@
 # Literature Game Logic Flows (RULES.md v1.1)
 
+Visual companion to [RULES.md](RULES.md). Engine interpretations approved on 2026-12-25 are recorded in [GAME_ENGINE.md](GAME_ENGINE.md): a voting round ends when all three ballots are in without a majority; an empty-handed teammate is not a legal declared owner; a random fallback is announced as random.
+
 ## 1. Master Game State Machine
 
 ```mermaid
@@ -36,11 +38,11 @@ stateDiagram-v2
     NormalCheck --> Question: Both teams have cards and active player has cards
     Teammate --> Question: Eligible teammate selected
     Teammate --> Teammate: Invalid choice rejected
-    TurnVote --> TurnVote: No majority and round limit not reached
+    TurnVote --> TurnVote: No majority; next round on deadline or third ballot if below 3
     TurnVote --> Question: Majority or random eligible fallback
     EndIdle --> EndVote: First eligible initiation locks one set
     EndIdle --> EndIdle: Reject invalid initiation
-    EndVote --> EndVote: Volunteer / vote / next round
+    EndVote --> EndVote: Volunteer / vote / next round on deadline or third ballot
     EndVote --> EndAssign: Majority or random eligible holder
     EndAssign --> EndAssign: Reject malformed submission
     EndAssign --> EndCheck: Complete assignment or assignment deadline / resolve set
@@ -156,18 +158,19 @@ flowchart TD
 ```mermaid
 flowchart TD
     A(["One locked set and authorized declarer"]) --> B["60-second assignment timer running<br/>Normal question timer suspended or disabled"]
-    B --> C["Auto-assign declarer's actual cards in set<br/>Manually assign remaining cards to teammates"]
+    B --> C["Auto-assign declarer's actual cards in set<br/>Manually assign remaining cards to teammates<br/>who hold at least one card"]
     C --> D{"Next event"}
     D -->|Edit assignments| C
     D -->|Change set or cancel| E["Reject; keep locked set<br/>Assignment timer unchanged"]
     E --> D
-    D -->|Submit before deadline| F{"Authorized actor and phase,<br/>exactly six distinct cards,<br/>one own-team owner per card,<br/>self assignments match own hand?"}
+    D -->|Submit before deadline| F{"Authorized actor and phase,<br/>exactly six distinct cards,<br/>one own-team owner per card,<br/>self assignments match own hand,<br/>no owner is an empty-handed teammate?"}
     F -->|No| G["Reject malformed input privately<br/>No ownership-correctness feedback"]
     G --> C
     F -->|Yes| H{"All six claimed owners<br/>match actual owners?"}
     H -->|Yes| I["Correct declaration<br/>Winning team = declaring team"]
     H -->|No| J["Incorrect declaration<br/>Winning team = opposing team"]
     D -->|60-second deadline| K["Incomplete or absent submission<br/>Winning team = opposing team"]
+    D -->|Both teammates empty and a card missing| K
     I --> L(["Resolve locked set (Diagram 8)"])
     J --> L
     K --> L
@@ -244,13 +247,13 @@ stateDiagram-v2
     [*] --> R1
     R1 --> R1: Accept single valid vote or reject invalid input
     R1 --> Majority: Candidate reaches 2 valid votes
-    R1 --> R2: Deadline and no majority / clear votes
+    R1 --> R2: Deadline, or third ballot with no majority / clear votes
     R2 --> R2: Accept single valid vote or reject invalid input
     R2 --> Majority: Candidate reaches 2 valid votes
-    R2 --> R3: Deadline and no majority / clear votes
+    R2 --> R3: Deadline, or third ballot with no majority / clear votes
     R3 --> R3: Accept single valid vote or reject invalid input
     R3 --> Majority: Candidate reaches 2 valid votes
-    R3 --> Fallback: Deadline and no majority
+    R3 --> Fallback: Deadline, or third ballot with no majority
     Majority --> Resolved: Confirm eligible selected player
     Fallback --> Resolved: Random from actual eligible players
     Resolved --> [*]
@@ -271,13 +274,15 @@ flowchart TD
     F -->|Yes| H["Record vote"]
     H --> I{"Candidate has 2 valid votes?"}
     I -->|Yes| J["Resolve immediately by majority"]
-    I -->|No| E
+    I -->|No| S{"All three ballots recorded?"}
+    S -->|No| E
+    S -->|Yes| L
     E -->|Eligible endgame volunteer| K["Apply private possession check<br/>See Diagram 14"]
     K --> E
     E -->|Round expires without majority| L{"Round number less than 3?"}
     L -->|Yes| M["Clear votes<br/>Increment round<br/>Start fresh 60-second deadline"]
     M --> E
-    L -->|No| N["Randomly select from actual eligible pool<br/>Do not leak private pool in endgame"]
+    L -->|No| N["Randomly select from actual eligible pool<br/>Announce the choice as random<br/>Do not leak private pool or its size"]
     J --> O(["Deliver selected player to<br/>turn-transfer or endgame flow"])
     N --> O
 ```
@@ -315,7 +320,7 @@ flowchart TD
     E --> G["Vote by shared procedure (Diagrams 11-12)<br/>Two votes select a volunteer"]
     G --> H{"Majority after at most 3 rounds?"}
     H -->|Yes| I["Select confirmed eligible volunteer"]
-    H -->|No| J["Randomly select an actual eligible holder<br/>Even when no volunteers<br/>Do not publish other holders"]
+    H -->|No| J["Randomly select an actual eligible holder<br/>Even when no volunteers<br/>Announce the choice as random<br/>Do not publish other holders or the pool size"]
     I --> K["One authorized declarer for locked set"]
     J --> K
     K --> L["Skip 10-second selection stage<br/>Start 60-second assignment timer immediately"]
@@ -359,7 +364,7 @@ stateDiagram-v2
     Assignment --> Question: Nonwinning set resolution / same player retains normal turn
     Assignment --> Waiting: Nonwinning set resolution / endgame or teammate choice required
     Assignment --> Stopped: Set resolved / score reaches 5
-    Voting --> Voting: No majority / new round if below 3
+    Voting --> Voting: No majority / new round on deadline or third ballot if below 3
     Voting --> Question: Timeout vote selects next player
     Voting --> Assignment: Endgame vote selects declarer of locked set
     Waiting --> Question: Eligible teammate selected

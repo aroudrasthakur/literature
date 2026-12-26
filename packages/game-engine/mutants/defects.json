@@ -1,0 +1,177 @@
+[
+  {
+    "id": 1,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "const success = holdsCard(draft.state, action.targetId, action.cardId)",
+        "replace": "const success = !holdsCard(draft.state, action.targetId, action.cardId)"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "if (!holdsSetCard(state, playerId, setId)) return 'ILLEGAL_REQUEST'",
+        "replace": "if (false && !holdsSetCard(state, playerId, setId)) return 'ILLEGAL_REQUEST'"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "targetTeam === actorTeam ||",
+        "replace": "false && targetTeam === actorTeam ||"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "nowMs >= deadline.expiresAtMs",
+        "replace": "nowMs > deadline.expiresAtMs"
+      },
+      {
+        "file": "src/transition.ts",
+        "find": "if (nowMs < deadline.expiresAtMs)",
+        "replace": "if (nowMs <= deadline.expiresAtMs)"
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "outcome === 'correct' ? declarerTeam : opposingTeam(declarerTeam)",
+        "replace": "outcome !== 'assignment_timeout' ? declarerTeam : opposingTeam(declarerTeam)"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "awards: [\n      ...draft.state.awards,\n      {\n        setId: phase.setId,\n        winningTeamId,\n        declaringPlayerId: phase.declarerId,\n        outcome,\n      },\n    ],",
+        "replace": "awards: [\n      ...draft.state.awards,\n      {\n        setId: phase.setId,\n        winningTeamId,\n        declaringPlayerId: phase.declarerId,\n        outcome,\n      },\n      {\n        setId: phase.setId,\n        winningTeamId,\n        declaringPlayerId: phase.declarerId,\n        outcome,\n      },\n    ],"
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "if (command.expectedPhaseId !== state.phase.phaseId)",
+        "replace": "if (false && command.expectedPhaseId !== state.phase.phaseId)"
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "replacements": [
+      {
+        "file": "src/ruleset.ts",
+        "find": "majorityVotes: 2",
+        "replace": "majorityVotes: 1"
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "if (setCards.includes(cardId)) {\n        removed += 1\n        return false\n      }",
+        "replace": "if (setCards.includes(cardId)) {\n        removed += 1\n        return true\n      }"
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "replacements": [
+      {
+        "file": "src/observations.ts",
+        "find": "ownHand: cardsOf(state, playerId).slice(),",
+        "replace": "ownHand: cardsOf(state, state.seats.find((seat) => seat.playerId !== playerId)!.playerId).slice(),"
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "if (finishIfWon(draft)) return null",
+        "replace": "if (false && finishIfWon(draft)) return null"
+      }
+    ]
+  },
+  {
+    "id": 12,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "const elapsed = RULESET.setSelectionMs",
+        "replace": "const elapsed = nowMs - phase.deadline.startsAtMs"
+      }
+    ]
+  },
+  {
+    "id": 13,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "return endgameHolders(state, phase.remainingTeamId, phase.setId)",
+        "replace": "return phase.volunteers.slice()"
+      }
+    ]
+  },
+  {
+    "id": 14,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "if (!candidates.includes(action.candidateId)) return 'INVALID_CANDIDATE'",
+        "replace": "if (!candidates.includes(action.candidateId)) return holdsSetCard(state, action.candidateId, phase.kind === 'endgame_vote' ? phase.setId : 1) ? 'DECLARATION_NOT_ELIGIBLE' : 'INVALID_CANDIDATE'"
+      }
+    ]
+  },
+  {
+    "id": 15,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "} else if (ballots.length >= 3) {",
+        "replace": "} else if (false && ballots.length >= 3) {"
+      }
+    ]
+  },
+  {
+    "id": 16,
+    "replacements": [
+      {
+        "file": "src/transition.ts",
+        "find": "cardCount(state, entry.ownerId) === 0",
+        "replace": "false && cardCount(state, entry.ownerId) === 0"
+      }
+    ]
+  },
+  {
+    "id": 17,
+    "replacements": [
+      {
+        "file": "src/events.ts",
+        "find": "method: vote.method,",
+        "replace": "method: vote.method,\n      poolSize: 3,"
+      }
+    ]
+  }
+]

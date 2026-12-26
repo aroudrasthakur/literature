@@ -1,0 +1,24 @@
+{
+  "name": "@literature/game-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "vitest run --project fast",
+    "test:extended": "vitest run --project extended",
+    "test:stress": "node --experimental-strip-types sim/stress.ts",
+    "test:mutation": "node --experimental-strip-types mutants/run.ts && stryker run",
+    "bench": "node --experimental-strip-types bench/run.ts"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
+    "fast-check": "^5.0.1",
+    "vitest": "^5.1.2"
+  }
+}

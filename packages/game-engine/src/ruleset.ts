@@ -1,0 +1,18 @@
+export const RULESET = {
+  id: 'literature-6p-v1.1',
+  version: '1.1',
+  playerCount: 6,
+  teamCount: 2,
+  playersPerTeam: 3,
+  cardCount: 54,
+  cardsPerPlayer: 9,
+  setCount: 9,
+  cardsPerSet: 6,
+  winningScore: 5,
+  questionMs: 30_000,
+  setSelectionMs: 10_000,
+  assignmentMs: 60_000,
+  voteRoundMs: 60_000,
+  maxVoteRounds: 3,
+  majorityVotes: 2,
+} as const

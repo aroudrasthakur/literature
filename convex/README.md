@@ -1,6 +1,8 @@
-# Welcome to your Convex functions directory!
+# Convex functions
 
-Write your Convex functions here.
+Literature backend design is in [docs/CONVEX.md](../docs/CONVEX.md). Gameplay rules stay in the `@literature/game-engine` host package; Convex functions are not implemented yet.
+
+Write Convex functions here.
 See https://docs.convex.dev/functions for more.
 
 AI coding agents: before writing Convex code, read the installed `convex` npm

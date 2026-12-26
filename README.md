@@ -6,12 +6,13 @@ Literature is an in-development multiplayer card game platform with an original 
 
 ## Current Status
 
-Project infrastructure and development environment setup only. Gameplay, rooms, authentication and AI have not been implemented.
+The rules specification and the pure TypeScript game engine package are in place. Rooms, authentication, Convex gameplay, and AI have not been implemented.
 
 ## Technology Stack
 
 - **Frontend:** React, TypeScript, Vite
 - **Backend & database:** [Convex](https://www.convex.dev/)
+- **Game engine:** `@literature/game-engine` workspace package
 - **Linting:** ESLint (`typescript-eslint`, React Hooks)
 - **Formatting:** Prettier
 - **Package manager:** npm
@@ -52,6 +53,21 @@ npm run build
 npm run lint
 npm run typecheck
 npm run format:check
+npm test
+npm run test:extended
+npm run test:stress
+npm run test:mutation
+npm run bench
+```
+
+Engine-only commands:
+
+```bash
+npm run test -w @literature/game-engine
+npm run test:extended -w @literature/game-engine
+npm run test:stress -w @literature/game-engine
+npm run test:mutation -w @literature/game-engine
+npm run bench -w @literature/game-engine
 ```
 
 Format the repository:
@@ -69,10 +85,23 @@ npm run format
 
 See [.env.example](.env.example). Private backend secrets belong in Convex environment variables, not `VITE_*` keys.
 
+## Continuous Integration
+
+GitHub Actions runs on Node 24:
+
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml) typechecks, lints, checks formatting, runs the fast engine suite, the extended simulation, and the frontend build.
+- [`.github/workflows/engine-extended.yml`](.github/workflows/engine-extended.yml) runs stress, mutation, and benchmark jobs on a schedule or manual dispatch.
+
+Neither workflow deploys or requires secrets.
+
 ## Project Documentation
 
 - [docs/APP.md](docs/APP.md) — product scope
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system boundaries
-- [docs/RULES.md](docs/RULES.md) — game rules (pending)
-- [docs/ROADMAP.md](docs/ROADMAP.md) — development phases
+- [docs/RULES.md](docs/RULES.md) — game rules
+- [docs/GAME_ENGINE.md](docs/GAME_ENGINE.md) — engine contract
+- [docs/GAME_FLOWS.md](docs/GAME_FLOWS.md) — rules flow diagrams
+- [docs/CONVEX.md](docs/CONVEX.md) — backend specification
+- [docs/AI.md](docs/AI.md) — AI draft, not yet approved
+- [docs/ROADMAP.md](docs/ROADMAP.md) — rules, engine, and remaining work
 - [AGENTS.md](AGENTS.md) — agent and contributor guidelines

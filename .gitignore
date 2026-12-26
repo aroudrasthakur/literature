@@ -23,6 +23,9 @@ npm-debug.log*
 coverage/
 playwright-report/
 test-results/
+.stryker-tmp/
+reports/
+packages/*/dist/
 
 # Editor files
 .vscode/

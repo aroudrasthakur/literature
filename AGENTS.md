@@ -6,7 +6,7 @@ Literature is an original online multiplayer card game application that will sup
 
 - React and TypeScript provide the frontend.
 - Convex is the authoritative application backend and database.
-- Game logic will eventually be implemented as an independent, deterministic game engine.
+- Game logic lives in the independent, deterministic `@literature/game-engine` package.
 - The machine learning pipeline will be developed separately.
 - Do not introduce additional backend frameworks without explicit approval.
 
@@ -25,6 +25,9 @@ Literature is an original online multiplayer card game application that will sup
 ## Game Development Rules
 
 - [docs/RULES.md](docs/RULES.md) is the authoritative source of game rules.
+- [docs/GAME_ENGINE.md](docs/GAME_ENGINE.md) is the engine contract.
+- [docs/GAME_FLOWS.md](docs/GAME_FLOWS.md) is the visual companion to the rules.
+- [docs/CONVEX.md](docs/CONVEX.md) is the backend specification. Convex gameplay is not implemented yet.
 - Never invent or assume unspecified game mechanics.
 - The backend must be authoritative for gameplay state.
 - The frontend must never receive unauthorized hidden card information.

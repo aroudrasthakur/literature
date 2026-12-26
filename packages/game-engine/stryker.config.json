@@ -1,0 +1,21 @@
+{
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.stryker.config.ts",
+    "related": false
+  },
+  "mutate": [
+    "src/actions.ts",
+    "src/transition.ts",
+    "src/observations.ts",
+    "src/events.ts",
+    "src/time.ts",
+    "src/randomness.ts",
+    "src/initialize.ts"
+  ],
+  "reporters": ["clear-text", "json"],
+  "coverageAnalysis": "off",
+  "timeoutMS": 60000,
+  "dryRunTimeoutMinutes": 10
+}

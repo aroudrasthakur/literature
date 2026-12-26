@@ -3,3 +3,8 @@ node_modules
 coverage
 convex/_generated
 package-lock.json
+packages/*/dist
+packages/*/.stryker-tmp
+packages/*/reports
+packages/game-engine/tests/regression/fixtures
+.cursor/plans
