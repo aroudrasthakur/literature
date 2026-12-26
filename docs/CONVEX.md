@@ -1,0 +1,788 @@
+# Literature: Convex Backend Architecture and Technical Specification
+
+**Version:** 0.1  
+**Status:** Draft for implementation review. Product decisions explicitly confirmed by the owner are distinguished from proposed technical choices.  
+**Proposed path:** `docs/CONVEX.md`  
+**Related specifications:** `RULES.md`, `GAME_ENGINE.md`, `GAME_FLOWS.md`, `ARCHITECTURE.md`, `AI.md` (AI-generated, unapproved proposal)
+
+## 1. Purpose and scope
+
+Convex is the sole application backend, authoritative persistence layer and real-time synchronization mechanism for Literature. The pure TypeScript engine remains the sole implementation of the game rules.
+
+This document specifies account authentication, rooms, teams, lobby management, gameplay mutations, timer scheduling, private observations, player presence, pause and recovery, AI seat control, reconnect catch-up, persistence, post-game results and backend testing.
+
+The application backend does not train neural networks or implement a second game engine. A future inference worker may run the trained policy but cannot own game state or determine outcomes.
+
+### 1.1 Confirmed product decisions
+
+| Decision | Confirmed requirement |
+| --- | --- |
+| Accounts | Authentication required from the initial multiplayer release |
+| Authentication methods | Google OAuth and email/password |
+| Auth provider | Convex Auth v2 selected as the proposed lowest separate-provider-cost option, under the owner's delegation |
+| Rooms | Private rooms accessed by shareable room code |
+| Host | Can configure teams, seating, AI seats and AI difficulties, remove lobby members, and start when all six seats are occupied and all humans are ready |
+| Disconnect | Pause gameplay for up to 30 seconds on a player's first disconnection |
+| Continued absence | Substitute the absent human with an AI controller |
+| Subsequent disconnects | No additional grace pause for the same player in that match |
+| Reconnection after takeover | AI continues playing while the human catches up; return control at a safe action boundary |
+| Catch-up | Show only missed authorized events, one at a time |
+| Initial replacement bot | Heuristic bot until the neural model is available |
+| History | Retain completed games and private event logs indefinitely, subject to separately approved deletion and privacy policies |
+| AI integration | Define interfaces now; neural training and deployment come later |
+
+The existing ruleset is `literature-6p-v1.1`: six alternating seats, two teams of three, 54 cards, nine sets, first team to five points. Timers are 30 seconds per question, 10 seconds for declaration set selection, 60 seconds for assignments and 60 seconds per voting round, with three unresolved voting rounds before fallback.
+
+The 30-second disconnect grace period is **not** a game question timer. It is a separate application-level wall-clock policy.
+
+### 1.2 Precedence and unresolved changes
+
+- Confirmed gameplay rules in RULES.md take precedence over engine and backend implementation details.
+- GAME_ENGINE.md defines the deterministic engine contract; the Convex adapter must not bypass it.
+- Pause/resume and reconnect catch-up are newly confirmed application behavior. They require a documented host-clock adapter and a narrowly scoped exception to the no-history rule for missed events only.
+- Early completion of a fully split three-ballot voting round was previously suggested. Unless the owner has explicitly approved it and updated the authoritative rules, preserve the existing rule of waiting for round expiry when no majority exists. Do not silently change voting semantics.
+- AI.md is still a draft; no neural architecture is a dependency of this implementation.
+- This document does not establish forfeit, abandonment, spectator, ranked matchmaking, or rematch rules. Do not fabricate a winner if a match cannot continue.
+
+## 2. System architecture
+
+```mermaid
+flowchart TD
+    UI["React / TypeScript / Vite"]
+    AUTH["Convex Auth v2"]
+    subgraph CX["Convex application backend"]
+        A["Authenticated public queries and mutations"]
+        L["Room and lobby services"]
+        G["Game command service"]
+        C["Presence and controller leases"]
+        T["Logical clock and scheduler"]
+        R["Private catch-up service"]
+        B["Bot orchestration"]
+        P["Post-game result service"]
+        DB[("Convex database")]
+        A --> L
+        A --> G
+        A --> C
+        A --> R
+        L <--> DB
+        G <--> DB
+        C <--> DB
+        T <--> DB
+        R <--> DB
+        B <--> DB
+        P <--> DB
+        C --> T
+        T --> G
+        B --> G
+        G --> P
+    end
+    E["Pure TypeScript game engine"]
+    H["Heuristic bot"]
+    N["Future neural inference worker"]
+    UI <--> AUTH
+    UI <-->|Reactive queries and mutations| A
+    AUTH --> A
+    G <--> E
+    B <--> H
+    B <-.-> N
+```
+
+### 2.1 Responsibility separation
+
+| Layer | Responsibilities | Must not do |
+| --- | --- | --- |
+| React | Layout, current authorized observations, transient selection UI, countdown display, sequential catch-up | Decide ownership, authorize actions, calculate winners, store live request history |
+| Convex | Auth, persistence, room membership, transactions, logical clock, scheduler, controller leases, event delivery, orchestration | Reimplement game rules, trust client clocks, expose private state |
+| Game engine | Rules, transitions, action validation, deterministic randomness, scoring and observation projection | Database I/O, network requests, authentication, wall clocks |
+| Heuristic/neural agent | Choose actions based on authorized seat observations | Mutate state directly, read hidden cards, access unrestricted logs |
+| Offline ML | Simulation, training, calibration and evaluation | Depend on production Convex for each simulated step |
+
+No FastAPI backend, SQL database, ORM, custom WebSocket server, Redis queue or second authoritative service is required for the first version.
+
+## 3. Authentication and accounts
+
+### 3.1 Provider choice
+
+Use Convex Auth v2, with Google OAuth and email/password. The official documentation describes it as a free, open-source auth solution running within the Convex application, with support for passwords and Google login. It is the first-party recommended option for new projects. Clerk has managed UI and user management, but introduces an external provider and potential paid upgrades. Literature does not currently require enterprise SSO or organization management.
+
+Convex Auth removes a separate authentication-provider subscription, not all operational costs. Convex database/function usage and any email delivery service remain billable according to actual usage. Confirm supported auth version and dependencies against the installed project before implementation. Do not use outdated v1 setup instructions for a v2 project.
+
+Official references:
+
+- [Convex Auth](https://docs.convex.dev/auth/convex-auth)
+- [Convex authentication overview](https://docs.convex.dev/auth/overview)
+- [Convex and Clerk](https://docs.convex.dev/auth/clerk)
+- [Clerk pricing](https://clerk.com/pricing)
+
+### 3.2 Account data model
+
+Keep credentials, identity linkage, password hashes and authentication sessions in the auth component. Do not implement password hashing, OAuth or token issuance manually.
+
+Create an application profile with a stable internal user ID mapped to the verified provider/auth-component identity. Store only application-specific fields such as display name, avatar reference, creation date and account status. Do not use mutable display names or email addresses as authorization keys.
+
+Requirements:
+
+- Require verified authentication for room creation, joining and gameplay.
+- Resolve the actor server-side from the authenticated identity and seat mapping.
+- Implement registration, sign-in, sign-out, email verification and secure password-reset flows using supported auth features.
+- Link Google and password identities only through verified, supported account-linking flows. Never merge identities solely because an unverified email matches.
+- Use provider-supported session invalidation and protect account recovery endpoints with rate limits.
+- Avoid exposing email addresses or authentication identifiers in room or game views.
+- Configure Google OAuth redirect URLs separately for development and production.
+- Choose a transactional email delivery option for verification/reset if required by the selected integration; this provider and its cost are not yet selected.
+- Keep room host status local to a room, not a global account role.
+
+Public functions must authenticate and authorize each request. A valid identity alone is not sufficient for membership or action permission.
+
+## 4. Rooms, seats and lobby lifecycle
+
+### 4.1 Room state
+
+Use private codes generated with trusted randomness, normalized consistently and checked for collisions in an indexed transaction. A proposed initial code format is eight characters from a readable alphabet; this length is a technical default subject to abuse testing. Codes are not a substitute for authentication. Do not allow public room enumeration.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Lobby
+    Lobby --> Lobby: Join / leave / configure / ready
+    Lobby --> InGame: Host starts a valid six-seat game
+    InGame --> Finished: Engine reaches five points
+    Finished --> [*]
+    Lobby --> Closed: Authorized lobby closure
+```
+
+Closing an unstarted lobby is a proposed operation. Mid-match cancellation, rematches and host departure policies need separate approval.
+
+### 4.2 Lobby behavior
+
+- Exactly six seat slots, indexed 0 to 5.
+- Teams derive from alternating seat assignment. A room cannot start with an invalid roster.
+- One account occupies at most one seat in a room.
+- Permanent AI seats have a bot identity, configurable difficulty and no human account.
+- Human members may mark themselves ready or unready.
+- Proposed: changing a human's seat/team clears their readiness; changing roster or bot configuration clears relevant readiness to avoid starting against a configuration not accepted by players.
+- Host may add/remove lobby bots, configure bot difficulty, move players between seats, and remove lobby members.
+- Host cannot alter seats, teams, scores, bot difficulty or original human ownership once a match begins.
+- Start is transactional, requires host identity, exactly six occupied slots, two valid teams and all human players ready.
+- Concurrent joins, seat moves and start attempts cannot overfill or initialize multiple matches.
+- The host role is not authority to see private hands or bypass rules.
+- Proposed host departure policy before start: transfer host to a connected human member using a deterministic order; close the lobby if no humans remain. Confirm before implementation.
+- In-progress host disconnect is treated like any other human disconnect; it does not end the match or transfer ownership of the seat.
+
+## 5. Database architecture
+
+Keep authoritative game state in one compact private game document. Six players and 54 cards are small enough for an atomic transition. Append events, accepted command records and catch-up records separately so the game document never grows with match duration.
+
+Convex schema definitions must use runtime validators. The following table layout is conceptual, not executable schema code. Match concrete fields and validators to the final engine implementation. Use explicit discriminated variants rather than unbounded arbitrary objects.
+
+### 5.1 Tables and indexes
+
+| Table | Key fields | Proposed indexes |
+| --- | --- | --- |
+| `users` | authIdentityKey, displayName, avatar, status, createdAt | by_auth_identity |
+| `rooms` | code, hostUserId, status, activeGameId, createdAt, updatedAt | by_code, by_host_status |
+| `roomMembers` | roomId, userId nullable for bots, seatIndex, kind, ready, botDifficulty, joinedAt | by_room, by_room_seat, by_room_user, by_user |
+| `games` | roomId, engineState, rulesetVersion, clock, runState, timerGeneration, timerJobId, eventSequence, createdAt, finishedAt | by_room, by_run_state |
+| `gameSeats` | gameId, enginePlayerId, seatIndex, teamId, originalUserId nullable, controllerKind, controllerEpoch, graceUsed, connectionState, activeConnectionEpoch, botConfig, catchup state | by_game, by_game_seat, by_game_player, by_game_user, by_user |
+| `presenceLeases` | gameId, seatId, sessionEpoch, lastSeenAt, expiresAt, state | by_game_seat, by_expiry |
+| `gameActions` | gameId, enginePlayerId/system key, actionId, payloadDigest, acceptedRevision, response summary, receivedAt | by_game_actor_action, by_game_revision |
+| `gameEvents` | gameId, sequence, revision, eventType, privatePayload, logicalTimeMs, wallTimeMs, controller attribution | by_game_sequence, by_game_revision |
+| `seatEvents` | gameId, seatId, deliverySequence, sourceEventSequence, authorizedPayload | by_game_seat_sequence |
+| `botJobs` | gameId, seatId, controllerEpoch, phaseId, revision, decisionKey, status, attempts, expiresAt | by_decision_key, by_game_status |
+| `gameResults` | gameId, winnerTeam, scoreA, scoreB, finishedAt, rulesetVersion, participant summary | by_game, by_finished_at |
+| `playerRatings` (future) | gameId, seatId, originalUserId, score, category results, evaluatorVersion, status | by_game_seat_evaluator, by_user |
+| `userGameHistory` | userId, gameId, resultId, finishedAt, team and seat | by_user_finished, by_user_game |
+
+These are application tables; authentication component tables are separate. Avoid duplicating auth credentials in `users`.
+
+Convex indexes accelerate lookups. Application logic must enforce uniqueness transactionally for room codes, membership keys, seat numbers, authentication mappings, action keys and result IDs. An index declaration alone is not a uniqueness constraint.
+
+Prefer pagination and indexed range queries. Never scan the complete match history to process one command. Profile document sizes and function resource limits against the current Convex deployment.
+
+### 5.2 Stable identities
+
+Separate:
+
+- Account ID: persistent human identity.
+- Room member ID: temporary lobby membership.
+- Engine player ID: stable participant identity for the duration of a match.
+- Seat index: immutable roster position in the match.
+- Controller: human or AI authorized to act for that seat.
+- Controller epoch: increasing token invalidating work from previous controllers.
+
+A substitute bot is not a new player. It never receives a new hand, switches team, or changes original account attribution.
+
+### 5.3 Private and public state
+
+`games.engineState` is the sole source of card ownership, game phase and scores. The engine derives hand counts and scores; do not maintain independent gameplay counters that can drift.
+
+Application state extends the engine with connection, controller and clock metadata. Those fields do not alter card ownership or game results.
+
+Store public and per-seat outputs through explicit field allowlists. A public query never returns a raw game document. At game termination, the engine's authorized final reveal may expose the remaining hands to match participants.
+
+```mermaid
+flowchart LR
+    R["Private authoritative game state"] --> P["getPublicState"]
+    R --> S["getPlayerObservation"]
+    R --> E["Private event record"]
+    P --> U["Authorized participant public view"]
+    S --> V["Own hand and legal actions"]
+    E --> X["Internal replay and evaluator"]
+    E --> F["Per-seat event projection"]
+    F --> C["Restricted missed-event catch-up"]
+```
+
+Private history and per-seat delivery records must not be directly queryable by clients.
+
+## 6. Server function contracts
+
+Use generated Convex API types and runtime argument validators. Function names below are proposed and may be adapted to the repository.
+
+| Function | Type | Authorization and responsibility |
+| --- | --- | --- |
+| `users.me` | query | Authenticated own profile |
+| `users.updateProfile` | mutation | Own profile only |
+| `rooms.create` | mutation | Authenticated user creates a private lobby |
+| `rooms.joinByCode` | mutation | Authenticated, valid code and available slot |
+| `rooms.get` | query | Room member only; sanitized roster |
+| `rooms.leave` | mutation | Own lobby membership only |
+| `rooms.setReady` | mutation | Own lobby readiness |
+| `rooms.moveSeat` | mutation | Lobby host; enforce valid occupancy |
+| `rooms.removeMember` | mutation | Lobby host; no live-player eviction |
+| `rooms.configureBot` | mutation | Lobby host; difficulty integer 0-100 |
+| `rooms.startGame` | mutation | Lobby host; atomic initialization |
+| `games.getView` | query | Authorized match participant; own projected live view |
+| `games.submitAction` | mutation | Current human controller of a seat |
+| `presence.connect` | mutation | Original account and current seat session |
+| `presence.heartbeat` | mutation | Valid active connection epoch |
+| `catchup.getNext` | query | Own reconnect session, current unacknowledged entry only |
+| `catchup.acknowledge` | mutation | Own reconnect session, exact expected sequence |
+| `catchup.complete` | mutation | Own seat, caught up to committed tail; transfer controller |
+| `results.get` | query | Authorized participant and finished match |
+| `results.listMine` | query | Own paginated match results |
+| `timers.expirePhase` | internalMutation | Verify current timer generation, phase and logical deadline |
+| `presence.expireLease` | internalMutation | Validate stale lease guards; detect disconnection |
+| `presence.expireGrace` | internalMutation | Resolve current wall-clock pause generation |
+| `bots.plan` | internalMutation | Create or deduplicate bot decision jobs |
+| `bots.infer` | internalAction or internal execution | Authorized observation only; external inference if needed |
+| `bots.commitAction` | internalMutation | Recheck all controller and game guards, then use common command path |
+| `ratings.evaluate` | internalAction | Future offline evaluation of completed matches |
+| `ratings.commit` | internalMutation | Future versioned result persistence |
+
+Authentication component functions follow the chosen version's documented integration. Internal functions are not callable through the public client API.
+
+### 6.1 Gameplay mutation input
+
+```ts
+type SubmitActionInput = {
+  gameId: string
+  actionId: string
+  expectedPhaseId: number
+  expectedRevision: number
+  controllerEpoch: number
+  action: PlayerAction
+}
+```
+
+Derive the actual actor from server-side account and controller membership. Never accept a client claim of acting as another seat or the system. Client-provided phase, revision and epoch values are optimistic concurrency guards, not authority. The engine defines the allowed discriminated action payloads.
+
+### 6.2 Transactional action execution
+
+```mermaid
+sequenceDiagram
+    participant P as Human or bot controller
+    participant C as Convex mutation
+    participant D as Database
+    participant E as Game engine
+    participant S as Scheduler
+    P->>C: Action ID, phase, revision, controller epoch, payload
+    C->>D: Read state, controller and idempotency key
+    C->>C: Authenticate and authorize
+    C->>C: Check duplicate, run state and logical time
+    C->>E: State, trusted command, time and entropy
+    alt Accepted
+        E-->>C: New state and domain events
+        C->>D: Commit state, receipt and event projections
+        C->>S: Schedule next deadline and bot work
+        C-->>P: Sanitized acceptance receipt
+    else Rejected
+        E-->>C: Error
+        C-->>P: Sanitized error, no gameplay changes
+    end
+```
+
+Transaction order:
+
+1. Runtime input validation; authenticate identity and authorized seat.
+2. Resolve known action receipt before rejecting an otherwise stale replay from the same authorized origin. Reject reuse of an action ID with a different payload; never replay another seat's receipt.
+3. Check match lifecycle, controller epoch, pause state and phase. For ordinary actions, require the expected revision. For voting/volunteering, a documented same-phase revalidation strategy may allow independent ballots after another accepted ballot; never accept a ballot from the wrong round.
+4. Derive trusted logical time and randomness in a Convex-compatible way.
+5. Call `applyAction` with engine-defined arguments. Do not manually mutate cards, score or engine phase.
+6. On success, validate invariants and atomically commit state, accepted-action receipt, ordered events and authorized seat-event projections as applicable.
+7. Schedule or replace the deadline using the same transaction where needed. Schedule eligible bot work and result finalization.
+8. Return only sanitized acceptance metadata or the next authorized observation.
+
+A rejected action must not change engine revision, timer, ownership or public events. Rate-limit/security telemetry may be recorded independently without altering gameplay. Host-level idempotency is separate from engine phase checks; no processed-action-ID set is required inside the pure engine.
+
+Do not call external inference or other external APIs inside a mutation. Convex documents that mutations are transactional and deterministic; external side effects belong in actions. Scheduled work created within a mutation commits with its transaction. See [mutations](https://docs.convex.dev/functions/mutation-functions) and [scheduled functions](https://docs.convex.dev/scheduling/scheduled-functions).
+
+### 6.3 Randomness
+
+Generate initialization and fallback entropy using a trusted runtime-compatible mechanism. Keep entropy and logical timestamps consistent for a retried logical transition, and record the consumed randomness privately for deterministic replay where appropriate.
+
+Never accept random tape or shuffle order from a browser. Verify the installed Convex runtime's supported clock and randomness APIs before coding; if secure entropy requires an action, prepare it through an internal authorized workflow and consume it once transactionally. Do not use an external network operation from inside a deterministic mutation.
+
+## 7. Game clock and scheduling
+
+### 7.1 Why a separate clock
+
+The engine already accepts trusted timestamps and stores absolute deadlines. Directly editing every engine deadline on disconnection would undermine deterministic replay and timer phase guards.
+
+Use a logical gameplay clock that freezes during application pauses. External disconnect grace and heartbeat leases use wall time. Both clocks are server-controlled.
+
+Proposed representation:
+
+```ts
+type GameClock = {
+  wallAnchorMs: number
+  logicalAnchorMs: number
+  running: boolean
+}
+```
+
+```text
+logicalNow(wallNow) =
+  logicalAnchorMs + (running ? max(0, wallNow - wallAnchorMs) : 0)
+```
+
+Initialize both anchors using a trusted server timestamp. On pause, compute current logical time, set the anchors to that logical time and current wall time, then freeze. On resume, preserve the logical anchor, set a new wall anchor and mark running. The next callback uses the engine's original logical deadline and converts the remaining logical duration into a wall-clock schedule.
+
+All engine calls use the same logical time domain. Do not send wall-clock time to an engine whose state was initialized in a different domain. Persist clock anchor updates and controller state atomically.
+
+### 7.2 Deadline scheduling
+
+- Get current logical deadline using `getCurrentDeadline`.
+- Persist a host `timerGeneration` separate from engine phase ID.
+- Increment generation on pause, resume, deadline replacement or finish.
+- Schedule an internal mutation at the calculated wall time.
+- Guard every callback with game ID, expected phase ID and timer generation.
+- The scheduler callback must re-read state, verify not paused/finished and check that logical time has reached the deadline.
+- If called early, reschedule remaining duration with a correct guard.
+- If late, apply the engine's existing expiration semantics; no arbitrary action can be accepted after its logical deadline.
+- Best-effort cancellation of obsolete jobs may reduce work but is not relied upon for correctness.
+- No phase timer job in an untimed phase.
+- Stop all gameplay timers when the engine finishes.
+
+Convex scheduled mutations are durable and retry transient failures according to its scheduler contract; scheduled actions have different execution guarantees. Guard against obsolete jobs and duplicate logical scheduling independently. See [Scheduler API](https://docs.convex.dev/api/interfaces/server.Scheduler).
+
+```mermaid
+flowchart TD
+    A["Accepted engine transition"] --> B{"Current logical deadline?"}
+    B -->|No| C["Invalidate old timer generation"]
+    B -->|Yes| D{"Game running?"}
+    D -->|No| E["Retain logical deadline; do not schedule gameplay timeout"]
+    D -->|Yes| F["Compute wall deadline from logical remaining time"]
+    F --> G["Schedule guarded internal mutation"]
+    G --> H{"Still current, running and due?"}
+    H -->|No| I["Ignore obsolete callback or reschedule if early"]
+    H -->|Yes| J["Submit trusted TIMER_EXPIRED to engine"]
+    J --> A
+```
+
+### 7.3 Example
+
+Question begins at logical time 100,000 ms and expires at 130,000 ms. After 12 seconds of gameplay, a player disconnects. logical time freezes at 112,000 ms, leaving 18 seconds. If the player reconnects after 20 wall-clock seconds, resume the same phase with 18 logical seconds remaining. If their 30-second grace expires, activate their AI controller and resume with the same 18 seconds. The pause grants no extra gameplay time.
+
+If an expiration is already due when disconnection is detected, do not use the pause to revive an expired action window. Serialize timeout and presence transitions with deterministic precedence; proposed policy is to process an already-due engine deadline before freezing the next state. If that transition finishes the game, no pause is entered.
+
+## 8. Presence, disconnection and AI substitution
+
+### 8.1 Presence leases
+
+Transport reconnect events alone do not prove a particular seat is online. Use authenticated presence leases with explicit connection epochs and server timestamps.
+
+Proposed initial policy:
+
+- Active game clients send a lightweight heartbeat approximately every 5 seconds.
+- Lease expires after approximately 15 seconds without a valid heartbeat.
+- Start the confirmed 30-second grace at server detection of disconnection, not the client's unverifiable estimated network-loss time.
+- Tune heartbeat interval and expiry against browser background throttling and Convex usage. They are not confirmed product constants.
+- A cooperative sign-out or intentional leave can signal immediate disconnection; the same server-side state machine handles it.
+- Stale heartbeat jobs and obsolete connection epochs cannot reassert control or mark a newer session offline.
+- Use bounded lease checks or guarded scheduled expiration; do not write a new timer for every render or poll.
+- Define a single controlling client session for a human seat. A second device may request explicit takeover of that session after authentication, invalidating the earlier connection epoch.
+
+### 8.2 Seat control state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Human
+    Human --> Grace: First detected disconnect
+    Grace --> Human: Reconnect before grace expires
+    Grace --> Bot: Thirty wall-clock seconds expire
+    Human --> Bot: Later disconnect after grace used
+    Bot --> CatchUp: Original account reconnects
+    CatchUp --> Bot: Reconnect fails or disconnects
+    CatchUp --> Human: Catch-up complete and atomic handoff
+    Human --> Finished: Match ends
+    Grace --> Finished: Match ends
+    Bot --> Finished: Match ends
+    CatchUp --> Finished: Match ends
+    Finished --> [*]
+```
+
+Permanent AI seats do not enter human presence recovery.
+
+A first detected disconnection consumes that player's single grace allowance, even if they reconnect early. During grace, freeze the entire match: gameplay mutations, bot actions, voting and gameplay timers. Presence and wall-clock grace expiration still operate. If all waiting humans reconnect early, resume immediately. A player who has used their allowance is replaced immediately upon a later detection.
+
+At grace expiry, assign AI controllers to still-absent seats; resume gameplay using the preserved logical clock. Use heuristic bots initially. Once neural inference is approved and deployed, substitute bot selection may be updated through an explicit policy.
+
+### 8.3 Multiple disconnected players
+
+Proposed technical policy requiring owner confirmation:
+
+- If multiple players disconnect during the same global pause, coalesce their grace into the existing pause window. Do not repeatedly extend the global 30-second deadline.
+- Mark each eligible newly disconnected player as having used their grace if included in that pause; if they reconnect before the common deadline, retain human control.
+- A player whose grace is already used receives immediate bot control even while the match is otherwise paused.
+- After every member has reconnected or acquired an AI controller, resume the match unless finished.
+- No repeated pause from stale detections, duplicate sessions or catch-up reconnect attempts.
+
+This prevents indefinite pause extension, but a player joining a pause late receives a shorter grace window. This tradeoff is not explicitly approved; confirm before implementation. If all humans disconnect, the proposed default is to let bots finish after the grace window rather than invent forfeits. Confirm the cost and desired product behavior.
+
+### 8.4 Race prevention and controller epochs
+
+Controller changes increment a server-owned `controllerEpoch`. Each AI decision or human action carries the epoch at which it was authorized. Any in-flight action from an old controller is rejected.
+
+Pause/resume, catch-up state, controller assignment, event cursor and timer schedule changes are committed atomically. A bot must not act after reclaim, and a reconnecting user must not act before reclaim. Do not transfer the original player's hand to another seat.
+
+## 9. Sequential reconnect catch-up
+
+### 9.1 Scope and information boundary
+
+Normally, the only visible request history is the current/latest request; earlier requests must remain unavailable. Catch-up is a narrowly scoped exception for the original account that missed legitimate observations during a disconnection.
+
+Capture per-seat authorized event projections at the time of the event, not by handing out complete private engine events or rebuilding them from a final omniscient state. Store the sequence and permission scope. The event projector must follow the same visibility rules as the ordinary live table.
+
+A reconnecting player may see:
+
+- Missed public requests and their outcomes, in original order.
+- Permitted public declaration results, awarded sets and turn/vote status.
+- Their own seat's authorized hand changes and actions taken by its substitute.
+- Other information that would have been visible to that seat at that moment.
+
+They must not see:
+
+- Events from before the disconnected interval, other than an event that was entitled to be shown but not acknowledged at the connection boundary.
+- Opponents' or teammates' hidden hands.
+- Unpublished declaration drafts, private ballots or candidate pools.
+- AI hidden memory, deductions, model probabilities or private logs.
+- Earlier missed events again on demand after acknowledgment.
+- A full downloadable or searchable game history during gameplay.
+
+Use a per-seat ordered delivery stream, including authorized event projection sequence. The last successfully acknowledged normal live event defines a trusted continuity cursor. A client may not choose an arbitrary earlier start point. Do not rely on React subscription snapshots alone to capture every intermediate event when several transitions commit quickly.
+
+Reconnection replay is not a guarantee that all observations were literally seen by a human. Delivery acknowledgment establishes a technical boundary. A user can remember, screenshot or record legitimately visible information; the server cannot absolutely prevent this. Limit what the app itself exposes.
+
+### 9.2 Catch-up workflow
+
+```mermaid
+sequenceDiagram
+    participant U as Reconnecting human
+    participant C as Convex
+    participant B as Active substitute
+    participant D as Private authorized seat stream
+    U->>C: Authenticate and reconnect original seat
+    C->>C: Create catch-up session and fixed starting cursor
+    loop Until caught up
+        U->>C: Get next unacknowledged missed event
+        C->>D: Read exact next authorized entry
+        C-->>U: One missed event
+        B->>C: Continue valid gameplay actions
+        C->>D: Append newly authorized events
+        U->>C: Acknowledge displayed sequence
+    end
+    U->>C: Request completion and reclaim
+    C->>C: Verify cursor at current tail, controller epoch and phase
+    alt More events arrived
+        C-->>U: Continue catch-up
+    else Safe atomic handoff
+        C->>C: Increment controller epoch and assign human
+        C-->>U: Current authorized game view
+    end
+```
+
+The catch-up API returns at most one event at a time. Use a reconnect-session ID, connection epoch and cursor managed by the server. The next event becomes available only after the current event is acknowledged. Acknowledgment is monotonic and idempotent; stale, skipped and out-of-order acknowledgments are rejected.
+
+The AI remains active while the human catches up. Newly committed eligible events append to that seat's stream. Catch-up ends when its cursor reaches the latest committed entitled event and the human requests reclaim. Check both inside the handoff transaction to avoid gaps.
+
+A safe action boundary means no partially committed game transition. If the substitute is awaiting inference, invalidate its result using the controller epoch. If the seat is in declaration selection or assignment, handoff preserves the existing locked set, phase and remaining timer; do not transfer private unsubmitted drafts or reset the timer. The human can complete the legal phase from their current observation. Voting ballots already accepted remain accepted.
+
+Potential product issue: if bots act so quickly that the human never catches up, control may be delayed indefinitely. Proposed mitigation is bounded presentation pacing and a deliberate reclaim interaction (or a separately approved catch-up cap). Do not silently skip missed events or pause the match again. Validate this issue in playtests before releasing reconnect.
+
+If a human disconnects during catch-up, preserve the last acknowledged cursor and leave the AI in control. A subsequent reconnect continues without a new grace period or replay of acknowledged entries. If a match finishes during catch-up, disable live reclaim and return the permitted final result.
+
+## 10. AI integration
+
+### 10.1 Agent boundary
+
+Both permanent lobby bots and substitutes submit actions through the same authoritative gameplay path as humans. They identify an existing seat, not a new game participant.
+
+```ts
+type BotDecisionRequest = {
+  gameId: string
+  playerId: string
+  controllerEpoch: number
+  expectedPhaseId: number
+  expectedRevision: number
+  difficulty: number
+  observation: PlayerObservation
+  legalActions: LegalActionsView
+}
+```
+
+Response: one engine-compatible `PlayerAction` plus decision key, expected phase/revision and controller epoch.
+
+Heuristic bots operate on authorized observations and legitimate independent memory only. A substitute cannot read prior private backend history to obtain a stronger memory than the absent human. Proposed baseline: initialize substitute memory from the seat's current observation at takeover and retain subsequent legitimately delivered events. Do not give it the human's unobserved historical memory. A different memory-transfer policy requires explicit approval and parity tests.
+
+### 10.2 Scheduling bot work
+
+- After each accepted transition and controller change, determine authorized bot decisions from engine observation and legal-action interface.
+- Create a unique job keyed by game, seat, controller epoch, phase and decision revision.
+- For a lightweight deterministic heuristic, evaluate inside an appropriate internal operation. Use only trusted authorized input.
+- For future neural inference, dispatch an internal action or authenticated worker request outside the transaction. Do not wait for an external inference service inside a mutation.
+- Persist only the minimal data needed for job idempotency and diagnostics.
+- On response, recheck current phase, revision, controller epoch, authorized actor, pause state and logical deadline. Reject stale outputs; if still eligible, enqueue a fresh decision.
+- Bot failures use a preapproved legal heuristic fallback or existing timed-phase expiration. For untimed phases, retry/alert rather than invent a rule; define operational recovery before production.
+- Bound job attempts and avoid hot retry loops. No bot work after finished.
+
+The future neural worker exports only the actor-side interface, not the centralized critic's hidden truth. Keep model version, difficulty and memory configuration pinned for a match when those features are introduced.
+
+### 10.3 Attribution
+
+Record original seat/account identity and actual controller kind/epoch for every accepted action. A post-game human rating must not attribute substitute-bot decisions to that human. Store separate controller segments and allow insufficient-evidence status when a human played too little. AI difficulty is not personal skill rating.
+
+## 11. Real-time frontend contract
+
+Use Convex reactive queries for room and game views. No additional WebSocket server is required. See [Convex React](https://docs.convex.dev/client/react/overview).
+
+- Subscribe only to the current room/game, own profile and appropriate result.
+- Render private hand and legal actions from the authorized viewer projection.
+- Use local UI state for selected card, draft declaration, visual animations and interaction state; do not persist every draft edit.
+- Display countdown from the server-authoritative logical deadline and clock anchors, interpolated locally. Avoid writing timer values to the database each second.
+- Treat client countdown as display only. Server rejects late actions even if the browser timer appears positive.
+- Show explicit pause, substitute AI, reconnect and catch-up states.
+- Prevent submission while paused, catching up, not authorized or awaiting action resolution.
+- A stale-action rejection refreshes/reconciles with the current authorized view.
+- Ordinary users see only current/latest permitted event state.
+- A bounded per-seat event-delivery mechanism must provide ordered observation acknowledgment across reactive updates without exposing an arbitrary history endpoint. Do not assume every intermediate revision is delivered as an independent React rendering.
+- Match completion shows remaining hands only after the engine's terminal transition.
+
+## 12. Results, history and data retention
+
+A terminal engine state is immutable. In the terminal transition, write one result record with winner, final scores, participant mappings, controller attribution summary, timestamps and ruleset version. Create indexed per-user history entries. Result creation is idempotent and cannot award any additional sets.
+
+### 12.1 Retention
+
+The owner selected indefinite retention of completed matches and private event logs. Implement no routine time-based deletion of those records unless policy is changed. This does not authorize public replay, unrestricted support access or reuse of human data for ML training.
+
+Before production, define:
+
+- Account deletion and user data removal/anonymization behavior.
+- Privacy notice and consent for any human gameplay used in training.
+- Restricted internal audit access and retention of security diagnostics.
+- Storage budgets and archival access.
+- Backup/export process and restoration tests.
+- Whether and how a user can access completed personal match history beyond basic results.
+
+Keep indefinite raw event history in append-only rows with bounded reads. At larger scale, separate archival storage could reduce hot-database costs after review; do not introduce it prematurely. Protect private ownership traces, random tapes, internal errors and identity data from all public queries.
+
+### 12.2 Future model-based ratings
+
+After a completed match, schedule a versioned evaluator to reconstruct each decision's authorized information and compare legal alternatives. Ratings are 0-100 with category breakdowns. They must not use omniscient hindsight as the decision benchmark or grade bot-controlled actions as human choices.
+
+Persist evaluator status (pending, complete, failed, insufficient evidence), version and result separately from official game scoring. Evaluation failure cannot roll back or block game completion. See AI.md draft for proposed model evaluation approach; implement only after approval.
+
+## 13. Authorization and abuse prevention
+
+| Risk | Guard |
+| --- | --- |
+| Unauthenticated endpoint calls | Verify identity for every protected public function |
+| Unauthorized room access | Require membership; room code is a join mechanism only |
+| Seat impersonation | Derive actor from authenticated account and current controller epoch |
+| Host cheating | Host permissions limited to lobby operations and never private state |
+| Hidden card leakage | Allowlist projections, no raw state or event queries |
+| Replay of accepted action | Scoped action ID receipt and payload binding |
+| Stale action or timer | Phase, revision, timer generation and controller guards |
+| Multiple devices | Single controlling connection epoch |
+| Pause abuse | One grace allowance per human per match |
+| Catch-up abuse | Server-owned cursor, one event at a time, no restart to arbitrary revision |
+| Room code brute force | Rate limits, sufficiently random codes, no room listing |
+| Malformed inputs | Runtime validators and engine validation |
+| Bot service impersonation | Internal authenticated transport, scoped jobs and secret isolation |
+| Cost amplification | Bounded heartbeats, query ranges, jobs and rate limits |
+
+Use typed application errors with safe messages: `UNAUTHENTICATED`, `FORBIDDEN`, `ROOM_NOT_FOUND`, `ROOM_FULL`, `ROOM_NOT_READY`, `GAME_PAUSED`, `NOT_CONTROLLER`, `STALE_PHASE`, `STALE_REVISION`, `STALE_CONTROLLER`, `ACTION_ID_CONFLICT`, `CATCHUP_NOT_COMPLETE`, and sanitized engine error codes. Exact names depend on engine contracts. Avoid exposing ownership, private fallback eligibility or detailed internal faults through error differences.
+
+Apply rate limits to account creation/login where supported, room joins, action submissions, connection takeovers and catch-up requests. Security controls and privacy/deletion policy require product review before public release.
+
+## 14. Proposed repository structure
+
+```text
+literature/
+├── convex/
+│   ├── _generated/
+│   ├── schema.ts
+│   ├── auth.config.ts
+│   ├── convex.config.ts           # if required by the installed auth setup
+│   ├── auth/
+│   ├── users/
+│   ├── rooms/
+│   ├── games/
+│   │   ├── queries.ts
+│   │   ├── mutations.ts
+│   │   ├── commands.ts
+│   │   ├── lifecycle.ts
+│   │   ├── projections.ts
+│   │   ├── clock.ts
+│   │   └── timers.ts
+│   ├── presence/
+│   ├── catchup/
+│   ├── bots/
+│   ├── results/
+│   ├── ratings/                   # future
+│   ├── lib/
+│   │   ├── authorization.ts
+│   │   ├── idempotency.ts
+│   │   └── errors.ts
+│   └── tests/
+├── packages/
+│   ├── game-engine/
+│   └── simulator/                # later offline training
+├── src/
+│   ├── auth/
+│   ├── pages/
+│   ├── components/
+│   └── hooks/
+└── docs/
+    ├── RULES.md
+    ├── GAME_ENGINE.md
+    ├── GAME_FLOWS.md
+    ├── CONVEX.md
+    └── AI.md
+```
+
+Keep npm workspaces and the engine package's authoritative and client-safe export split. Convex imports the host entry. React imports only safe engine utilities/types. Verify actual Convex bundler compatibility with the installed workspace exports before adding substantial functions.
+
+## 15. Backend testing strategy
+
+Use Vitest and a compatible Convex testing harness (investigate convex-test against the installed version), plus Playwright for multi-client end-to-end tests. The engine's existing deterministic tests remain independent. Fake/controllable time is mandatory for scheduler and presence tests.
+
+| Category | Critical scenarios |
+| --- | --- |
+| Auth | Anonymous access, invalid session, account linking, verified user profile, own vs other account |
+| Rooms | Duplicate joins, full room, code collision, nonmember reads, host-only operations, duplicate seat, invalid readiness, concurrent start |
+| Engine adapter | Same input yields equivalent engine transition; no duplicate rules implementation; trusted time and entropy |
+| Transactions | Two concurrent state-changing requests, stale revisions, independent same-round votes, atomic settlement, rollback on exception |
+| Idempotency | Same action replay, changed payload with reused ID, different actor using same ID, duplicate finish, duplicate bot job |
+| Timers | Just before/equal/after deadline, obsolete callback, late scheduler, replaced generation, no timer in untimed phase |
+| Pause clock | Freeze question, selection, assignment and voting independently; resume exact remaining duration; multiple pauses; no clock regression; already-due expiry |
+| Presence | Heartbeat expiry, stale lease, early reconnect, 30-second grace exact boundary, exhausted grace, duplicate sessions, simultaneous disconnects |
+| Bot takeover | Preserve identity and hand; legal-only actions; stale inference response; timeout and failure recovery; permanent vs substitute bot distinction |
+| Catch-up | Correct missed interval, one event per acknowledgment, no rewind, no skip, new events during catch-up, disconnect mid-catch-up, finish during catch-up |
+| Controller race | Human vs substitute action, reclaim with bot inference in flight, phase change during handoff, old client epoch |
+| Privacy | Other hands, private ballots, owner assignments, random tape and raw logs inaccessible; indistinguishable equivalent live observations; missed-event projection checks |
+| Results | Victory at five only; one record; correct final reveal; controller attribution; no rating effect on score |
+| Cost and scale | Indexed queries, bounded event reads, no per-second writes, six-client match, job deduplication, document size and sustained heartbeat load |
+| E2E | Google/password authentication flows in supported test environment, lobby join, ready/start, mixed human/bot match, connection drop and recovery, final results |
+
+### 15.1 Detailed acceptance examples
+
+1. Player disconnects 12 seconds into a question: freeze with 18 seconds remaining; resume after 30 wall seconds with 18 logical seconds.
+2. Player returns after 7 wall seconds: no bot takes control; current phase and deadline remain equivalent in logical time; grace remains consumed.
+3. Same player disconnects again: no global pause, AI takes over atomically.
+4. Two different disconnects overlap: under the proposed coalescing policy, do not extend the original pause deadline; all absent seats obtain bot controllers at expiry.
+5. A paused declaration selection resumes with exactly the original remaining selection duration, and expiry deducts only logical selection time from the suspended question timer.
+6. Scheduled selection expiry from before a pause arrives after resume: stale timer generation causes no state change.
+7. Bot begins inference, human catches up and reclaims before it returns: stale controller epoch rejects bot action.
+8. A new event arrives while a catch-up completion mutation races: check tail in the same committing transaction; catch-up must continue if behind.
+9. Attempt to request event sequence from before disconnect or another seat: reject without exposing event content.
+10. Human declared a set, bot later declares another while substituting: result attribution distinguishes both controllers.
+11. Concurrent game-start operations: only one authoritative game created.
+12. A terminal action settles the fifth point: stop all phase scheduling; no further action or bot takeover can modify the result.
+
+### 15.2 CI
+
+- Engine unit, property and replay tests on every pull request.
+- Convex adapter tests on every backend change.
+- Browser multi-client integration tests using isolated test environments.
+- Extended scheduler, reconnect and randomized race suites in dedicated CI runs.
+- Benchmarks and usage metrics separately; no arbitrary performance gate until baseline is established.
+- Never run destructive tests against production databases or real user accounts.
+
+## 16. Deployment, cost and operational design
+
+- Frontend: Vercel.
+- Backend and authentication: Convex Cloud.
+- Environment variables: frontend public Convex deployment URL (typically `VITE_CONVEX_URL`); backend-only auth secrets, Google OAuth credentials, email-service credentials if applicable, and future worker secrets.
+- Use separate development and production deployments and distinct OAuth configuration.
+- Maintain `.env.example` with variable names and placeholders only. Confirm exact provider-specific variable names using the installed auth version's documentation; never expose service secrets with VITE_ prefixes.
+- Commit source schema and generated artifacts according to established repository conventions; do not commit local auth secrets or raw private traces.
+- Verify schema changes in development, including migration of active-match records. Do not deploy a ruleset-changing migration mid-match without version compatibility.
+- Track function failures, stale callback counts, action rejection rates, scheduler lag, bot latency, presence churn, log storage growth and database usage.
+- Keep logs structured with game ID, phase, action ID and error code; redact private hands, credentials and raw engine payloads from routine operational logs.
+- Use reactive subscriptions instead of polling; no second-by-second timer mutations.
+- Heartbeats generate usage. Benchmark and tune presence behavior rather than assume auth or backend hosting is cost-free.
+- Indefinite history and per-seat delivery records grow storage. Monitor actual volume and budget; distinguish hot data from future archive options.
+
+Do not add queues, caches, distributed locks or additional services until a measured bottleneck justifies them.
+
+## 17. Implementation roadmap
+
+| Step | Deliverable | Acceptance criterion |
+| --- | --- | --- |
+| 1 | Verify and import engine workspace | Pure engine tests pass; bundler resolves host entry |
+| 2 | Auth integration and own profile | Google/password flows; protected queries and mutations |
+| 3 | Schema and lobby functions | Private codes, six-seat roster, host controls and readiness |
+| 4 | Authoritative game initialization | One atomic game per start; correct roster and state |
+| 5 | Gameplay mutations and views | All confirmed engine phases work with authorized projections |
+| 6 | Logical clock and scheduler | Timers and stale guards correct without real-time unit waits |
+| 7 | Event logs and idempotency | Atomic receipts and private ordered events |
+| 8 | Heuristic bot integration | Same action path; complete legal AI games |
+| 9 | Presence and pause/resume | One 30-second grace, exact timer preservation and substitute |
+| 10 | Catch-up and controller handoff | Sequential missed-event delivery, no history leaks or races |
+| 11 | Final results and history | Immutable result and correct user/controller attribution |
+| 12 | End-to-end tests and deployment | Multi-client matches, reconnect security and cost checks |
+| 13 | Future neural inference and ratings | Approved AI design, artifact/runtime validation and evaluator |
+
+Do not block human multiplayer implementation on the future PyTorch training pipeline. The heuristic substitute is sufficient for the confirmed reconnect behavior.
+
+## 18. Decisions still requiring review
+
+The following are technical recommendations rather than additional user-approved product rules:
+
+- Presence heartbeat interval, lease expiry and multi-device takeover UX.
+- Coalesced 30-second grace for simultaneous disconnects and all-humans-absent behavior.
+- Lobby host transfer/closure and readiness reset details.
+- Behavior when room host attempts to leave during an active match (proposed same as disconnect; no forfeit).
+- Choice of verification/reset email provider and actual authentication package configuration.
+- Catch-up starvation handling without violating the one-event-at-a-time requirement.
+- Bot fallback difficulty and the memory initialization policy for temporary replacements.
+- Persistence strategy for bot memories after worker restart.
+- Untimed operational failures, forfeits and match cancellation.
+- Account deletion, consent and private archival policies despite indefinite retention.
+- Whether to adopt the suggested immediate split-vote round resolution; requires an authoritative rules update if accepted.
+
+No new gameplay behavior should be silently inferred from these proposals. Resolve any conflict with RULES.md or GAME_ENGINE.md before implementing the affected feature.
+
+## 19. Reference documentation
+
+Vendor references consulted for the architecture (verify again against the installed versions during implementation):
+
+- [Convex Auth](https://docs.convex.dev/auth/convex-auth)
+- [Authentication](https://docs.convex.dev/auth/overview)
+- [Convex overview](https://docs.convex.dev/understanding/overview)
+- [Mutation functions](https://docs.convex.dev/functions/mutation-functions)
+- [Scheduled functions](https://docs.convex.dev/scheduling/scheduled-functions)
+- [Scheduler contract](https://docs.convex.dev/api/interfaces/server.Scheduler)
+- [React integration](https://docs.convex.dev/client/react/overview)
+
+**Design principle:** Convex owns application orchestration and authoritative persistence. The game engine owns game rules. A human or AI merely controls an existing seat and proposes actions. The distinction remains intact during pauses, reconnection, bot substitution and future neural inference.
