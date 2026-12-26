@@ -6,7 +6,7 @@ todos:
     content: "B0A: record D1-D13 in CONVEX.md, then prove versions, randomness, auth sessions, rollback, test sign-in and linking"
     status: pending
   - id: b0b-engine
-    content: "B0B: verify engine bundling, state storage and one command in Convex (needs the engine package; required before B3)"
+    content: "B0B: verify engine bundling, state storage and one command in Convex (engine package exists; required before B3)"
     status: pending
   - id: b1-auth
     content: "B1: authentication, profiles and supported linking (or separate accounts) with authorization tests"
@@ -46,15 +46,17 @@ isProject: false
 
 # Convex Backend Implementation and Intensive Testing Plan
 
-Base specification: [docs/CONVEX.md](docs/CONVEX.md). There was no separate Convex implementation plan to extend, so this is the first one. Rules authority: [docs/RULES.md](docs/RULES.md) v1.1. Nothing here changes an approved specification.
+Base specification: [docs/CONVEX.md](docs/CONVEX.md). Rules authority: [docs/RULES.md](docs/RULES.md) v1.2. Engine contract: [docs/GAME_ENGINE.md](docs/GAME_ENGINE.md). Nothing here changes an approved specification.
 
 ## 1. Repository assessment
 
-- **Backend:** `convex/` holds only `_generated`, `README.md` and `tsconfig.json`. There is no schema, function, test, workspace or CI workflow.
-- **Engine:** `packages/game-engine` does not exist yet. B0B and everything from B3 onward need the [engine plan](.cursor/plans/game_engine_package_ece17098.plan.md) implemented and passing. B0A, B1 and B2 can go ahead without it.
-- **Node:** `package.json` requires 24 or later, but this machine runs 22.20. Upgrade before B0A.
+- **Backend:** `convex/` still holds only `_generated`, `README.md` and `tsconfig.json`. There is no schema, function or Convex test suite.
+- **Engine:** `@literature/game-engine` exists at `packages/game-engine`, with host and client exports, engine tests, mutation checks and `evals/game-engine`. B0B still has to prove Convex bundling, storage and one command. Engine tests must keep passing before B3.
+- **Workspaces and CI:** npm workspaces cover `packages/*` and `evals/*`. GitHub Actions already runs typecheck, lint, format, engine tests, smoke eval, extended simulation and build. Convex backend suites are not in CI yet.
+- **Ruleset:** RULES.md is v1.2. Teammate selection and endgame idle each have a 30-second deadline, with timeout recovery. A4 is recorded in RULES.md. A2 is approved and implemented in the engine. The engine still exports ruleset id `literature-6p-v1.1` with version `1.2`; matches must pin both.
+- **Node:** `package.json` and `.nvmrc` require Node 24 (`24.11.1`). This machine still runs 22.20. Upgrade before B0A.
 - **Deployment:** the project uses an anonymous local Convex deployment, which is enough until the cloud smoke test in B11.
-- **Documentation drift:** `README.md` links to missing `docs/APP.md` and `docs/ROADMAP.md`. `docs/CONVEX.md` is untracked. Neither is changed by this plan without your approval.
+- **Documentation:** `docs/APP.md`, `docs/ROADMAP.md` and `docs/CONVEX.md` are present. ROADMAP.md still names RULES.md v1.1. CONVEX.md still says RULES.md is unchanged for A2. Neither document is changed by this plan without your approval.
 
 ### Decisions you made for this plan
 
@@ -73,6 +75,8 @@ Base specification: [docs/CONVEX.md](docs/CONVEX.md). There was no separate Conv
 - **D13 New device.** Taking over needs confirmation on the newly signed-in device.
 
 D1-D3 settle open points in CONVEX.md sections 8.3, 9.2 and 18. D2 replaces its proposed "bots finish" default. All of these get recorded in CONVEX.md as the first step of B0A.
+
+RULES.md v1.2 later settled the former idle-phase stall: teammate selection and endgame idle are timed, and timeout recovery is defined in the rules. The backend must schedule those deadlines and submit `TIMER_EXPIRED`; it must not invent a different recovery policy.
 
 ## 2. Architecture and milestones
 
@@ -159,7 +163,7 @@ Google first and then password is the weaker direction: that callback receives a
 - **B10 Multi-client E2E, load and soak**
 - **B11 Isolated cloud smoke test and release gate**
 
-Order: B0A, B1 and B2 can run while the engine is built. B0B comes before B3.
+Order: B0A, B1 and B2 can run now. The engine package is already implemented. B0B still comes before B3 and must prove Convex can bundle and call that package.
 
 Receipts and events move into B3, earlier than in CONVEX.md section 17, because the first accepted command must already be atomic with them.
 
@@ -204,14 +208,14 @@ CONVEX.md names such as `rooms.create` require flat files like `convex/rooms.ts`
 
 Versions below are **candidates**. I checked them against npm metadata only; none has been installed or run together. B0A re-checks every version, proves the set works, and records the exact versions in the lockfile. The same applies to `convex` 1.52.0, `@convex-dev/auth` 2.1.0, `@convex-dev/resend` 0.2.10 and `@convex-dev/rate-limiter` 0.5.0.
 
-- **Vitest 5.1.2 with coverage-v8:** unit and backend tests. Supports Vite 8.
+- **Vitest 5.1.2 with coverage-v8:** unit and backend tests. Supports Vite 8. The engine workspace already uses Vitest 5.1.2; Convex tests still need their own install and proof.
 - **convex-test 0.0.76 with @edge-runtime/vm 5:** fast function tests with controlled time. It is a mock, so it never counts as proof of concurrency, authentication, subscription or scheduler behavior.
 - **Local Convex backend:** real transactions, scheduler, subscriptions and limits. It has no time or randomness control.
-- **fast-check 5.0.1:** generated command sequences with shrinking.
+- **fast-check 5.0.1:** generated command sequences with shrinking. Already used by the engine tests.
 - **Playwright 1.66.1:** six isolated browser contexts.
-- **Stryker 10.2.0:** mutation testing, if it works with the edge-runtime environment.
+- **Stryker 10.2.0:** mutation testing, if it works with the edge-runtime environment. The engine already runs Stryker; Convex mutation testing is still unproven.
 - **Load driver:** a small Node program using the Convex clients. k6 and Artillery have no native Convex sync client that I know of; an HTTP-only test would miss subscriptions.
-- **GitHub Actions:** already approved as CI host.
+- **GitHub Actions:** already in use for engine CI. Convex backend jobs are still to be added.
 
 ### B0A questions: infrastructure, no engine needed
 
@@ -226,14 +230,16 @@ Versions below are **candidates**. I checked them against npm metadata only; non
 
 ### B0B questions: engine integration
 
-- Does the Convex bundler resolve the engine's workspace exports?
+The engine package and its tests already exist. These questions remain open until Convex actually imports it.
+
+- Does the Convex bundler resolve the engine's workspace exports, including `"."` and `"./client"`?
 - Does engine state survive a database round trip unchanged, within document limits?
 - Does one engine command run in a mutation well inside the 1 s limit?
 - Is host-only engine code absent from the browser bundle?
 
 ### The nineteen layers
 
-Environments: **U** plain Vitest, **M** convex-test mock, **L** local backend, **B** browsers on a local backend. Every layer needs engine tests passing first, except where it touches only auth or lobby.
+Environments: **U** plain Vitest, **M** convex-test mock, **L** local backend, **B** browsers on a local backend. Engine tests already exist and must keep passing. Every layer that touches gameplay needs those engine tests passing first, except where it touches only auth or lobby.
 
 - **1 Unit** | clock, codes, digests, permission helpers, projections | U | every commit | B0A | all branches of critical helpers
 - **2 Integration** | each function against the schema | M | every commit | schema | writes and return values exact
@@ -333,7 +339,7 @@ Format: **ID requirement** | module | unit | integration | edge cases | security
 
 ### RULES.md
 
-The engine plan's section 12 holds rule-level unit tests under the same R IDs. These entries cover what Convex adds.
+The implemented engine tests hold rule-level unit tests under the same R IDs. These entries cover what Convex adds.
 
 - **R1-R3 Configuration, seating, deck** | `model/start` | roster mapping | `startGame` | 5 seats, wrong teams | host only | engine receives the exact roster
 - **R4 Initialization** | `model/start`, `randomness` | word generation | one game per start | short tape | tape never returned | 54 cards, nine per player
@@ -341,7 +347,7 @@ The engine plan's section 12 holds rule-level unit tests under the same R IDs. T
 - **R6 Requests** | `games.submitAction` | input decoder | differential | last card, illegal card | uniform safe errors | rejection changes nothing
 - **R7 Declarations** | `submitAction`, `timers` | input decoder | differential | deadline ties, empty teammate (A4) | drafts never stored | one award
 - **R8 Complete set in one hand** | `submitAction` | none | differential | six-card hand | hand stays private | declaration remains available
-- **R9 Empty hands** | `submitAction` | none | teammate selection, disconnect there | untimed phase | outgoing player only | equals engine
+- **R9 Empty hands** | `submitAction`, `timers` | none | teammate selection, disconnect there | 30 s deadline, timeout recovery | outgoing player only | equals engine
 - **R10 Timers** | `model/clock`, `timers` | conversions | section 10 | exact deadline | no client time | one timeout effect
 - **R11 Final stage** | `submitAction` | none | simultaneous initiations | no volunteers | holder list hidden | one locked set
 - **R12 Voting** | `submitAction` | revision exception | concurrent ballots | split vote (A2), round 3 | other ballots hidden | one ballot each
@@ -350,12 +356,12 @@ The engine plan's section 12 holds rule-level unit tests under the same R IDs. T
 - **R15 Operations** | all match functions | permissions | section 7 | stale and duplicate | actor from session | all rows covered
 - **R16 Invariants** | `model/commands` | checker | after every step | injected violation | details logged privately | failure rolls back
 - **R17 Acceptance scenarios** | adapter | none | one Convex test per row | per row | per row | all rows pass
-- **R18 Deferred policies** | see section 17 | none | none | untimed phases | none | none invented
+- **R18 Deferred policies** | see section 17 | none | none | none | none | none invented
 
 ### GAME_ENGINE.md
 
 - **E1 Public API and safe export split** | engine import | import boundary | build | client import | host code absent from client bundle | build passes
-- **E2 Commands, phase matrix, errors (5, 6)** | `model/commands` | error mapping | 81-cell replay | unknown codes | no private detail | 16 allowed, 65 rejected
+- **E2 Commands, phase matrix, errors (5, 6)** | `model/commands` | error mapping | 81-cell replay | unknown codes | no private detail | 18 allowed, 63 rejected
 - **E3 Events and public projection (7, 12)** | `model/events` | per event type | seat delivery | multi-event commands | allowlist | order preserved
 - **E4 Time and scheduler contract (10)** | `model/clock` | arithmetic | section 10 | late callback | server time only | matches engine
 - **E5 Randomness (11)** | `model/randomness` | range and count | fallback and retry | exhausted tape | never exposed | replay identical
@@ -368,7 +374,7 @@ The engine plan's section 12 holds rule-level unit tests under the same R IDs. T
 - **F2 Normal turn and requests (3-5)** | `submitAction` | none | differential | illegal requests | legal actions private | every branch reached
 - **F3 Declarations and settlement (6-9)** | `submitAction`, `timers` | none | differential | cancellation at zero | drafts private | every branch reached
 - **F4 Voting (10-12)** | `submitAction`, `timers` | none | rounds 1-3 | missing ballots | ballots private | every branch reached
-- **F5 Endgame (13, 14)** | `submitAction` | none | full endgame | no volunteers | pool private | every branch reached
+- **F5 Endgame (13, 14)** | `submitAction`, `timers` | none | full endgame | no volunteers, initiation timeout | pool private | every branch reached
 - **F6 Timers and victory (15, 16)** | `timers`, `ending` | clock | section 10 | win on timeout | reveal timing | timers stop
 - **F7 Atomic acceptance and races (17, 20)** | `commands` | none | section 9 | ties | authority rechecked | one winner per race
 - **F8 Projection and no-history (18, 19)** | `projection` | allowlist | section 12 | rapid events | no history endpoint | only the latest request visible
@@ -382,7 +388,7 @@ The engine plan's section 12 holds rule-level unit tests under the same R IDs. T
 - **C5 Start conditions** | `rooms.startGame` | readiness | concurrent start | five seats, one unready | host only | exactly one game
 - **C6 Single first grace** | `presence` | state machine | 30 s boundary | late joiner (D1) | no pause abuse | at most one per human
 - **C7 AI substitution** | `presence`, `bots` | transitions | grace used | host, declarer, voter | epoch check | owner and hand unchanged
-- **C8 Bots play during catch-up (D3)** | `bots`, `catchup` | pacing at 0, 3 and 10 s | new events | near deadline, slow bot, untimed phase | observation only | never misses a deadline by pacing
+- **C8 Bots play during catch-up (D3)** | `bots`, `catchup` | pacing at 0, 3 and 10 s | new events | near deadline, slow bot, teammate-selection and endgame-idle deadlines | observation only | never misses a deadline by pacing
 - **C9 Sequential catch-up** | `catchup` | cursor | section 11 | hundreds of events | own seat only | one event, in order, once
 - **C10 Safe reclaim** | `catchup.complete` | transition | reclaim races | inference in flight | session check | one controller, timer unchanged
 - **C11 Undecided ending (D2)** | `ending`, `presence` | rule | all humans absent | last human returns at boundary | no hands revealed | no winner, no later change
@@ -457,15 +463,15 @@ Everything not listed as allowed is denied. A test compares this list with the g
 
 ### Engine phases
 
-16 of 81 combinations are allowed. All others are rejected without change.
+18 of 81 combinations are allowed. All others are rejected without change. This matches the engine matrix after ruleset v1.2.
 
 - **question** | `REQUEST_CARD`, `START_DECLARATION`, `TIMER_EXPIRED`
 - **set_selection** | `SELECT_SET`, `TIMER_EXPIRED`
 - **assignment, normal** | `SUBMIT_DECLARATION`, `TIMER_EXPIRED`
 - **assignment, endgame** | `SUBMIT_DECLARATION`, `TIMER_EXPIRED`
-- **teammate_selection** | `SELECT_TEAMMATE`
+- **teammate_selection** | `SELECT_TEAMMATE`, `TIMER_EXPIRED`
 - **turn_vote** | `CAST_VOTE`, `TIMER_EXPIRED`
-- **endgame_idle** | `INITIATE_ENDGAME_VOTE`
+- **endgame_idle** | `INITIATE_ENDGAME_VOTE`, `TIMER_EXPIRED`
 - **endgame_vote** | `VOLUNTEER`, `CAST_VOTE`, `TIMER_EXPIRED`
 - **finished** | none
 
@@ -509,15 +515,20 @@ Mock tests force each order. The local backend then runs both orders and true ov
 - **18 Old-tab action vs takeover (added)** | action commits first, or gets `STALE_CONNECTION` | no old-connection change after the takeover
 - **19 Two acknowledgments, or one vs a new event (added)** | one advances and the repeat is a no-op; the new event stays pending | no gap, no rewind
 - **20 Two rooms starting with the same player (added for D10)** | one starts, the other gets `PLAYER_UNAVAILABLE` | one active match
+- **21 Teammate selection vs timeout (added for ruleset v1.2)** | before the deadline the selection wins; at or after it timeout recovery wins | never both
+- **22 Endgame initiation vs timeout (added for ruleset v1.2)** | before the deadline the initiation wins; at or after it automatic lock wins | one locked set
+- **23 Third ballot without a majority vs round timeout (A2)** | the third split ballot ends the round; a late timeout is stale | one round resolution
 
 ## 10. Timer boundary matrix
 
 Run every row at -1 ms, exact and +1 ms with controlled time.
 
 - **Question, 30 s** | 29,999 accepts play | 30,000 and 30,001 reject play and accept the timeout to a vote
+- **Teammate selection, 30 s** | 29,999 accepts a selection | from 30,000 a random eligible teammate is chosen and announced as random
+- **Endgame initiation, 30 s** | 29,999 accepts an initiation | from 30,000 the lowest-numbered eligible unresolved set is locked and voting starts
 - **Set selection, 10 s** | 9,999 accepts a set | from 10,000 cancel and deduct from question time, or start a vote at zero
 - **Assignment, 60 s** | 59,999 accepts | from 60,000 the opponents receive the set
-- **Voting round, 60 s** | 59,999 accepts a ballot | from 60,000 next round, or random fallback after round 3
+- **Voting round, 60 s** | 59,999 accepts a ballot | from 60,000 next round, or random fallback after round 3. A2 also ends a round early when the third ballot leaves no majority
 - **Grace, 30 s wall time** | 29,999 returns control | from 30,000 substitute, or undecided if no human is present
 
 For each row where it applies, also test:
@@ -529,7 +540,9 @@ For each row where it applies, also test:
 - controller replaced mid-phase, with no timer reset
 - match ended before the callback
 - forged client time, which must have no effect
-- untimed phases, which must have no timer
+- finished matches, which must have no timer
+- teammate-selection timeout recovery, including a disconnect at that deadline
+- endgame-idle timeout recovery, including two clients initiating as the deadline arrives
 
 The local backend repeats one real-time case per timer nightly. It proves delivery, not millisecond precision.
 
@@ -542,7 +555,7 @@ Proposed technical values: heartbeat every 5 s, lease 15 s.
 - **Active player, first time** | pause, exact time kept
 - **Teammate or opponent, first time** | same pause; every role is treated alike
 - **Host** | same as any player
-- **Empty-handed player** | same; also test during teammate selection
+- **Empty-handed player** | same; also test during teammate selection, including timeout recovery if the 30 s deadline expires while paused or after resume
 - **Declarer** | locked set and remaining time kept; no draft transferred
 - **Voter** | accepted ballot stays; bot may vote only if no ballot exists
 - **Second player during a pause** | shares the deadline and uses their grace (D1)
@@ -623,7 +636,7 @@ Create each directory with its first test. Fixtures come from the engine and mus
 
 ## 14. CI strategy
 
-- **Every commit:** typecheck, lint, format, engine tests, unit, mock integration, contract, regression.
+- **Every commit:** typecheck, lint, format, engine tests, unit, mock integration, contract, regression. Engine smoke eval and extended simulation already run in CI and stay required.
 - **Every pull request:** the above plus build, authorization, state machine, timers, isolation, faults, fixed-seed properties, core local-backend races, one six-client smoke match, undecided replay, core reactive delivery and coverage.
 - **When relevant files change:** schema migration, version compatibility and auth upgrade suites. These block the pull request.
 - **Nightly:** fresh property seeds, every race repeated, real-time scheduler, full E2E, extended replay, seeded defects, full reactive delivery, resource exhaustion.
@@ -690,7 +703,7 @@ Every gate also requires typecheck, lint, the integrity checker, all earlier sui
   - Accept: versions proven and locked; linking option chosen; any failed assumption brought back to you before B1.
   - Verify: `npx convex dev --once`, `npm test`
 - **B0B Engine integration check**
-  - Requires: engine plan complete.
+  - Requires: `@literature/game-engine` tests passing. The package is already implemented; this milestone proves Convex can bundle and call it.
   - Tests: one small proof per B0B question in section 5.
   - Negative and edge: missing export, short random tape, invalid stored state.
   - Concurrency and security: a rerun transaction gives one result; no host code in the browser bundle.
@@ -715,16 +728,16 @@ Every gate also requires typecheck, lint, the integrity checker, all earlier sui
   - Accept: C5, C16, C17 (live), C18 and C20 pass; reactive delivery and resource suites pass; no unexplained divergence over the fixed seeds; replay identical.
   - Verify: `npm run test:backend`, `npm run test:local`, `npm run test:upgrades`
 - **B4 Clock and timers**
-  - Tests: four gameplay timer rows in section 10.
+  - Tests: six gameplay timer rows in section 10, including teammate selection and endgame initiation.
   - Negative and edge: early, late, stale and duplicate callbacks; time never runs backward.
-  - Concurrency and security: races 5, 6 and 7; forged client time.
+  - Concurrency and security: races 5, 6, 7, 21, 22 and 23; forged client time.
   - Accept: one effect per deadline; no timer after an ending.
   - Verify: `npm run test:backend`, `npm run test:local`
 - **B5 Bots**
   - Tests: six-bot matches, permanent bots, retries, identical play at every difficulty.
   - Negative and edge: illegal, slow, crashed and duplicate replies; runaway bot jobs.
   - Concurrency and security: stale job after a phase change; observation-only input.
-  - Accept: seeded games run legally to an ending or a declared step limit, since the rules set no maximum length.
+  - Accept: seeded games run legally to an ending or a declared step limit. Ruleset v1.2 removes the idle stall in teammate selection and endgame idle; there is still no overall match time limit.
   - Verify: `npm run test:backend`, `npm run test:properties`
 - **B6 Presence, pause and substitution**
   - Tests: sections 10 (grace) and 11 (disconnection).
@@ -748,7 +761,7 @@ Every gate also requires typecheck, lint, the integrity checker, all earlier sui
 - **B9 Hardening**
   - Tests: full differential, property, fault, isolation, race, upgrade, resource and mutation suites.
   - Negative and edge: every fault in section 5.
-  - Concurrency and security: all 20 races repeated; every authorization cell.
+  - Concurrency and security: all 23 races repeated; every authorization cell.
   - Accept: coverage targets met, all 18 defects caught, no unexplained surviving critical mutant.
   - Verify: `npm run test:properties`, `npm run test:upgrades`, `npm run test:mutation`
 - **B10 End to end, load and soak**
@@ -757,7 +770,7 @@ Every gate also requires typecheck, lint, the integrity checker, all earlier sui
   - Accept: every journey passes locally and load results are saved.
   - Verify: `npm run test:e2e`, `npm run test:load`
 - **B11 Cloud smoke test and release gate**
-  - Requires: your cloud, email and Google accounts, and Q9 and Q12 answered.
+  - Requires: your cloud, email and Google accounts, and Q12 answered.
   - Tests: the cloud smoke list in section 15.
   - Negative and edge: denied nonmember, expired link, old tab after takeover.
   - Concurrency and security: races 1, 3 and 18 on the cloud; separate keys; no test login deployed.
@@ -780,10 +793,9 @@ Every gate also requires typecheck, lint, the integrity checker, all earlier sui
 
 ## 17. Outstanding questions requiring approval
 
-Q1-Q8, Q10, Q11, Q13 and Q15 are answered and appear above as D1-D13. These remain:
+Q1-Q8, Q10, Q11, Q13 and Q15 are answered and appear above as D1-D13. Q9 is answered by RULES.md v1.2. These remain:
 
-- **Q9, before release: idle players in untimed phases.** An outgoing player may never pick a teammate, or nobody may start an endgame vote. A connected but idle player can then stall the match forever. This needs a gameplay decision; the backend will not invent one.
 - **Q12, before public release: privacy.** Account deletion, privacy notice, and consent for using human games in training.
-- **Q14, before the engine's voting and declaration steps: rule changes.** `RULES.md` needs your explicit approval to record A2 (split votes end early) and A4 (empty-handed teammates cannot be named). CONVEX.md 1.2 says A2 cannot take effect until then.
+- **Q14, documentation only.** A4 is recorded in RULES.md. A2 is approved, implemented in the engine, and recorded in GAME_ENGINE.md. CONVEX.md 1.2 still says RULES.md is unchanged for A2. The backend follows the engine. Updating RULES.md or CONVEX.md to spell out A2 still needs your approval; it does not block B0A-B5.
 - **Q16, before B6: leaving and the one-match limit.** D10 and D12 together mean a player who leaves cannot start another match until the first one ends, because they can still return to it. Recommended: keep this at first. The alternative is a permanent "abandon" option that gives up the seat.
 - **Q17, before B11: cloud test caps.** Confirm three matches and 50,000 function calls in total.
