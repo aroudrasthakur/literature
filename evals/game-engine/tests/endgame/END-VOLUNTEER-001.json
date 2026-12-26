@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "END-VOLUNTEER-001",
+  "description": "An eligible holder can volunteer for a locked endgame set",
+  "category": "endgame",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 11.2"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "endgame-vote-set1",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "VOLUNTEER" },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "phaseKind", "kind": "endgame_vote" },
+          { "type": "invariantsHold" }
+        ]
+      }
+    }
+  ]
+}

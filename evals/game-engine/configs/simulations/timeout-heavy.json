@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "timeout-heavy",
+  "seedStart": 3000,
+  "numberOfGames": 10000,
+  "maxTransitionsPerGame": 800,
+  "agents": [
+    { "seat": 0, "strategy": "timeout-heavy" },
+    { "seat": 1, "strategy": "timeout-heavy" },
+    { "seat": 2, "strategy": "timeout-heavy" },
+    { "seat": 3, "strategy": "timeout-heavy" },
+    { "seat": 4, "strategy": "timeout-heavy" },
+    { "seat": 5, "strategy": "timeout-heavy" }
+  ],
+  "assertInvariantsAfterEveryTransition": true,
+  "saveFailingSeeds": true
+}

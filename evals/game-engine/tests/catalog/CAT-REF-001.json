@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "CAT-REF-001",
+  "description": "Catalog evaluations are generated for every canonical card",
+  "category": "catalog",
+  "priority": "critical",
+  "risk": "medium",
+  "rules": ["RULES.md 3"],
+  "fixtureClass": "constructed",
+  "setup": { "kind": "catalog" },
+  "steps": []
+}

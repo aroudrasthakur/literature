@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "REQ-JOKER-001",
+  "description": "A joker request is legal while holding an eight",
+  "category": "requests",
+  "priority": "high",
+  "risk": "high",
+  "rules": ["RULES.md 17"],
+  "fixtureClass": "constructed",
+  "setup": { "kind": "fixture", "fixtureRef": "question-a3", "nowMs": 5001 },
+  "steps": [
+    {
+      "actorId": "A3",
+      "action": {
+        "type": "REQUEST_CARD",
+        "cardId": "JOKER:RED",
+        "targetId": "B3"
+      },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "cardOwner", "cardId": "JOKER:RED", "ownerId": "A3" },
+          { "type": "activePlayer", "playerId": "A3" }
+        ]
+      }
+    }
+  ]
+}

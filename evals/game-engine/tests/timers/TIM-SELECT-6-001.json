@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "TIM-SELECT-6-001",
+  "description": "Selection timeout with 6 seconds saved starts opponent voting",
+  "category": "timers",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 7.2", "GAME_ENGINE.md 10.2"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "selection-6s",
+    "nowMs": 15000
+  },
+  "steps": [
+    {
+      "actorId": "system",
+      "action": { "type": "TIMER_EXPIRED" },
+      "nowMs": 15000,
+      "randomWords": [11, 22, 33, 44],
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "phaseKind", "kind": "turn_vote" },
+          { "type": "score", "teamA": 0, "teamB": 0 }
+        ]
+      }
+    }
+  ]
+}

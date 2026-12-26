@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "VOTE-MAJORITY-001",
+  "description": "Two matching votes select the candidate immediately",
+  "category": "voting",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 12.1"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "turn-vote-round-1",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "B1",
+      "action": { "type": "CAST_VOTE", "candidateId": "B2" },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "phaseKind", "kind": "turn_vote" },
+          { "type": "phaseIdUnchanged" }
+        ]
+      }
+    },
+    {
+      "actorId": "B2",
+      "action": { "type": "CAST_VOTE", "candidateId": "B2" },
+      "nowMs": 5002,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "phaseKind", "kind": "question" },
+          { "type": "activePlayer", "playerId": "B2" },
+          { "type": "publicEventKind", "kind": "vote_result" }
+        ]
+      }
+    }
+  ]
+}

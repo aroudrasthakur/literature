@@ -26,6 +26,9 @@ test-results/
 .stryker-tmp/
 reports/
 packages/*/dist/
+evals/game-engine/results/*
+!evals/game-engine/results/README.md
+evals/game-engine/evals/
 
 # Editor files
 .vscode/

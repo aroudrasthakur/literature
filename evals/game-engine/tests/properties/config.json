@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "seed": 1,
+  "numRuns": 100,
+  "maxCommands": 20,
+  "endOnFailure": true,
+  "failureDirectory": "evals/game-engine/results"
+}

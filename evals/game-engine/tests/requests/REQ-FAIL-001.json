@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "REQ-FAIL-001",
+  "description": "Failed request transfers the turn to the target",
+  "category": "requests",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 6.3"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "REQUEST_CARD", "cardId": "S:6", "targetId": "B1" },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "cardOwner", "cardId": "S:6", "ownerId": "A2" },
+          { "type": "activePlayer", "playerId": "B1" },
+          {
+            "type": "latestRequest",
+            "requesterId": "A1",
+            "targetId": "B1",
+            "cardId": "S:6",
+            "outcome": "failure"
+          },
+          { "type": "invariantsHold" }
+        ]
+      }
+    }
+  ]
+}

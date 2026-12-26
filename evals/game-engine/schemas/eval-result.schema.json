@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://literature.local/evals/game-engine/eval-result.schema.json",
+  "title": "Literature evaluation result",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "runId",
+    "profile",
+    "rulesetVersion",
+    "datasetVersion",
+    "engineCommit",
+    "workingTreeDirty",
+    "startedAt",
+    "completedAt",
+    "durationMs",
+    "status",
+    "summary",
+    "simulations",
+    "categories",
+    "failures"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runId": { "type": "string" },
+    "profile": { "type": "string" },
+    "status": {
+      "enum": ["completed", "failed", "interrupted", "infrastructure-error"]
+    },
+    "summary": { "type": "object" },
+    "simulations": { "type": "object" },
+    "categories": { "type": "array" },
+    "failures": { "type": "array" }
+  }
+}

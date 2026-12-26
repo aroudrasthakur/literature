@@ -1,0 +1,19 @@
+{
+  "name": "@literature/game-engine-evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./runner.ts"
+  },
+  "scripts": {
+    "eval": "node --experimental-strip-types cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@literature/game-engine": "*"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1"
+  }
+}

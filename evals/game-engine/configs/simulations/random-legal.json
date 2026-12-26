@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "random-legal",
+  "seedStart": 1,
+  "numberOfGames": 1000,
+  "maxTransitionsPerGame": 800,
+  "agents": [
+    { "seat": 0, "strategy": "random" },
+    { "seat": 1, "strategy": "random" },
+    { "seat": 2, "strategy": "random" },
+    { "seat": 3, "strategy": "random" },
+    { "seat": 4, "strategy": "random" },
+    { "seat": 5, "strategy": "random" }
+  ],
+  "assertInvariantsAfterEveryTransition": true,
+  "saveFailingSeeds": true
+}

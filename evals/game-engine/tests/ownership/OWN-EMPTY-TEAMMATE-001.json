@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "OWN-EMPTY-TEAMMATE-001",
+  "description": "Naming an empty-handed teammate as a declared owner is rejected",
+  "category": "ownership",
+  "priority": "critical",
+  "risk": "high",
+  "rules": ["GAME_ENGINE.md A4"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "assignment-empty-teammate",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": {
+        "type": "SUBMIT_DECLARATION",
+        "assignments": [
+          { "cardId": "S:2", "ownerId": "A1" },
+          { "cardId": "S:3", "ownerId": "A2" },
+          { "cardId": "S:4", "ownerId": "A1" },
+          { "cardId": "S:5", "ownerId": "A2" },
+          { "cardId": "S:6", "ownerId": "A2" },
+          { "cardId": "S:7", "ownerId": "A3" }
+        ]
+      },
+      "nowMs": 5001,
+      "expected": { "accepted": false, "errorCode": "INVALID_ASSIGNMENT" }
+    }
+  ]
+}

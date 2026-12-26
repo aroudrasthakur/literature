@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "OWN-WRONG-001",
+  "description": "A structurally valid but factually incorrect assignment is accepted and awards the opponents",
+  "category": "ownership",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 7.5"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "assignment-set1",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": {
+        "type": "SUBMIT_DECLARATION",
+        "assignments": [
+          { "cardId": "S:2", "ownerId": "A1" },
+          { "cardId": "S:3", "ownerId": "A2" },
+          { "cardId": "S:4", "ownerId": "A1" },
+          { "cardId": "S:5", "ownerId": "A2" },
+          { "cardId": "S:6", "ownerId": "A2" },
+          { "cardId": "S:7", "ownerId": "A3" }
+        ]
+      },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "awardedSet", "setId": 1, "teamId": "B" },
+          { "type": "score", "teamA": 0, "teamB": 1 }
+        ]
+      }
+    }
+  ]
+}

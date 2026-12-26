@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "REQ-HELD-001",
+  "description": "Request for a card already held by the requester is rejected",
+  "category": "requests",
+  "priority": "critical",
+  "risk": "high",
+  "rules": ["RULES.md 6.1"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "REQUEST_CARD", "cardId": "S:2", "targetId": "B1" },
+      "nowMs": 5001,
+      "expected": { "accepted": false, "errorCode": "ILLEGAL_REQUEST" }
+    }
+  ]
+}

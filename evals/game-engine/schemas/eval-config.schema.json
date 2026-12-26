@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://literature.local/evals/game-engine/eval-config.schema.json",
+  "title": "Literature evaluation profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "name",
+    "categories",
+    "fixtureSelection",
+    "propertyCases",
+    "simulationGames",
+    "seed",
+    "maxTransitionsPerGame",
+    "maxDurationMs",
+    "concurrency",
+    "failFast",
+    "persistResults",
+    "runGenerated",
+    "runProperties",
+    "runSimulations",
+    "runReplay",
+    "runMutation",
+    "outputLocation"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "name": {
+      "enum": ["smoke", "standard", "extended", "stress", "exhaustive"]
+    },
+    "categories": {},
+    "fixtureSelection": { "enum": ["critical", "all"] },
+    "propertyCases": { "type": "integer", "minimum": 0 },
+    "simulationGames": { "type": "integer", "minimum": 0 },
+    "seed": { "type": "integer" },
+    "maxTransitionsPerGame": { "type": "integer", "minimum": 1 },
+    "maxDurationMs": { "type": "integer", "minimum": 1 },
+    "concurrency": { "type": "integer", "minimum": 1 },
+    "failFast": { "type": "boolean" },
+    "persistResults": { "type": "boolean" },
+    "runGenerated": { "type": "boolean" },
+    "runProperties": { "type": "boolean" },
+    "runSimulations": { "type": "boolean" },
+    "runReplay": { "type": "boolean" },
+    "runMutation": { "type": "boolean" },
+    "outputLocation": { "type": "string" }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://literature.local/evals/game-engine/simulation-config.schema.json",
+  "title": "Literature simulation configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "name",
+    "seedStart",
+    "numberOfGames",
+    "maxTransitionsPerGame",
+    "agents",
+    "assertInvariantsAfterEveryTransition",
+    "saveFailingSeeds"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "name": { "type": "string" },
+    "seedStart": { "type": "integer" },
+    "numberOfGames": { "type": "integer", "minimum": 0 },
+    "maxTransitionsPerGame": { "type": "integer", "minimum": 1 },
+    "agents": { "type": "array", "minItems": 6, "maxItems": 6 },
+    "assertInvariantsAfterEveryTransition": { "type": "boolean" },
+    "saveFailingSeeds": { "type": "boolean" }
+  }
+}

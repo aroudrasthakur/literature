@@ -19,6 +19,7 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
+      - run: npm run eval:game-engine -- --profile smoke
       - name: Log extended simulation seed
         run: echo "EXTENDED_SEED=${{ github.run_id }}" >> "$GITHUB_ENV"
       - run: echo "EXTENDED_SEED=$EXTENDED_SEED"

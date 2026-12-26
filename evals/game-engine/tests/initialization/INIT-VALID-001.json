@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "INIT-VALID-001",
+  "description": "Valid six-player initialization deals nine cards each",
+  "category": "initialization",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 4"],
+  "fixtureClass": "reachable",
+  "setup": {
+    "kind": "initialize",
+    "gameId": "init-1",
+    "seats": [
+      { "playerId": "A1", "teamId": "A", "seatIndex": 0 },
+      { "playerId": "B1", "teamId": "B", "seatIndex": 1 },
+      { "playerId": "A2", "teamId": "A", "seatIndex": 2 },
+      { "playerId": "B2", "teamId": "B", "seatIndex": 3 },
+      { "playerId": "A3", "teamId": "A", "seatIndex": 4 },
+      { "playerId": "B3", "teamId": "B", "seatIndex": 5 }
+    ],
+    "nowMs": 1000,
+    "randomWords": [
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+      40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+      58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75,
+      76, 77, 78, 79, 80
+    ]
+  },
+  "steps": []
+}

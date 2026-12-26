@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "TR-STALE-001",
+  "description": "A stale phase ID is rejected",
+  "category": "transitions",
+  "priority": "critical",
+  "risk": "high",
+  "rules": ["GAME_ENGINE.md 6.1"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "expectedPhaseId": "stale",
+      "action": { "type": "REQUEST_CARD", "cardId": "S:3", "targetId": "B1" },
+      "nowMs": 5001,
+      "expected": { "accepted": false, "errorCode": "STALE_PHASE" }
+    }
+  ]
+}

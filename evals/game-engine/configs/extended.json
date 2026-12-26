@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "name": "extended",
+  "categories": "all",
+  "fixtureSelection": "all",
+  "propertyCases": 500,
+  "simulationGames": 10000,
+  "seed": 1,
+  "maxTransitionsPerGame": 800,
+  "maxDurationMs": 1800000,
+  "concurrency": 1,
+  "failFast": false,
+  "persistResults": true,
+  "runGenerated": true,
+  "runProperties": true,
+  "runSimulations": true,
+  "runReplay": true,
+  "runMutation": true,
+  "outputLocation": "evals/game-engine/results"
+}

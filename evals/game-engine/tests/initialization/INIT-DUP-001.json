@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "INIT-DUP-001",
+  "description": "Duplicate player identifiers are rejected",
+  "category": "initialization",
+  "priority": "critical",
+  "risk": "high",
+  "rules": ["RULES.md 2", "RULES.md 4"],
+  "fixtureClass": "invalid-input",
+  "setup": {
+    "kind": "initialize",
+    "gameId": "init-dup",
+    "seats": [
+      { "playerId": "A1", "teamId": "A", "seatIndex": 0 },
+      { "playerId": "A1", "teamId": "B", "seatIndex": 1 },
+      { "playerId": "A2", "teamId": "A", "seatIndex": 2 },
+      { "playerId": "B2", "teamId": "B", "seatIndex": 3 },
+      { "playerId": "A3", "teamId": "A", "seatIndex": 4 },
+      { "playerId": "B3", "teamId": "B", "seatIndex": 5 }
+    ],
+    "nowMs": 1000,
+    "randomWords": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  },
+  "steps": [
+    {
+      "nowMs": 1000,
+      "expected": { "accepted": false, "errorCode": "INVALID_INITIALIZATION" }
+    }
+  ]
+}

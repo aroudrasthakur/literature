@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "TIM-QUESTION-EXACT-001",
+  "description": "A player action at the exact question deadline is rejected",
+  "category": "timers",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 10.1", "GAME_ENGINE.md 6.1"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 35000
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "REQUEST_CARD", "cardId": "S:3", "targetId": "B1" },
+      "nowMs": 35000,
+      "expected": { "accepted": false, "errorCode": "DEADLINE_EXPIRED" }
+    }
+  ]
+}

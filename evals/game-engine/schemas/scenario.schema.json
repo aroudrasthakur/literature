@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://literature.local/evals/game-engine/scenario.schema.json",
+  "title": "Literature game-engine evaluation scenario",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "description",
+    "category",
+    "priority",
+    "risk",
+    "rules",
+    "fixtureClass",
+    "setup",
+    "steps"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "category": {
+      "enum": [
+        "catalog",
+        "initialization",
+        "requests",
+        "declarations",
+        "ownership",
+        "voting",
+        "endgame",
+        "timers",
+        "transitions",
+        "scoring",
+        "privacy",
+        "legality",
+        "randomness",
+        "invalid-inputs",
+        "properties",
+        "replay",
+        "regression"
+      ]
+    },
+    "priority": { "enum": ["critical", "high", "medium", "low"] },
+    "risk": { "enum": ["critical", "high", "medium", "low"] },
+    "rules": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "fixtureClass": {
+      "enum": [
+        "reachable",
+        "constructed",
+        "malformed-state",
+        "invalid-input",
+        "replay"
+      ]
+    },
+    "setup": { "type": "object" },
+    "steps": { "type": "array" }
+  }
+}

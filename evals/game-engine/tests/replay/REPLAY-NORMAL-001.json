@@ -1,0 +1,1411 @@
+{
+  "schemaVersion": 1,
+  "id": "REPLAY-NORMAL-001",
+  "description": "Normal seeded full or partial game",
+  "classification": "regression-baseline",
+  "seats": [
+    {
+      "playerId": "A1",
+      "teamId": "A",
+      "seatIndex": 0
+    },
+    {
+      "playerId": "B1",
+      "teamId": "B",
+      "seatIndex": 1
+    },
+    {
+      "playerId": "A2",
+      "teamId": "A",
+      "seatIndex": 2
+    },
+    {
+      "playerId": "B2",
+      "teamId": "B",
+      "seatIndex": 3
+    },
+    {
+      "playerId": "A3",
+      "teamId": "A",
+      "seatIndex": 4
+    },
+    {
+      "playerId": "B3",
+      "teamId": "B",
+      "seatIndex": 5
+    }
+  ],
+  "gameId": "REPLAY-NORMAL-001",
+  "initialNowMs": 0,
+  "initialTape": [
+    1025555898, 3923423697, 2630631676, 3981355051, 211918734, 3675562389,
+    1550419440, 228089999, 295425186, 4225977241, 4178165796, 2281704755,
+    1940713718, 2352952285, 2598609816, 3338981911, 3349268618, 1795628641,
+    2036278348, 3659928379, 1556770654, 2068057893, 394884672, 3217519775,
+    3582867826, 1538083369, 768150900, 4216642115, 524270278, 1953256301,
+    1959894504, 463890471, 489736026, 2669735665, 3319274396, 363102795,
+    2600891182, 3978633397, 1141291664, 2536230063, 1515000386, 1343302841,
+    2201022148, 3056675667, 1330395286, 679450365, 3754388536, 2686829111,
+    1629141546, 4279313281, 2081171180, 765130075, 1089645310, 3954234949,
+    2525385440, 2116446399, 751132434, 1863840585, 766927892, 8781923,
+    2970577510, 3264347789, 621416072, 2332287047, 3186401530, 3791698961,
+    1594902076, 1746562155, 2741769934, 3558879189, 2163031856, 2069383375,
+    3374587874, 4111113689, 1393454436, 3800324467, 889606198, 1190955549,
+    4078863576, 3070345815, 896760778, 223918241, 1262057868, 3547588475,
+    3264198302, 904670565, 2187362176, 3248647391, 1792431282, 1416768617,
+    1512966836, 882718339, 3740133894, 878197165, 2915684136, 3005245543,
+    1891388058, 1153571121, 2250031324, 1446536843, 431655534, 1657655029,
+    2001015760, 3223704815, 3699965314, 3323436793, 994720772, 2944505747,
+    2512598998, 327028029, 3188780408, 3533754999, 2417233258, 3659914689,
+    244259884, 3208178075, 1871286846, 4273869957, 3913284640, 843284735,
+    1210653266, 3640915337, 3487039828, 4230118563, 4089657766, 126289101,
+    3795378120, 1023672455, 4211590202, 1034749521, 3970272124, 3582357675,
+    2782514702, 2415263253, 1597388912, 798781711, 115583778, 41955353,
+    579623588, 3283150259, 376106870, 1573658717, 2110170648, 4262130327,
+    811888394, 2378207969, 2176126668, 1752300475, 2311601630, 250514341,
+    2907490496, 1007789343, 1898295282, 773148329, 3210495988, 3214791363,
+    1853315398, 501637101, 3917430888, 364292263, 2520190426, 654934897,
+    3629295132, 1603046091, 2746343854, 1986051381, 1156099344, 1472470319,
+    2929469634, 1301041465, 58509636, 3382330323, 2414180118, 2578367357,
+    3278352056, 2286428855, 1238147242, 879810561, 4099101036, 3399949787,
+    120830334, 1397068485, 2226054496, 253024575, 2251560338, 3907925961,
+    1835196052, 3952556259, 32655590, 4248718093, 1053094152, 1849712839,
+    4021430138, 1059033233, 583798972, 4057117931, 590005582, 1423314005,
+    142897584, 2326059343, 773486178, 2927886937, 3972237284, 1875227123,
+    253415094, 3740137117, 1947993944, 73425623, 2209653322, 3195972897,
+    1242686476, 1700810747, 2444494110, 3700107749, 4186853888, 2673155423,
+    465324850, 47624425, 848545076, 4036407043, 2501642374, 3478570541,
+    2972840360, 3148425447, 685838618, 2822188465, 968477532, 232845067,
+    3895228654, 2384325493, 1580303952, 3729171823, 3553006594, 2427405177,
+    17340036, 1757098003, 3572692566, 3914447293, 3372986360, 1230746359,
+    4186207210, 3281473, 4204316332, 1009095195, 2268143806, 3750187269,
+    1779633824, 2765779327, 3123073234, 3642145289, 2073492436, 1126446371,
+    1121753126, 1643630925, 1676558920, 3069772039
+  ],
+  "steps": [
+    {
+      "command": {
+        "actionId": "r0",
+        "expectedPhaseId": 0,
+        "actor": {
+          "kind": "player",
+          "playerId": "B1"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:5",
+          "targetId": "A3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1027220423, 18026106, 1276464017, 4140339132, 3074369515, 2591988814,
+        3401709397, 4162937008
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r1",
+        "expectedPhaseId": 1,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:6",
+          "targetId": "B1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1028884948, 407595811, 4217263654, 4355917, 1641853000, 1508415239,
+        958032058, 3802816721
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r2",
+        "expectedPhaseId": 2,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:A",
+          "targetId": "B2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1030549473, 797165516, 2863095995, 163339998, 209336485, 424841664,
+        2809322015, 3442696434
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r3",
+        "expectedPhaseId": 3,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:Q",
+          "targetId": "A1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1032213998, 1186735221, 1508928336, 322324079, 3071787266, 3636235385,
+        365644676, 3082576147
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r4",
+        "expectedPhaseId": 4,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1033878523, 1576304926, 154760677, 481308160, 1639270751, 2552661810,
+        2216934633, 2722455860
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r5",
+        "expectedPhaseId": 5,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 1
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1035543048, 1965874631, 3095560314, 640292241, 206754236, 1469088235,
+        4068224590, 2362335573
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r6",
+        "expectedPhaseId": 6,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "S:3",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "S:4",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "S:2",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "S:5",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "S:6",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "S:7",
+              "ownerId": "A2"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1037207573, 2355444336, 1741392655, 799276322, 3069205017, 385514660,
+        1624547251, 2002215286
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r7",
+        "expectedPhaseId": 7,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "H:6",
+          "targetId": "B1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1038872098, 2745014041, 387224996, 958260403, 1636688502, 3596908381,
+        3475837208, 1642094999
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r8",
+        "expectedPhaseId": 8,
+        "actor": {
+          "kind": "player",
+          "playerId": "B1"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:K",
+          "targetId": "A1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1040536623, 3134583746, 3328024633, 1117244484, 204171987, 2513334806,
+        1032159869, 1281974712
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r9",
+        "expectedPhaseId": 9,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1042201148, 3524153451, 1973856974, 1276228565, 3066622768, 1429761231,
+        2883449826, 921854425
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r10",
+        "expectedPhaseId": 10,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 2
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1043865673, 3913723156, 619689315, 1435212646, 1634106253, 346187656,
+        439772487, 561734138
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r11",
+        "expectedPhaseId": 11,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "C:4",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "C:2",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "C:3",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "C:5",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "C:6",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "C:7",
+              "ownerId": "A2"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1045530198, 8325565, 3560488952, 1594196727, 201589738, 3557581377,
+        2291062444, 201613851
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r12",
+        "expectedPhaseId": 12,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1047194723, 397895270, 2206321293, 1753180808, 3064040519, 2474007802,
+        4142352401, 4136460860
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r13",
+        "expectedPhaseId": 13,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 3
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1048859248, 787464975, 852153634, 1912164889, 1631524004, 1390434227,
+        1698675062, 3776340573
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r14",
+        "expectedPhaseId": 14,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "H:2",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "H:5",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "H:7",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "H:3",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "H:4",
+              "ownerId": "A2"
+            },
+            {
+              "cardId": "H:6",
+              "ownerId": "A2"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1050523773, 1177034680, 3792953271, 2071148970, 199007489, 306860652,
+        3549965019, 3416220286
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r15",
+        "expectedPhaseId": 15,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:8",
+          "targetId": "B2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1052188298, 1566604385, 2438785612, 2230133051, 3061458270, 3518254373,
+        1106287680, 3056099999
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r16",
+        "expectedPhaseId": 16,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1053852823, 1956174090, 1084617953, 2389117132, 1628941755, 2434680798,
+        2957577637, 2695979712
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r17",
+        "expectedPhaseId": 17,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 4
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1055517348, 2345743795, 4025417590, 2548101213, 196425240, 1351107223,
+        513900298, 2335859425
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r18",
+        "expectedPhaseId": 18,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "D:7",
+              "ownerId": "B2"
+            },
+            {
+              "cardId": "D:2",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "D:3",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "D:4",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "D:5",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "D:6",
+              "ownerId": "B1"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1057181873, 2735313500, 2671249931, 2707085294, 3058876021, 267533648,
+        2365190255, 1975739138
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r19",
+        "expectedPhaseId": 19,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1058846398, 3124883205, 1317082272, 2866069375, 1626359506, 3478927369,
+        4216480212, 1615618851
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r20",
+        "expectedPhaseId": 20,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 5
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1060510923, 3514452910, 4257881909, 3025053456, 193842991, 2395353794,
+        1772802873, 1255498564
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r21",
+        "expectedPhaseId": 21,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "S:J",
+              "ownerId": "B2"
+            },
+            {
+              "cardId": "S:9",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "S:10",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "S:Q",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "S:K",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "S:A",
+              "ownerId": "B1"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1062175448, 3904022615, 2903714250, 3184037537, 3056293772, 1311780219,
+        3624092830, 895378277
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r22",
+        "expectedPhaseId": 22,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "C:A",
+          "targetId": "A3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1063839973, 4293592320, 1549546591, 3343021618, 1623777257, 228206644,
+        1180415491, 535257990
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r23",
+        "expectedPhaseId": 23,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1065504498, 388194729, 195378932, 3502005699, 191260742, 3439600365,
+        3031705448, 175137703
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r24",
+        "expectedPhaseId": 24,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 6
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1067169023, 777764434, 3136178569, 3660989780, 3053711523, 2356026790,
+        588028109, 4109984712
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r25",
+        "expectedPhaseId": 25,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "C:Q",
+              "ownerId": "A3"
+            },
+            {
+              "cardId": "C:9",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "C:10",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "C:J",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "C:K",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "C:A",
+              "ownerId": "A1"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1068833548, 1167334139, 1782010910, 3819973861, 1621195008, 1272453215,
+        2439318066, 3749864425
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r26",
+        "expectedPhaseId": 26,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:8",
+          "targetId": "B3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1070498073, 1556903844, 427843251, 3978957942, 188678493, 188879640,
+        4290608023, 3389744138
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r27",
+        "expectedPhaseId": 27,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1072162598, 1946473549, 3368642888, 4137942023, 3051129274, 3400273361,
+        1846930684, 3029623851
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r28",
+        "expectedPhaseId": 28,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 7
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1073827123, 2336043254, 2014475229, 1958808, 1618612759, 2316699786,
+        3698220641, 2669503564
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r29",
+        "expectedPhaseId": 29,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "H:J",
+              "ownerId": "B3"
+            },
+            {
+              "cardId": "H:Q",
+              "ownerId": "B3"
+            },
+            {
+              "cardId": "H:9",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "H:10",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "H:K",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "H:A",
+              "ownerId": "B1"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1075491648, 2725612959, 660307570, 160942889, 186096244, 1233126211,
+        1254543302, 2309383277
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r30",
+        "expectedPhaseId": 30,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:8",
+          "targetId": "A2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1077156173, 3115182664, 3601107207, 319926970, 3048547025, 149552636,
+        3105833259, 1949262990
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r31",
+        "expectedPhaseId": 31,
+        "actor": {
+          "kind": "player",
+          "playerId": "A2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:8",
+          "targetId": "B3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1078820698, 3504752369, 2246939548, 478911051, 1616030510, 3360946357,
+        662155920, 1589142703
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r32",
+        "expectedPhaseId": 32,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "H:8",
+          "targetId": "A2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1080485223, 3894322074, 892771889, 637895132, 183513995, 2277372782,
+        2513445877, 1229022416
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r33",
+        "expectedPhaseId": 33,
+        "actor": {
+          "kind": "player",
+          "playerId": "A2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:10",
+          "targetId": "B3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1082149748, 4283891779, 3833571526, 796879213, 3045964776, 1193799207,
+        69768538, 868902129
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r34",
+        "expectedPhaseId": 34,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:8",
+          "targetId": "A1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1083814273, 378494188, 2479403867, 955863294, 1613448261, 110225632,
+        1921058495, 508781842
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r35",
+        "expectedPhaseId": 35,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "JOKER:RED",
+          "targetId": "A2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1085478798, 768063893, 1125236208, 1114847375, 180931746, 3321619353,
+        3772348452, 148661555
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r36",
+        "expectedPhaseId": 36,
+        "actor": {
+          "kind": "player",
+          "playerId": "A2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "H:8",
+          "targetId": "B2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1087143323, 1157633598, 4066035845, 1273831456, 3043382527, 2238045778,
+        1328671113, 4083508564
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r37",
+        "expectedPhaseId": 37,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:9",
+          "targetId": "A2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1088807848, 1547203303, 2711868186, 1432815537, 1610866012, 1154472203,
+        3179961070, 3723388277
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r38",
+        "expectedPhaseId": 38,
+        "actor": {
+          "kind": "player",
+          "playerId": "A2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:8",
+          "targetId": "B1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1090472373, 1936773008, 1357700527, 1591799618, 178349497, 70898628,
+        736283731, 3363267990
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r39",
+        "expectedPhaseId": 39,
+        "actor": {
+          "kind": "player",
+          "playerId": "B1"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:J",
+          "targetId": "A2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1092136898, 2326342713, 3532868, 1750783699, 3040800278, 3282292349,
+        2587573688, 3003147703
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r40",
+        "expectedPhaseId": 40,
+        "actor": {
+          "kind": "player",
+          "playerId": "A2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "C:8",
+          "targetId": "B3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1093801423, 2715912418, 2944332505, 1909767780, 1608283763, 2198718774,
+        143896349, 2643027416
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r41",
+        "expectedPhaseId": 41,
+        "actor": {
+          "kind": "player",
+          "playerId": "A2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:10",
+          "targetId": "B3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1095465948, 3105482123, 1590164846, 2068751861, 175767248, 1115145199,
+        1995186306, 2282907129
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r42",
+        "expectedPhaseId": 42,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "C:8",
+          "targetId": "A3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1097130473, 3495051828, 235997187, 2227735942, 3038218029, 31571624,
+        3846476263, 1922786842
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r43",
+        "expectedPhaseId": 43,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:Q",
+          "targetId": "B3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1098794998, 3884621533, 3176796824, 2386720023, 1605701514, 3242965345,
+        1402798924, 1562666555
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r44",
+        "expectedPhaseId": 44,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1100459523, 4274191238, 1822629165, 2545704104, 173184999, 2159391770,
+        3254088881, 1202546268
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r45",
+        "expectedPhaseId": 45,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 9
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1102124048, 368793647, 468461506, 2704688185, 3035635780, 1075818195,
+        810411542, 842425981
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r46",
+        "expectedPhaseId": 46,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "D:8",
+              "ownerId": "B3"
+            },
+            {
+              "cardId": "C:8",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "H:8",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "S:8",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "JOKER:RED",
+              "ownerId": "B1"
+            },
+            {
+              "cardId": "JOKER:BLACK",
+              "ownerId": "B1"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1103788573, 758363352, 3409261143, 2863672266, 1603119265, 4287211916,
+        2661701499, 482305694
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r47",
+        "expectedPhaseId": 47,
+        "actor": {
+          "kind": "player",
+          "playerId": "B3"
+        },
+        "action": {
+          "type": "SELECT_TEAMMATE",
+          "teammateId": "B1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1105453098, 1147933057, 2055093484, 3022656347, 170602750, 3203638341,
+        218024160, 122185407
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r48",
+        "expectedPhaseId": 48,
+        "actor": {
+          "kind": "player",
+          "playerId": "B1"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:K",
+          "targetId": "A1"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1107117623, 1537502762, 700925825, 3181640428, 3033053531, 2120064766,
+        2069314117, 4057032416
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r49",
+        "expectedPhaseId": 49,
+        "actor": {
+          "kind": "player",
+          "playerId": "A1"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:A",
+          "targetId": "B2"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1108782148, 1927072467, 3641725462, 3340624509, 1600537016, 1036491191,
+        3920604074, 3696912129
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r50",
+        "expectedPhaseId": 50,
+        "actor": {
+          "kind": "player",
+          "playerId": "B2"
+        },
+        "action": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:9",
+          "targetId": "A3"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1110446673, 2316642172, 2287557803, 3499608590, 168020501, 4247884912,
+        1476926735, 3336791842
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r51",
+        "expectedPhaseId": 51,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "START_DECLARATION"
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1112111198, 2706211877, 933390144, 3658592671, 3030471282, 3164311337,
+        3328216692, 2976671555
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r52",
+        "expectedPhaseId": 52,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "SELECT_SET",
+          "setId": 8
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1113775723, 3095781582, 3874189781, 3817576752, 1597954767, 2080737762,
+        884539353, 2616551268
+      ],
+      "randomWordsConsumed": 0
+    },
+    {
+      "command": {
+        "actionId": "r53",
+        "expectedPhaseId": 53,
+        "actor": {
+          "kind": "player",
+          "playerId": "A3"
+        },
+        "action": {
+          "type": "SUBMIT_DECLARATION",
+          "assignments": [
+            {
+              "cardId": "D:10",
+              "ownerId": "A3"
+            },
+            {
+              "cardId": "D:9",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "D:J",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "D:Q",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "D:K",
+              "ownerId": "A1"
+            },
+            {
+              "cardId": "D:A",
+              "ownerId": "A1"
+            }
+          ]
+        }
+      },
+      "nowMs": 0,
+      "randomWords": [
+        1115440248, 3485351287, 2520022122, 3976560833, 165438252, 997164187,
+        2735829310, 2256430981
+      ],
+      "randomWordsConsumed": 0
+    }
+  ],
+  "expectedWinner": "B",
+  "expectedRevision": 54
+}

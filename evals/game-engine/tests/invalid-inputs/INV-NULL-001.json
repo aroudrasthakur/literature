@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "INV-NULL-001",
+  "description": "A null command is rejected without changing state",
+  "category": "invalid-inputs",
+  "priority": "critical",
+  "risk": "high",
+  "rules": ["GAME_ENGINE.md 5.1"],
+  "fixtureClass": "invalid-input",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "command": null,
+      "nowMs": 5001,
+      "expected": { "accepted": false, "errorCode": "INVALID_INPUT" }
+    }
+  ]
+}

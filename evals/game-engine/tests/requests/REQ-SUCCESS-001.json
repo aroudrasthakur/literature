@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "REQ-SUCCESS-001",
+  "description": "Successful request transfers one card and keeps the turn",
+  "category": "requests",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 6.2"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "REQUEST_CARD", "cardId": "S:3", "targetId": "B1" },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "cardOwner", "cardId": "S:3", "ownerId": "A1" },
+          { "type": "activePlayer", "playerId": "A1" },
+          { "type": "score", "teamA": 0, "teamB": 0 },
+          {
+            "type": "latestRequest",
+            "requesterId": "A1",
+            "targetId": "B1",
+            "cardId": "S:3",
+            "outcome": "success"
+          },
+          { "type": "deadlineExpiresAt", "expiresAtMs": 35001 },
+          { "type": "invariantsHold" }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "LEG-REF-001",
+  "description": "Legal-action soundness is checked by the evaluation generator",
+  "category": "legality",
+  "priority": "high",
+  "risk": "high",
+  "rules": ["GAME_ENGINE.md 12"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "REQUEST_CARD", "cardId": "S:3", "targetId": "B1" },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          {
+            "type": "legalRequest",
+            "cardId": "S:5",
+            "targetId": "B1",
+            "present": true
+          }
+        ]
+      }
+    }
+  ]
+}

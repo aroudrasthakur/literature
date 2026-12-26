@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "evals/*"
   ],
   "scripts": {
     "dev": "vite",
@@ -12,14 +13,15 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "typecheck": "tsc -b && npm run typecheck -w @literature/game-engine",
+    "typecheck": "tsc -b && npm run typecheck -w @literature/game-engine && npm run typecheck -w @literature/game-engine-evals",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run test -w @literature/game-engine",
     "test:extended": "npm run test:extended -w @literature/game-engine",
     "test:stress": "npm run test:stress -w @literature/game-engine",
     "test:mutation": "npm run test:mutation -w @literature/game-engine",
-    "bench": "npm run bench -w @literature/game-engine"
+    "bench": "npm run bench -w @literature/game-engine",
+    "eval:game-engine": "npm run eval -w @literature/game-engine-evals --"
   },
   "engines": {
     "node": ">=24.0.0"

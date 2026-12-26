@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "DEC-SELECT-001",
+  "description": "Selecting an eligible set locks it and starts assignment",
+  "category": "declarations",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 7.3"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "selection-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "SELECT_SET", "setId": 1 },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "phaseKind", "kind": "assignment" },
+          { "type": "declarer", "playerId": "A1" },
+          { "type": "deadlineExpiresAt", "expiresAtMs": 65001 },
+          { "type": "invariantsHold" }
+        ]
+      }
+    }
+  ]
+}

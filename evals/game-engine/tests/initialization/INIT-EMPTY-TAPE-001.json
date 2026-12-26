@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "INIT-EMPTY-TAPE-001",
+  "description": "An empty random tape cannot initialize a game",
+  "category": "randomness",
+  "priority": "critical",
+  "risk": "high",
+  "rules": ["GAME_ENGINE.md 11"],
+  "fixtureClass": "invalid-input",
+  "setup": {
+    "kind": "initialize",
+    "gameId": "init-empty",
+    "seats": [
+      { "playerId": "A1", "teamId": "A", "seatIndex": 0 },
+      { "playerId": "B1", "teamId": "B", "seatIndex": 1 },
+      { "playerId": "A2", "teamId": "A", "seatIndex": 2 },
+      { "playerId": "B2", "teamId": "B", "seatIndex": 3 },
+      { "playerId": "A3", "teamId": "A", "seatIndex": 4 },
+      { "playerId": "B3", "teamId": "B", "seatIndex": 5 }
+    ],
+    "nowMs": 1000,
+    "randomWords": []
+  },
+  "steps": [
+    {
+      "nowMs": 1000,
+      "expected": { "accepted": false, "errorCode": "RANDOMNESS_EXHAUSTED" }
+    }
+  ]
+}

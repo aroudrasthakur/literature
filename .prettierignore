@@ -7,4 +7,5 @@ packages/*/dist
 packages/*/.stryker-tmp
 packages/*/reports
 packages/game-engine/tests/regression/fixtures
+evals/game-engine/results
 .cursor/plans

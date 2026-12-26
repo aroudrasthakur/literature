@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "rulesetVersion": "1.1",
+  "entries": [
+    {
+      "id": "RULES-1-configuration",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-2-seating",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-3-catalog",
+      "coverage": ["generated combination", "explicit fixture"]
+    },
+    {
+      "id": "RULES-4-initialization",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-5-scoring",
+      "coverage": ["generated combination", "explicit fixture"]
+    },
+    {
+      "id": "RULES-6-requests",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-7-declarations",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "RULES-8-complete-sets", "coverage": ["generated combination"] },
+    {
+      "id": "RULES-9-empty-hands",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-10-timers",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-11-endgame",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-12-voting",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-13-privacy",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "RULES-14-terminal",
+      "coverage": ["generated combination", "explicit fixture"]
+    },
+    { "id": "RULES-15-backend-contract", "coverage": ["not applicable"] },
+    {
+      "id": "RULES-16-invariants",
+      "coverage": ["generated combination", "simulation"]
+    },
+    {
+      "id": "RULES-17-acceptance",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "RULES-18-untimed-recovery", "coverage": ["not applicable"] },
+    { "id": "GAME_ENGINE-A2-split-vote", "coverage": ["explicit fixture"] },
+    {
+      "id": "GAME_ENGINE-A4-empty-owner",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "phase-question",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "phase-set-selection",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "phase-assignment",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "phase-teammate-selection", "coverage": ["generated combination"] },
+    {
+      "id": "phase-turn-vote",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "phase-endgame-idle",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "phase-endgame-vote",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "phase-finished", "coverage": ["generated combination"] },
+    {
+      "id": "command-REQUEST_CARD",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "command-START_DECLARATION",
+      "coverage": ["generated combination"]
+    },
+    {
+      "id": "command-SELECT_SET",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "command-SUBMIT_DECLARATION",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "command-SELECT_TEAMMATE", "coverage": ["generated combination"] },
+    {
+      "id": "command-INITIATE_ENDGAME_VOTE",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "command-VOLUNTEER",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "command-CAST_VOTE",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "command-TIMER_EXPIRED",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "timer-question", "coverage": ["generated combination"] },
+    {
+      "id": "timer-selection",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    {
+      "id": "timer-assignment",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "timer-vote", "coverage": ["generated combination"] },
+    { "id": "score-5-0-through-4-5", "coverage": ["generated combination"] },
+    {
+      "id": "privacy-public-observation-legal",
+      "coverage": ["explicit fixture", "generated combination"]
+    },
+    { "id": "phase-action-matrix", "coverage": ["generated combination"] },
+    {
+      "id": "property-illegal-immutable",
+      "coverage": ["property-based evaluation"]
+    },
+    { "id": "simulation-random", "coverage": ["simulation"] },
+    { "id": "replay-baselines", "coverage": ["explicit fixture"] },
+    { "id": "convex-backend", "coverage": ["not applicable"] },
+    { "id": "neural-evaluation", "coverage": ["not applicable"] }
+  ]
+}

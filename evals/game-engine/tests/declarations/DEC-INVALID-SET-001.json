@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "DEC-INVALID-SET-001",
+  "description": "Selecting a set the declarer does not hold is rejected",
+  "category": "declarations",
+  "priority": "critical",
+  "risk": "high",
+  "rules": ["RULES.md 7.1"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "selection-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "SELECT_SET", "setId": 9 },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": false,
+        "errorCode": "DECLARATION_NOT_ELIGIBLE"
+      }
+    }
+  ]
+}

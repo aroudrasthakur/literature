@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "REG-REQ-SUCCESS-001",
+  "description": "Regression lock for successful request transfer",
+  "category": "regression",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 6.2"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "question-standard",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "REQUEST_CARD", "cardId": "S:3", "targetId": "B1" },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "cardOwner", "cardId": "S:3", "ownerId": "A1" }
+        ]
+      }
+    }
+  ]
+}

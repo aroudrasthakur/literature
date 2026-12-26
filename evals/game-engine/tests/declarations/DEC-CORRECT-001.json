@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "DEC-CORRECT-001",
+  "description": "A correct assignment awards the set to the declaring team",
+  "category": "declarations",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 7.5"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "assignment-set1-team-a",
+    "nowMs": 5001
+  },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": {
+        "type": "SUBMIT_DECLARATION",
+        "assignments": [
+          { "cardId": "S:2", "ownerId": "A1" },
+          { "cardId": "S:3", "ownerId": "A1" },
+          { "cardId": "S:4", "ownerId": "A1" },
+          { "cardId": "S:5", "ownerId": "A1" },
+          { "cardId": "S:6", "ownerId": "A2" },
+          { "cardId": "S:7", "ownerId": "A2" }
+        ]
+      },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "awardedSet", "setId": 1, "teamId": "A" },
+          { "type": "score", "teamA": 1, "teamB": 0 },
+          { "type": "cardOwner", "cardId": "S:2", "ownerId": null },
+          { "type": "invariantsHold" }
+        ]
+      }
+    }
+  ]
+}

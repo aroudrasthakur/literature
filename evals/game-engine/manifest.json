@@ -1,0 +1,303 @@
+{
+  "schemaVersion": 1,
+  "datasetVersion": 1,
+  "rulesetVersion": "1.1",
+  "enginePackage": "@literature/game-engine",
+  "scenarios": [
+    {
+      "id": "CAT-REF-001",
+      "category": "catalog",
+      "path": "tests/catalog/CAT-REF-001.json",
+      "rules": ["RULES.md 3"],
+      "risk": "medium",
+      "expected": "accepted-check"
+    },
+    {
+      "id": "INIT-VALID-001",
+      "category": "initialization",
+      "path": "tests/initialization/INIT-VALID-001.json",
+      "rules": ["RULES.md 4"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "INIT-DUP-001",
+      "category": "initialization",
+      "path": "tests/initialization/INIT-DUP-001.json",
+      "rules": ["RULES.md 2", "RULES.md 4"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "INIT-MISSING-001",
+      "category": "initialization",
+      "path": "tests/initialization/INIT-MISSING-001.json",
+      "rules": ["RULES.md 2", "RULES.md 4"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "INIT-EMPTY-TAPE-001",
+      "category": "randomness",
+      "path": "tests/initialization/INIT-EMPTY-TAPE-001.json",
+      "rules": ["GAME_ENGINE.md 11"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "REQ-SUCCESS-001",
+      "category": "requests",
+      "path": "tests/requests/REQ-SUCCESS-001.json",
+      "rules": ["RULES.md 6.2"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "REQ-FAIL-001",
+      "category": "requests",
+      "path": "tests/requests/REQ-FAIL-001.json",
+      "rules": ["RULES.md 6.3"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "REQ-TEAMMATE-001",
+      "category": "requests",
+      "path": "tests/requests/REQ-TEAMMATE-001.json",
+      "rules": ["RULES.md 6.1"],
+      "risk": "critical",
+      "expected": "rejected"
+    },
+    {
+      "id": "REQ-HELD-001",
+      "category": "requests",
+      "path": "tests/requests/REQ-HELD-001.json",
+      "rules": ["RULES.md 6.1"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "REQ-JOKER-001",
+      "category": "requests",
+      "path": "tests/requests/REQ-JOKER-001.json",
+      "rules": ["RULES.md 3", "RULES.md 6"],
+      "risk": "high",
+      "expected": "accepted"
+    },
+    {
+      "id": "DEC-SELECT-001",
+      "category": "declarations",
+      "path": "tests/declarations/DEC-SELECT-001.json",
+      "rules": ["RULES.md 7.2"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "DEC-CORRECT-001",
+      "category": "declarations",
+      "path": "tests/declarations/DEC-CORRECT-001.json",
+      "rules": ["RULES.md 7.5"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "DEC-TIMEOUT-001",
+      "category": "declarations",
+      "path": "tests/declarations/DEC-TIMEOUT-001.json",
+      "rules": ["RULES.md 7.4", "RULES.md 10.4"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "DEC-INVALID-SET-001",
+      "category": "declarations",
+      "path": "tests/declarations/DEC-INVALID-SET-001.json",
+      "rules": ["RULES.md 7.1"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "OWN-WRONG-001",
+      "category": "ownership",
+      "path": "tests/ownership/OWN-WRONG-001.json",
+      "rules": ["RULES.md 7.5"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "OWN-EMPTY-TEAMMATE-001",
+      "category": "ownership",
+      "path": "tests/ownership/OWN-EMPTY-TEAMMATE-001.json",
+      "rules": ["GAME_ENGINE.md A4"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "VOTE-MAJORITY-001",
+      "category": "voting",
+      "path": "tests/voting/VOTE-MAJORITY-001.json",
+      "rules": ["RULES.md 12.1"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "VOTE-SPLIT-001",
+      "category": "voting",
+      "path": "tests/voting/VOTE-SPLIT-001.json",
+      "rules": ["RULES.md 12.1", "GAME_ENGINE.md A2"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "VOTE-DUP-001",
+      "category": "voting",
+      "path": "tests/voting/VOTE-DUP-001.json",
+      "rules": ["RULES.md 12.1"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "VOTE-OPPONENT-001",
+      "category": "voting",
+      "path": "tests/voting/VOTE-OPPONENT-001.json",
+      "rules": ["RULES.md 12.2"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "END-INIT-001",
+      "category": "endgame",
+      "path": "tests/endgame/END-INIT-001.json",
+      "rules": ["RULES.md 11.1"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "END-VOLUNTEER-001",
+      "category": "endgame",
+      "path": "tests/endgame/END-VOLUNTEER-001.json",
+      "rules": ["RULES.md 11.2"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "TIM-QUESTION-EXACT-001",
+      "category": "timers",
+      "path": "tests/timers/TIM-QUESTION-EXACT-001.json",
+      "rules": ["RULES.md 10.5"],
+      "risk": "critical",
+      "expected": "rejected"
+    },
+    {
+      "id": "TIM-SELECT-22-001",
+      "category": "timers",
+      "path": "tests/timers/TIM-SELECT-22-001.json",
+      "rules": ["RULES.md 7.2"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "TIM-SELECT-6-001",
+      "category": "timers",
+      "path": "tests/timers/TIM-SELECT-6-001.json",
+      "rules": ["RULES.md 7.2"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "TR-STALE-001",
+      "category": "transitions",
+      "path": "tests/transitions/TR-STALE-001.json",
+      "rules": ["GAME_ENGINE.md 6.1"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "SCORE-5-0-001",
+      "category": "scoring",
+      "path": "tests/scoring/SCORE-5-0-001.json",
+      "rules": ["RULES.md 5", "RULES.md 14"],
+      "risk": "critical",
+      "expected": "rejected"
+    },
+    {
+      "id": "PRIV-PUBLIC-001",
+      "category": "privacy",
+      "path": "tests/privacy/PRIV-PUBLIC-001.json",
+      "rules": ["RULES.md 13"],
+      "risk": "critical",
+      "expected": "accepted"
+    },
+    {
+      "id": "LEG-REF-001",
+      "category": "legality",
+      "path": "tests/legality/LEG-REF-001.json",
+      "rules": ["GAME_ENGINE.md 12"],
+      "risk": "high",
+      "expected": "accepted"
+    },
+    {
+      "id": "RND-INVALID-001",
+      "category": "randomness",
+      "path": "tests/randomness/RND-INVALID-001.json",
+      "rules": ["GAME_ENGINE.md 11"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "INV-NULL-001",
+      "category": "invalid-inputs",
+      "path": "tests/invalid-inputs/INV-NULL-001.json",
+      "rules": ["GAME_ENGINE.md 5.1"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "INV-UNKNOWN-001",
+      "category": "invalid-inputs",
+      "path": "tests/invalid-inputs/INV-UNKNOWN-001.json",
+      "rules": ["GAME_ENGINE.md 5.1"],
+      "risk": "high",
+      "expected": "rejected"
+    },
+    {
+      "id": "REG-REQ-SUCCESS-001",
+      "category": "regression",
+      "path": "tests/regression/REG-REQ-SUCCESS-001.json",
+      "rules": ["RULES.md 6.2"],
+      "risk": "critical",
+      "expected": "accepted"
+    }
+  ],
+  "replays": [
+    {
+      "id": "REPLAY-NORMAL-001",
+      "path": "tests/replay/REPLAY-NORMAL-001.json",
+      "classification": "regression-baseline"
+    },
+    {
+      "id": "REPLAY-REQUEST-001",
+      "path": "tests/replay/REPLAY-REQUEST-001.json",
+      "classification": "regression-baseline"
+    },
+    {
+      "id": "REPLAY-DECLARE-001",
+      "path": "tests/replay/REPLAY-DECLARE-001.json",
+      "classification": "regression-baseline"
+    }
+  ],
+  "generatedSuites": [
+    "catalog",
+    "initialization",
+    "request-combinations",
+    "state-action-matrix",
+    "timer-boundaries",
+    "privacy",
+    "legality",
+    "scoring-terminals",
+    "invalid-inputs",
+    "pairwise",
+    "properties",
+    "simulations"
+  ]
+}

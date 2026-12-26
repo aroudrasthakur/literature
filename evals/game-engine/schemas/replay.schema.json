@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://literature.local/evals/game-engine/replay.schema.json",
+  "title": "Literature game-engine replay fixture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "description",
+    "classification",
+    "seats",
+    "gameId",
+    "initialNowMs",
+    "initialTape",
+    "steps",
+    "expectedWinner",
+    "expectedRevision"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string" },
+    "description": { "type": "string" },
+    "classification": { "const": "regression-baseline" },
+    "seats": { "type": "array", "minItems": 6, "maxItems": 6 },
+    "gameId": { "type": "string" },
+    "initialNowMs": { "type": "integer", "minimum": 0 },
+    "initialTape": { "type": "array" },
+    "steps": { "type": "array" },
+    "expectedWinner": { "enum": ["A", "B", null] },
+    "expectedRevision": { "type": "integer", "minimum": 0 }
+  }
+}

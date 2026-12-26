@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "END-INIT-001",
+  "description": "An eligible holder can initiate an endgame vote and lock the set",
+  "category": "endgame",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 11.1"],
+  "fixtureClass": "constructed",
+  "setup": { "kind": "fixture", "fixtureRef": "endgame-idle-a", "nowMs": 5001 },
+  "steps": [
+    {
+      "actorId": "A1",
+      "action": { "type": "INITIATE_ENDGAME_VOTE", "setId": 1 },
+      "nowMs": 5001,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "phaseKind", "kind": "endgame_vote" },
+          { "type": "invariantsHold" }
+        ]
+      }
+    }
+  ]
+}

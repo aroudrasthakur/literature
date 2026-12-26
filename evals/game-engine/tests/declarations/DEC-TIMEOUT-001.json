@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "DEC-TIMEOUT-001",
+  "description": "Assignment timeout awards the locked set to the opposing team",
+  "category": "declarations",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 7.4", "RULES.md 10.4"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "assignment-set1",
+    "nowMs": 65000
+  },
+  "steps": [
+    {
+      "actorId": "system",
+      "action": { "type": "TIMER_EXPIRED" },
+      "nowMs": 65000,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "awardedSet", "setId": 1, "teamId": "B" },
+          { "type": "score", "teamA": 0, "teamB": 1 },
+          { "type": "invariantsHold" }
+        ]
+      }
+    }
+  ]
+}

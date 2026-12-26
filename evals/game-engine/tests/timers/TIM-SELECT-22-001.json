@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "TIM-SELECT-22-001",
+  "description": "Selection timeout with 22 seconds saved resumes with 12 seconds",
+  "category": "timers",
+  "priority": "critical",
+  "risk": "critical",
+  "rules": ["RULES.md 7.2", "RULES.md 17"],
+  "fixtureClass": "constructed",
+  "setup": {
+    "kind": "fixture",
+    "fixtureRef": "selection-standard",
+    "nowMs": 15000
+  },
+  "steps": [
+    {
+      "actorId": "system",
+      "action": { "type": "TIMER_EXPIRED" },
+      "nowMs": 15000,
+      "expected": {
+        "accepted": true,
+        "assertions": [
+          { "type": "phaseKind", "kind": "question" },
+          { "type": "activePlayer", "playerId": "A1" },
+          { "type": "deadlineExpiresAt", "expiresAtMs": 27000 },
+          { "type": "score", "teamA": 0, "teamB": 0 }
+        ]
+      }
+    }
+  ]
+}

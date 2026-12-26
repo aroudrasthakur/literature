@@ -58,6 +58,7 @@ npm run test:extended
 npm run test:stress
 npm run test:mutation
 npm run bench
+npm run eval:game-engine -- --profile smoke
 ```
 
 Engine-only commands:
@@ -104,4 +105,5 @@ Neither workflow deploys or requires secrets.
 - [docs/CONVEX.md](docs/CONVEX.md) — backend specification
 - [docs/AI.md](docs/AI.md) — AI draft, not yet approved
 - [docs/ROADMAP.md](docs/ROADMAP.md) — rules, engine, and remaining work
+- [evals/game-engine/README.md](evals/game-engine/README.md) — standalone engine evaluation
 - [AGENTS.md](AGENTS.md) — agent and contributor guidelines
