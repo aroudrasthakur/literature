@@ -36,7 +36,7 @@ function deadline(startsAtMs: number, durationMs: number) {
   return { startsAtMs, expiresAtMs: startsAtMs + durationMs }
 }
 
-function partition(
+export function partition(
   owners: Readonly<Record<CardId, PlayerId>>,
 ): Record<PlayerId, CardId[]> {
   const hands: Record<PlayerId, CardId[]> = {
@@ -88,6 +88,58 @@ export function buildState(options: {
     }
   }
   return state
+}
+
+function turnVoteFixture(round: 1 | 2 | 3): GameState {
+  return buildState({
+    hands: QUESTION_HANDS,
+    phase: {
+      kind: 'turn_vote',
+      phaseId: 4,
+      timedOutPlayerId: 'A1',
+      votingTeamId: 'B',
+      vote: { round, deadline: deadline(NOW, 60_000), ballots: [] },
+    },
+  })
+}
+
+export function dealWithSetOwners(
+  setId: SetId,
+  setOwners: readonly PlayerId[],
+): Record<PlayerId, CardId[]> {
+  const owners = {} as Record<CardId, PlayerId>
+  const setCards = cardsInSet(setId)
+  setCards.forEach((cardId, index) => {
+    owners[cardId] = setOwners[index] ?? 'A1'
+  })
+  const restPlayers: PlayerId[] = ['A1', 'B1', 'A2', 'B2', 'A3', 'B3']
+  let cursor = 0
+  for (const other of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
+    if (other === setId) continue
+    for (const cardId of cardsInSet(other)) {
+      owners[cardId] = restPlayers[cursor % restPlayers.length]
+      cursor += 1
+    }
+  }
+  return partition(owners)
+}
+
+export function assignmentStateFor(
+  setId: SetId,
+  setOwners: readonly PlayerId[],
+  declarerId: PlayerId = 'A1',
+): GameState {
+  return buildState({
+    hands: dealWithSetOwners(setId, setOwners),
+    phase: {
+      kind: 'assignment',
+      phaseId: 4,
+      mode: 'normal',
+      declarerId,
+      setId,
+      deadline: deadline(NOW, 60_000),
+    },
+  })
 }
 
 function selectionState(savedQuestionRemainingMs: number): GameState {
@@ -272,6 +324,36 @@ export const FIXTURES: Record<string, () => GameState> = {
         deadline: deadline(NOW, 60_000),
       },
     }),
+  'assignment-four-b': () => {
+    const awards = awardsFor('B', [1, 2, 3, 4], 'B1')
+    const remaining: CardId[] = []
+    for (const setId of [5, 6, 7, 8, 9] as const) {
+      remaining.push(...cardsInSet(setId))
+    }
+    const owners = {} as Record<CardId, PlayerId>
+    const setCards = cardsInSet(5)
+    setCards.forEach((card, index) => {
+      owners[card] = index < 3 ? 'A1' : 'A2'
+    })
+    const holders: PlayerId[] = ['A2', 'A3', 'B1']
+    remaining
+      .filter((card) => !setCards.includes(card))
+      .forEach((card, index) => {
+        owners[card] = holders[index % holders.length]
+      })
+    return buildState({
+      hands: partition(owners),
+      awards,
+      phase: {
+        kind: 'assignment',
+        phaseId: 4,
+        mode: 'normal',
+        declarerId: 'A1',
+        setId: 5,
+        deadline: deadline(NOW, 60_000),
+      },
+    })
+  },
   'assignment-set1-team-a': () =>
     buildState({
       hands: {
@@ -299,17 +381,8 @@ export const FIXTURES: Record<string, () => GameState> = {
         outgoingPlayerId: 'A1',
       },
     }),
-  'turn-vote-round-1': () =>
-    buildState({
-      hands: QUESTION_HANDS,
-      phase: {
-        kind: 'turn_vote',
-        phaseId: 4,
-        timedOutPlayerId: 'A1',
-        votingTeamId: 'B',
-        vote: { round: 1, deadline: deadline(NOW, 60_000), ballots: [] },
-      },
-    }),
+  'turn-vote-round-1': () => turnVoteFixture(1),
+  'turn-vote-round-3': () => turnVoteFixture(3),
   'endgame-idle-a': () =>
     buildState({
       hands: remainingTeamHands(),

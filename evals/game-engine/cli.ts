@@ -1,19 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
-import { evalPath } from './helpers/paths.ts'
 import { renderTerminal } from './reporter.ts'
+import { optionsFromFailureFile } from './helpers/replay-failure.ts'
+import { resolveInputPath } from './helpers/cli-path.ts'
 import { requestEvalInterrupt, runGameEngineEvals } from './runner.ts'
+import { validateEvalOptions } from './helpers/options.ts'
 import type { EvalOptions, EvalProfileName, ScenarioCategory } from './types.ts'
-
-function resolveInputPath(path: string): string {
-  if (isAbsolute(path)) return path
-  const candidates = [
-    resolve(process.cwd(), path),
-    evalPath(path),
-    resolve(evalPath('..', '..'), path),
-  ]
-  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]
-}
 
 function help(): string {
   return `Literature game-engine evaluation
@@ -30,6 +20,7 @@ Options:
   --property-cases <n>
   --max-transitions <n>
   --max-duration-ms <n>
+  --concurrency <n>
   --fail-fast
   --replay-failure <path>
   --no-persist
@@ -41,6 +32,13 @@ type MutableEvalOptions = {
   -readonly [K in keyof EvalOptions]: EvalOptions[K]
 } & { help?: boolean }
 
+function requireValue(flag: string, value: string | undefined): string {
+  if (value === undefined || value.startsWith('--')) {
+    throw new Error(`${flag} requires a value`)
+  }
+  return value
+}
+
 function parseArgs(argv: string[]): MutableEvalOptions {
   const options: MutableEvalOptions = {}
   for (let index = 0; index < argv.length; index += 1) {
@@ -48,34 +46,39 @@ function parseArgs(argv: string[]): MutableEvalOptions {
     const next = argv[index + 1]
     if (arg === '--help' || arg === '-h') options.help = true
     else if (arg === '--profile') {
-      options.profile = next as EvalProfileName
+      options.profile = requireValue(arg, next) as EvalProfileName
       index += 1
     } else if (arg === '--category') {
-      options.category = next as ScenarioCategory
+      options.category = requireValue(arg, next) as ScenarioCategory
       index += 1
     } else if (arg === '--scenario') {
-      options.scenarioId = next
+      options.scenarioId = requireValue(arg, next)
       index += 1
     } else if (arg === '--seed') {
-      options.seed = Number(next)
+      options.seed = Number(requireValue(arg, next))
       index += 1
     } else if (arg === '--games') {
-      options.games = Number(next)
+      options.games = Number(requireValue(arg, next))
       index += 1
     } else if (arg === '--property-cases') {
-      options.propertyCases = Number(next)
+      options.propertyCases = Number(requireValue(arg, next))
       index += 1
     } else if (arg === '--max-transitions') {
-      options.maxTransitionsPerGame = Number(next)
+      options.maxTransitionsPerGame = Number(requireValue(arg, next))
       index += 1
     } else if (arg === '--max-duration-ms') {
-      options.maxDurationMs = Number(next)
+      options.maxDurationMs = Number(requireValue(arg, next))
+      index += 1
+    } else if (arg === '--concurrency') {
+      options.concurrency = Number(requireValue(arg, next))
       index += 1
     } else if (arg === '--fail-fast') options.failFast = true
     else if (arg === '--no-persist') options.persistResults = false
     else if (arg === '--replay-failure') {
-      options.replayFailurePath = next
+      options.replayFailurePath = requireValue(arg, next)
       index += 1
+    } else {
+      throw new Error(`unknown option ${arg}`)
     }
   }
   return options
@@ -85,27 +88,34 @@ process.on('SIGINT', () => {
   requestEvalInterrupt()
 })
 
-const parsed = parseArgs(process.argv.slice(2))
-if (parsed.help) {
-  console.log(help())
-  process.exit(0)
-}
+try {
+  const parsed = parseArgs(process.argv.slice(2))
+  if (parsed.help) {
+    console.log(help())
+    process.exit(0)
+  }
 
-if (parsed.replayFailurePath) {
-  const replayPath = resolveInputPath(parsed.replayFailurePath)
-  if (!existsSync(replayPath)) {
-    console.error(`replay failure file not found: ${parsed.replayFailurePath}`)
+  let options: EvalOptions = parsed
+  if (parsed.replayFailurePath) {
+    options = optionsFromFailureFile(
+      resolveInputPath(parsed.replayFailurePath),
+      parsed,
+    )
+  }
+
+  const optionErrors = validateEvalOptions(options)
+  if (optionErrors.length > 0) {
+    console.error(optionErrors.join('; '))
     process.exit(1)
   }
-  const recorded = JSON.parse(readFileSync(replayPath, 'utf8')) as {
-    scenarioId?: string
-  }
-  if (recorded.scenarioId) parsed.scenarioId = recorded.scenarioId
-}
 
-const result = await runGameEngineEvals(parsed)
-console.log(renderTerminal(result))
-if (result.status === 'completed' && result.summary.failed === 0) {
-  process.exit(0)
+  const result = await runGameEngineEvals(options)
+  console.log(renderTerminal(result))
+  if (result.status === 'completed' && result.summary.failed === 0) {
+    process.exit(0)
+  }
+  process.exit(1)
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
 }
-process.exit(1)

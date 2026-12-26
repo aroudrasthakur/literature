@@ -231,7 +231,7 @@
             },
             {
               "cardId": "S:5",
-              "ownerId": "A2"
+              "ownerId": "A3"
             },
             {
               "cardId": "S:6",
@@ -239,7 +239,7 @@
             },
             {
               "cardId": "S:7",
-              "ownerId": "A2"
+              "ownerId": "A3"
             }
           ]
         }
@@ -349,7 +349,7 @@
             },
             {
               "cardId": "C:2",
-              "ownerId": "A2"
+              "ownerId": "A3"
             },
             {
               "cardId": "C:3",
@@ -357,7 +357,7 @@
             },
             {
               "cardId": "C:5",
-              "ownerId": "A2"
+              "ownerId": "A3"
             },
             {
               "cardId": "C:6",
@@ -365,7 +365,7 @@
             },
             {
               "cardId": "C:7",
-              "ownerId": "A2"
+              "ownerId": "A3"
             }
           ]
         }
@@ -445,7 +445,7 @@
             },
             {
               "cardId": "H:4",
-              "ownerId": "A2"
+              "ownerId": "A3"
             },
             {
               "cardId": "H:6",
@@ -542,7 +542,7 @@
             },
             {
               "cardId": "D:3",
-              "ownerId": "B1"
+              "ownerId": "B3"
             },
             {
               "cardId": "D:4",
@@ -550,7 +550,7 @@
             },
             {
               "cardId": "D:5",
-              "ownerId": "B1"
+              "ownerId": "B3"
             },
             {
               "cardId": "D:6",
@@ -622,7 +622,7 @@
             },
             {
               "cardId": "S:9",
-              "ownerId": "B1"
+              "ownerId": "B3"
             },
             {
               "cardId": "S:10",
@@ -630,7 +630,7 @@
             },
             {
               "cardId": "S:Q",
-              "ownerId": "B1"
+              "ownerId": "B3"
             },
             {
               "cardId": "S:K",
@@ -638,7 +638,7 @@
             },
             {
               "cardId": "S:A",
-              "ownerId": "B1"
+              "ownerId": "B3"
             }
           ]
         }
@@ -727,7 +727,7 @@
             },
             {
               "cardId": "C:9",
-              "ownerId": "A1"
+              "ownerId": "A2"
             },
             {
               "cardId": "C:10",
@@ -735,7 +735,7 @@
             },
             {
               "cardId": "C:J",
-              "ownerId": "A1"
+              "ownerId": "A2"
             },
             {
               "cardId": "C:K",
@@ -743,7 +743,7 @@
             },
             {
               "cardId": "C:A",
-              "ownerId": "A1"
+              "ownerId": "A2"
             }
           ]
         }
@@ -836,7 +836,7 @@
             },
             {
               "cardId": "H:9",
-              "ownerId": "B1"
+              "ownerId": "B2"
             },
             {
               "cardId": "H:10",
@@ -844,7 +844,7 @@
             },
             {
               "cardId": "H:K",
-              "ownerId": "B1"
+              "ownerId": "B2"
             },
             {
               "cardId": "H:A",
@@ -1214,7 +1214,7 @@
             },
             {
               "cardId": "H:8",
-              "ownerId": "B1"
+              "ownerId": "B2"
             },
             {
               "cardId": "S:8",
@@ -1222,7 +1222,7 @@
             },
             {
               "cardId": "JOKER:RED",
-              "ownerId": "B1"
+              "ownerId": "B2"
             },
             {
               "cardId": "JOKER:BLACK",
@@ -1377,7 +1377,7 @@
             },
             {
               "cardId": "D:9",
-              "ownerId": "A1"
+              "ownerId": "A2"
             },
             {
               "cardId": "D:J",
@@ -1385,7 +1385,7 @@
             },
             {
               "cardId": "D:Q",
-              "ownerId": "A1"
+              "ownerId": "A2"
             },
             {
               "cardId": "D:K",
@@ -1393,7 +1393,7 @@
             },
             {
               "cardId": "D:A",
-              "ownerId": "A1"
+              "ownerId": "A2"
             }
           ]
         }

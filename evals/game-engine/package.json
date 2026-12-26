@@ -8,6 +8,7 @@
   },
   "scripts": {
     "eval": "node --experimental-strip-types cli.ts",
+    "test": "node --experimental-strip-types --test tests/runner/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

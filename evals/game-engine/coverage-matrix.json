@@ -4,154 +4,398 @@
   "entries": [
     {
       "id": "RULES-1-configuration",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["INIT-VALID-001"],
+      "generated": ["INIT-GEN-DETERMINISTIC"],
+      "match": ["INIT-VALID-001", "INIT-GEN-*"]
     },
     {
       "id": "RULES-2-seating",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["INIT-DUP-001", "INIT-MISSING-001"],
+      "generated": ["INIT-GEN-SEATING"],
+      "match": ["INIT-DUP-001", "INIT-MISSING-001", "INIT-GEN-*"]
     },
     {
       "id": "RULES-3-catalog",
-      "coverage": ["generated combination", "explicit fixture"]
+      "fixtures": ["CAT-REF-001"],
+      "generated": ["CAT-SET-1", "CAT-SET-9"],
+      "match": ["CAT-REF-001", "CAT-*"]
     },
     {
       "id": "RULES-4-initialization",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["INIT-VALID-001", "INIT-EMPTY-TAPE-001"],
+      "generated": ["INIT-GEN-DETERMINISTIC"],
+      "match": ["INIT-*"]
     },
     {
       "id": "RULES-5-scoring",
-      "coverage": ["generated combination", "explicit fixture"]
+      "fixtures": ["SCORE-5-0-001"],
+      "generated": ["SCORE-5-0", "SCORE-4-5", "PAIR-FOUR-POINT-INCORRECT"],
+      "match": ["SCORE-*", "PAIR-FOUR-POINT-INCORRECT"]
     },
     {
       "id": "RULES-6-requests",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": [
+        "REQ-SUCCESS-001",
+        "REQ-FAIL-001",
+        "REQ-TEAMMATE-001",
+        "REQ-HELD-001",
+        "REQ-JOKER-001"
+      ],
+      "generated": [
+        "REQ-COMBO-S:3-B1",
+        "PAIR-REQUEST-BEFORE-EXPIRY",
+        "PAIR-REQUEST-AT-EXPIRY",
+        "LEG-COMPLETE-REQUESTS"
+      ],
+      "match": [
+        "REQ-*",
+        "PAIR-REQUEST-*",
+        "LEG-COMPLETE-REQUESTS",
+        "REPLAY-REQUEST-001"
+      ]
     },
     {
       "id": "RULES-7-declarations",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": [
+        "DEC-SELECT-001",
+        "DEC-CORRECT-001",
+        "DEC-TIMEOUT-001",
+        "DEC-INVALID-SET-001"
+      ],
+      "generated": [
+        "DEC-1-all-declarer",
+        "DEC-9-unknown-opponents",
+        "DEC-1-TIMEOUT",
+        "LEG-COMPLETE-ASSIGNMENTS"
+      ],
+      "match": [
+        "DEC-*",
+        "LEG-COMPLETE-ASSIGNMENTS",
+        "REPLAY-DECLARE-001",
+        "REPLAY-INCORRECT-001"
+      ]
     },
-    { "id": "RULES-8-complete-sets", "coverage": ["generated combination"] },
+    {
+      "id": "RULES-8-complete-sets",
+      "fixtures": ["DEC-CORRECT-001"],
+      "generated": ["DEC-1-all-declarer", "CAT-SET-1"],
+      "match": ["DEC-CORRECT-001", "CAT-SET-*", "DEC-*-all-declarer"]
+    },
     {
       "id": "RULES-9-empty-hands",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["OWN-EMPTY-TEAMMATE-001"],
+      "generated": ["LEG-A4-EMPTY-OWNER", "LEG-SOUND-teammate-a1-empty"],
+      "match": [
+        "OWN-EMPTY-TEAMMATE-001",
+        "LEG-A4-EMPTY-OWNER",
+        "LEG-SOUND-teammate-a1-empty"
+      ]
     },
     {
       "id": "RULES-10-timers",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": [
+        "TIM-QUESTION-EXACT-001",
+        "TIM-SELECT-22-001",
+        "TIM-SELECT-6-001"
+      ],
+      "generated": ["TIM-question-exact", "PAIR-REQUEST-AT-EXPIRY"],
+      "match": ["TIM-*", "PAIR-REQUEST-AT-EXPIRY", "REPLAY-TIMEOUT-001"]
     },
     {
       "id": "RULES-11-endgame",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["END-INIT-001", "END-VOLUNTEER-001"],
+      "generated": ["LEG-SOUND-endgame-idle-a", "PROP-PHASE-endgame_idle"],
+      "match": ["END-*", "PROP-PHASE-endgame_*", "REPLAY-ENDGAME-001"]
     },
     {
       "id": "RULES-12-voting",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": [
+        "VOTE-MAJORITY-001",
+        "VOTE-SPLIT-001",
+        "VOTE-DUP-001",
+        "VOTE-OPPONENT-001"
+      ],
+      "generated": [
+        "VOTE-DIST-B1B1B1-B1B2B3",
+        "VOTE-FALLBACK-ALL-CANDIDATES",
+        "VOTE-ROUND3-SPLIT-FALLBACK"
+      ],
+      "match": ["VOTE-*", "REPLAY-VOTING-001"]
     },
     {
       "id": "RULES-13-privacy",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["PRIV-PUBLIC-001"],
+      "generated": [
+        "PRIV-PUBLIC-question-standard",
+        "PRIV-OBS-question-standard-A1",
+        "PRIV-PAIR-question-standard-B1-0"
+      ],
+      "match": ["PRIV-*"]
     },
     {
       "id": "RULES-14-terminal",
-      "coverage": ["generated combination", "explicit fixture"]
+      "fixtures": ["SCORE-5-0-001"],
+      "generated": ["SCORE-5-0", "PROP-PHASE-finished"],
+      "match": ["SCORE-*", "PROP-PHASE-finished", "REPLAY-TERMINAL-001"]
     },
-    { "id": "RULES-15-backend-contract", "coverage": ["not applicable"] },
+    {
+      "id": "RULES-15-backend-contract",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
     {
       "id": "RULES-16-invariants",
-      "coverage": ["generated combination", "simulation"]
+      "fixtures": ["INIT-VALID-001"],
+      "generated": ["PROP-MULTI-STEP", "SIM-1"],
+      "match": ["PROP-*", "SIM-*"]
     },
     {
       "id": "RULES-17-acceptance",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["REG-REQ-SUCCESS-001", "TR-STALE-001"],
+      "generated": [
+        "MX-question-REQUEST_CARD",
+        "PAIR-question-authorized-before-legal"
+      ],
+      "match": ["REG-*", "TR-*", "MX-*", "PAIR-*"]
     },
-    { "id": "RULES-18-untimed-recovery", "coverage": ["not applicable"] },
-    { "id": "GAME_ENGINE-A2-split-vote", "coverage": ["explicit fixture"] },
+    {
+      "id": "RULES-18-untimed-recovery",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "GAME_ENGINE-A2-split-vote",
+      "fixtures": ["VOTE-SPLIT-001"],
+      "generated": ["VOTE-ROUND3-SPLIT-FALLBACK"],
+      "match": ["VOTE-SPLIT-001", "VOTE-ROUND3-SPLIT-FALLBACK", "VOTE-DIST-*"]
+    },
     {
       "id": "GAME_ENGINE-A4-empty-owner",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["OWN-EMPTY-TEAMMATE-001"],
+      "generated": ["LEG-A4-EMPTY-OWNER"],
+      "match": ["OWN-EMPTY-TEAMMATE-001", "LEG-A4-EMPTY-OWNER"]
     },
     {
       "id": "phase-question",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["REQ-SUCCESS-001"],
+      "generated": ["PROP-PHASE-question", "MX-question-REQUEST_CARD"],
+      "match": ["REQ-*", "PROP-PHASE-question", "MX-question-*"]
     },
     {
       "id": "phase-set-selection",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["DEC-SELECT-001"],
+      "generated": ["PROP-PHASE-set_selection"],
+      "match": [
+        "DEC-SELECT-001",
+        "PROP-PHASE-set_selection",
+        "MX-set_selection-*"
+      ]
     },
     {
       "id": "phase-assignment",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["DEC-CORRECT-001"],
+      "generated": ["PROP-PHASE-assignment", "DEC-1-all-declarer"],
+      "match": ["DEC-CORRECT-001", "PROP-PHASE-assignment", "DEC-*"]
     },
-    { "id": "phase-teammate-selection", "coverage": ["generated combination"] },
+    {
+      "id": "phase-teammate-selection",
+      "fixtures": [],
+      "generated": [
+        "PROP-PHASE-teammate_selection",
+        "LEG-SOUND-teammate-a1-empty"
+      ],
+      "match": ["PROP-PHASE-teammate_selection", "LEG-SOUND-teammate-a1-empty"]
+    },
     {
       "id": "phase-turn-vote",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["VOTE-MAJORITY-001"],
+      "generated": ["PROP-PHASE-turn_vote", "VOTE-DIST-B1B2B3-B1B2B3"],
+      "match": ["VOTE-*", "PROP-PHASE-turn_vote"]
     },
     {
       "id": "phase-endgame-idle",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["END-INIT-001"],
+      "generated": ["PROP-PHASE-endgame_idle"],
+      "match": ["END-INIT-001", "PROP-PHASE-endgame_idle"]
     },
     {
       "id": "phase-endgame-vote",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["END-VOLUNTEER-001"],
+      "generated": ["PROP-PHASE-endgame_vote"],
+      "match": ["END-VOLUNTEER-001", "PROP-PHASE-endgame_vote"]
     },
-    { "id": "phase-finished", "coverage": ["generated combination"] },
+    {
+      "id": "phase-finished",
+      "fixtures": ["SCORE-5-0-001"],
+      "generated": ["PROP-PHASE-finished", "SCORE-5-0"],
+      "match": ["SCORE-*", "PROP-PHASE-finished", "REPLAY-TERMINAL-001"]
+    },
     {
       "id": "command-REQUEST_CARD",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["REQ-SUCCESS-001"],
+      "generated": ["REQ-COMBO-S:3-B1"],
+      "match": ["REQ-*"]
     },
     {
       "id": "command-START_DECLARATION",
-      "coverage": ["generated combination"]
+      "fixtures": [],
+      "generated": ["MX-question-START_DECLARATION"],
+      "match": ["MX-question-START_DECLARATION"]
     },
     {
       "id": "command-SELECT_SET",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["DEC-SELECT-001"],
+      "generated": ["MX-set_selection-SELECT_SET"],
+      "match": ["DEC-SELECT-001", "MX-set_selection-SELECT_SET"]
     },
     {
       "id": "command-SUBMIT_DECLARATION",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["DEC-CORRECT-001"],
+      "generated": ["DEC-1-two-teammates"],
+      "match": ["DEC-CORRECT-001", "DEC-*", "OWN-*"]
     },
-    { "id": "command-SELECT_TEAMMATE", "coverage": ["generated combination"] },
+    {
+      "id": "command-SELECT_TEAMMATE",
+      "fixtures": [],
+      "generated": ["PROP-PHASE-teammate_selection"],
+      "match": ["PROP-PHASE-teammate_selection"]
+    },
     {
       "id": "command-INITIATE_ENDGAME_VOTE",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["END-INIT-001"],
+      "generated": ["MX-endgame_idle-INITIATE_ENDGAME_VOTE"],
+      "match": ["END-INIT-001", "MX-endgame_idle-*"]
     },
     {
       "id": "command-VOLUNTEER",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["END-VOLUNTEER-001"],
+      "generated": ["MX-endgame_vote-VOLUNTEER"],
+      "match": ["END-VOLUNTEER-001", "MX-endgame_vote-*"]
     },
     {
       "id": "command-CAST_VOTE",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["VOTE-MAJORITY-001"],
+      "generated": ["VOTE-DIST-B1B1B2-B1B2B3"],
+      "match": ["VOTE-*"]
     },
     {
       "id": "command-TIMER_EXPIRED",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["DEC-TIMEOUT-001"],
+      "generated": ["DEC-1-TIMEOUT", "TIM-question-exact"],
+      "match": [
+        "DEC-TIMEOUT-001",
+        "DEC-*-TIMEOUT",
+        "TIM-*",
+        "REPLAY-TIMEOUT-001"
+      ]
     },
-    { "id": "timer-question", "coverage": ["generated combination"] },
+    {
+      "id": "timer-question",
+      "fixtures": ["TIM-QUESTION-EXACT-001"],
+      "generated": [
+        "TIM-question-minus-1",
+        "TIM-question-exact",
+        "TIM-question-plus-1"
+      ],
+      "match": ["TIM-question-*", "TIM-QUESTION-EXACT-001"]
+    },
     {
       "id": "timer-selection",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["TIM-SELECT-22-001", "TIM-SELECT-6-001"],
+      "generated": ["TIM-CANCEL-22000"],
+      "match": ["TIM-SELECT-*", "TIM-CANCEL-*", "TIM-set_selection-*"]
     },
     {
       "id": "timer-assignment",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["DEC-TIMEOUT-001"],
+      "generated": ["TIM-assignment-exact", "DEC-9-TIMEOUT"],
+      "match": ["DEC-TIMEOUT-001", "TIM-assignment-*", "DEC-*-TIMEOUT"]
     },
-    { "id": "timer-vote", "coverage": ["generated combination"] },
-    { "id": "score-5-0-through-4-5", "coverage": ["generated combination"] },
+    {
+      "id": "timer-vote",
+      "fixtures": ["VOTE-SPLIT-001"],
+      "generated": ["TIM-turn_vote-exact"],
+      "match": ["TIM-turn_vote-*", "TIM-endgame_vote-*"]
+    },
+    {
+      "id": "score-5-0-through-4-5",
+      "fixtures": ["SCORE-5-0-001"],
+      "generated": [
+        "SCORE-5-0",
+        "SCORE-5-1",
+        "SCORE-5-2",
+        "SCORE-5-3",
+        "SCORE-5-4",
+        "SCORE-0-5",
+        "SCORE-1-5",
+        "SCORE-2-5",
+        "SCORE-3-5",
+        "SCORE-4-5"
+      ],
+      "match": ["SCORE-*"]
+    },
     {
       "id": "privacy-public-observation-legal",
-      "coverage": ["explicit fixture", "generated combination"]
+      "fixtures": ["PRIV-PUBLIC-001"],
+      "generated": ["PRIV-LEGAL-assignment-set1-A1"],
+      "match": ["PRIV-*"]
     },
-    { "id": "phase-action-matrix", "coverage": ["generated combination"] },
     {
-      "id": "property-illegal-immutable",
-      "coverage": ["property-based evaluation"]
+      "id": "phase-action-matrix",
+      "fixtures": ["TR-STALE-001"],
+      "generated": ["MX-finished-UNAUTHORIZED"],
+      "match": ["MX-*", "TR-STALE-001"]
     },
-    { "id": "simulation-random", "coverage": ["simulation"] },
-    { "id": "replay-baselines", "coverage": ["explicit fixture"] },
-    { "id": "convex-backend", "coverage": ["not applicable"] },
-    { "id": "neural-evaluation", "coverage": ["not applicable"] }
+    {
+      "id": "property-multi-step",
+      "fixtures": [],
+      "generated": ["PROP-MULTI-STEP", "PROP-PHASE-question"],
+      "match": ["PROP-*"]
+    },
+    {
+      "id": "simulation-random",
+      "fixtures": [],
+      "generated": ["SIM-1"],
+      "match": ["SIM-*"]
+    },
+    {
+      "id": "replay-baselines",
+      "fixtures": [
+        "REPLAY-NORMAL-001",
+        "REPLAY-REQUEST-001",
+        "REPLAY-DECLARE-001",
+        "REPLAY-VOTING-001",
+        "REPLAY-TIMEOUT-001",
+        "REPLAY-INCORRECT-001",
+        "REPLAY-ENDGAME-001",
+        "REPLAY-TERMINAL-001"
+      ],
+      "generated": [],
+      "match": ["REPLAY-*"]
+    },
+    {
+      "id": "legality-soundness-completeness",
+      "fixtures": ["LEG-REF-001"],
+      "generated": [
+        "LEG-SOUND-question-standard",
+        "LEG-COMPLETE-REQUESTS",
+        "LEG-COMPLETE-ASSIGNMENTS"
+      ],
+      "match": ["LEG-*"]
+    },
+    {
+      "id": "convex-backend",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "neural-evaluation",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    }
   ]
 }

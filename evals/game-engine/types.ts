@@ -9,7 +9,7 @@ import type {
   TeamId,
 } from '@literature/game-engine'
 
-export const DATASET_VERSION = 1
+export const DATASET_VERSION = 2
 export const SCHEMA_VERSION = 1
 export const RULESET_VERSION = '1.1'
 
@@ -243,6 +243,8 @@ export type FailureRecord = {
   readonly phase: string | null
   readonly reproduction: string
   readonly message: string
+  readonly commandSequence?: unknown
+  readonly randomTape?: unknown
 }
 
 export type EvalResult = {

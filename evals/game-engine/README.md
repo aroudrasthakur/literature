@@ -16,7 +16,7 @@ This suite complements the conventional unit tests in `packages/game-engine/test
 - `schemas/` versioned JSON schemas
 - `configs/` smoke, standard, extended, stress, exhaustive profiles
 - `tests/` handcrafted scenarios by category
-- `generators/` catalog, request, matrix, timer, privacy, legality, property, and simulation generators
+- `generators/` catalog, request, declaration, voting, matrix, timer, privacy, legality, property, and simulation generators
 - `helpers/` fixture construction, schema checks, and scenario execution
 - `results/` generated run output
 
@@ -35,6 +35,9 @@ npm run eval:game-engine -- --scenario REQ-SUCCESS-001
 npm run eval:game-engine -- --seed 12345
 npm run eval:game-engine -- --games 250
 npm run eval:game-engine -- --fail-fast
+npm run eval:game-engine -- --scenario LEG-COMPLETE-REQUESTS
+npm run eval:game-engine -- --replay-failure evals/game-engine/results/<run-id>/failures.json
+npm run test -w @literature/game-engine-evals
 ```
 
 `extended`, `stress`, and `exhaustive` are opt-in. Do not run the million-game profile as part of ordinary development.
@@ -68,22 +71,30 @@ A failed run records the scenario ID, expected and actual results, and a reprodu
 - Replay fixtures can later drive a PettingZoo or other headless environment.
 - Simulation agents consume authorized observations only.
 
+## Rules discrepancies
+
+Evaluations follow RULES.md v1.1 and the approved engine interpretations. They do not invent mechanics for unspecified cases.
+
+- GAME_ENGINE.md A4 is stricter than RULES.md 7.3: an empty-handed teammate is not a legal declared owner. RULES.md is unchanged until that wording is separately approved.
+- RULES.md section 18 leaves untimed teammate-selection and endgame-idle recovery unspecified. Evaluations do not add timeouts or automatic choices for those states.
+- GAME_ENGINE.md A1, A2, A3, and A5 are approved interpretations used by the engine contract.
+
+## Coverage limits
+
+- Convex, bots, ratings, and neural evaluation are out of scope here.
+- Exhaustive profiles do not enumerate the full game tree.
+- AI.md is an unapproved draft and is not an evaluation requirement.
+- Handcrafted JSON fixtures cover critical rule examples. Broader coverage is generated and mapped in `coverage-matrix.json` to fixture IDs, generated case IDs, and executed results.
+- Replay fixtures are recorded engine trajectories used as regression baselines.
+- Mutation testing reuses `packages/game-engine` and runs only when a profile sets `runMutation`.
+- Smoke and standard simulate `random-legal`. Extended and larger profiles simulate `mixed`. Additional strategy configs live in `configs/simulations/`.
+- Conventional engine tests already enumerate request completeness and 6^6 assignment mappings. This suite reuses those enumeration methods as standalone generated evaluations rather than importing engine test files.
+
 ## Measured runtime
 
 On the development machine used for this implementation (Node 22.20.0):
 
-- smoke: 1.6 seconds, 646 deterministic cases, 100 simulated games
-- standard: 10.0 seconds, 649 deterministic cases, 1,000 simulated games
+- smoke: 2.3 seconds, 1,234 executed cases including 100 simulated games, 100/100 simulations completed
+- standard: 13.7 seconds, 2,137 executed cases including 1,000 simulated games, 1,000/1,000 simulations completed
 
 These are measured results from completed runs, not estimates for stress or exhaustive profiles.
-
-## Coverage limits
-
-- Untimed teammate-selection and endgame-idle recovery remain unspecified in RULES.md section 18 and are not given invented timeouts.
-- Convex, bots, ratings, and neural evaluation are out of scope here.
-- Exhaustive profiles do not enumerate the full game tree.
-- AI.md is an unapproved draft and is not an evaluation requirement.
-- Handcrafted JSON fixtures cover critical rule examples. Broader card, request, timer, privacy, matrix, scoring, initialization, and invalid-input coverage is generated.
-- Replay fixtures are recorded engine trajectories used as regression baselines.
-- Mutation testing reuses `packages/game-engine` and runs only when a profile sets `runMutation`.
-- Smoke and standard simulate `random-legal`. Extended and larger profiles simulate `mixed`. Additional strategy configs live in `configs/simulations/`.

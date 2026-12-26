@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "datasetVersion": 1,
+  "datasetVersion": 2,
   "rulesetVersion": "1.1",
   "enginePackage": "@literature/game-engine",
   "scenarios": [
@@ -284,12 +284,39 @@
       "id": "REPLAY-DECLARE-001",
       "path": "tests/replay/REPLAY-DECLARE-001.json",
       "classification": "regression-baseline"
+    },
+    {
+      "id": "REPLAY-VOTING-001",
+      "path": "tests/replay/REPLAY-VOTING-001.json",
+      "classification": "regression-baseline"
+    },
+    {
+      "id": "REPLAY-TIMEOUT-001",
+      "path": "tests/replay/REPLAY-TIMEOUT-001.json",
+      "classification": "regression-baseline"
+    },
+    {
+      "id": "REPLAY-INCORRECT-001",
+      "path": "tests/replay/REPLAY-INCORRECT-001.json",
+      "classification": "regression-baseline"
+    },
+    {
+      "id": "REPLAY-ENDGAME-001",
+      "path": "tests/replay/REPLAY-ENDGAME-001.json",
+      "classification": "regression-baseline"
+    },
+    {
+      "id": "REPLAY-TERMINAL-001",
+      "path": "tests/replay/REPLAY-TERMINAL-001.json",
+      "classification": "regression-baseline"
     }
   ],
   "generatedSuites": [
     "catalog",
     "initialization",
     "request-combinations",
+    "declarations",
+    "voting",
     "state-action-matrix",
     "timer-boundaries",
     "privacy",

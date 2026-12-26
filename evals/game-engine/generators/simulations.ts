@@ -17,6 +17,14 @@ import type { SimulationConfig } from '../types.ts'
 export type SimulationGameResult = {
   readonly seed: number
   readonly status: 'completed' | 'truncated' | 'failed'
+  readonly reason:
+    | 'finished'
+    | 'max-transitions'
+    | 'rejected-legal-action'
+    | 'timeout-failed'
+    | 'invariant'
+    | 'stalled'
+    | 'init-failed'
   readonly winner: 'A' | 'B' | null
   readonly transitions: number
   readonly violations: number
@@ -94,12 +102,16 @@ function choose(
             cardId,
             ownerId: playerId,
           })),
-          ...legal.choices.map((choice) => ({
-            cardId: choice.cardId,
-            ownerId:
-              choice.ownerOptions[pick % choice.ownerOptions.length] ??
-              playerId,
-          })),
+          ...legal.choices.map((choice, index) => {
+            const local =
+              (Math.imul(pick + index + 1, 1103515245) + 12345) >>> 0
+            return {
+              cardId: choice.cardId,
+              ownerId:
+                choice.ownerOptions[local % choice.ownerOptions.length] ??
+                playerId,
+            }
+          }),
         ],
       }
     case 'teammate_selection':
@@ -144,6 +156,7 @@ export function runSimulationGame(
     return {
       seed,
       status: 'failed',
+      reason: 'init-failed',
       winner: null,
       transitions: 0,
       violations: 1,
@@ -176,7 +189,16 @@ export function runSimulationGame(
         nowMs,
         randomWords: tapeFromSeed(seed + transitions + 1, 8),
       })
-      if (!result.ok) continue
+      if (!result.ok) {
+        return {
+          seed,
+          status: 'failed',
+          reason: 'rejected-legal-action',
+          winner: null,
+          transitions,
+          violations,
+        }
+      }
       state = result.state
       transitions += 1
       if (config.assertInvariantsAfterEveryTransition) {
@@ -186,7 +208,16 @@ export function runSimulationGame(
       break
     }
     if (progressed) continue
-    if (!deadline) break
+    if (!deadline) {
+      return {
+        seed,
+        status: 'failed',
+        reason: 'stalled',
+        winner: null,
+        transitions,
+        violations,
+      }
+    }
     nowMs = deadline.expiresAtMs
     const timeout = applyAction(
       state,
@@ -198,7 +229,16 @@ export function runSimulationGame(
       },
       { nowMs, randomWords: tapeFromSeed(seed + 999 + transitions, 8) },
     )
-    if (!timeout.ok) break
+    if (!timeout.ok) {
+      return {
+        seed,
+        status: 'failed',
+        reason: 'timeout-failed',
+        winner: null,
+        transitions,
+        violations,
+      }
+    }
     state = timeout.state
     transitions += 1
     if (config.assertInvariantsAfterEveryTransition) {
@@ -206,12 +246,20 @@ export function runSimulationGame(
     }
   }
   if (violations > 0) {
-    return { seed, status: 'failed', winner: null, transitions, violations }
+    return {
+      seed,
+      status: 'failed',
+      reason: 'invariant',
+      winner: null,
+      transitions,
+      violations,
+    }
   }
   if (isGameFinished(state) && state.phase.kind === 'finished') {
     return {
       seed,
       status: 'completed',
+      reason: 'finished',
       winner: state.phase.winningTeamId,
       transitions,
       violations,
@@ -220,6 +268,7 @@ export function runSimulationGame(
   return {
     seed,
     status: 'truncated',
+    reason: 'max-transitions',
     winner: null,
     transitions,
     violations,
