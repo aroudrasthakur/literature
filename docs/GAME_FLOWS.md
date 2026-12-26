@@ -1,4 +1,4 @@
-# Literature Game Logic Flows (RULES.md v1.1)
+# Literature Game Logic Flows (RULES.md v1.2)
 
 Visual companion to [RULES.md](RULES.md). Engine interpretations approved on 2026-12-25 are recorded in [GAME_ENGINE.md](GAME_ENGINE.md): a voting round ends when all three ballots are in without a majority; an empty-handed teammate is not a legal declared owner; a random fallback is announced as random.
 
@@ -37,10 +37,12 @@ stateDiagram-v2
     NormalCheck --> Teammate: Both teams have cards and active player is empty
     NormalCheck --> Question: Both teams have cards and active player has cards
     Teammate --> Question: Eligible teammate selected
+    Teammate --> Question: Deadline / random eligible teammate announced as random
     Teammate --> Teammate: Invalid choice rejected
     TurnVote --> TurnVote: No majority; next round on deadline or third ballot if below 3
     TurnVote --> Question: Majority or random eligible fallback
     EndIdle --> EndVote: First eligible initiation locks one set
+    EndIdle --> EndVote: Deadline / lock lowest eligible unresolved set
     EndIdle --> EndIdle: Reject invalid initiation
     EndVote --> EndVote: Volunteer / vote / next round on deadline or third ballot
     EndVote --> EndAssign: Majority or random eligible holder
@@ -208,14 +210,15 @@ flowchart TD
     B -->|Yes| C(["Finish; no turn transfer"])
     B -->|No| D{"Either team has no cards?"}
     D -->|Yes| E(["Enter final declaration stage"])
-    D -->|No| F["Outgoing active player selects<br/>a teammate holding at least one card"]
+    D -->|No| F["Outgoing active player selects<br/>a teammate holding at least one card<br/>30-second selection deadline"]
     F --> G{"Selection valid?"}
     G -->|No| H["Reject; await valid selection"]
     H --> F
     G -->|Yes| I["Selected teammate becomes active"]
+    F -->|Deadline| RND["Select random eligible teammate<br/>Announce the choice as random"]
+    RND --> I
     I --> J["Start fresh 30-second question timer"]
     J --> K(["Normal question turn"])
-    F -.-> U["No response / disconnect:<br/>recovery policy not yet specified in RULES.md"]
 ```
 
 ## 10. Question Timeout and Opponent Turn Voting
@@ -296,12 +299,14 @@ flowchart TD
     B -->|No| C{"One team has zero cards?"}
     C -->|No| Y(["Continue normal gameplay"])
     C -->|Yes| D["Identify remaining team and empty team<br/>Disable question requests and timers"]
-    D --> E["Await next endgame set initiation"]
+    D --> E["Await next endgame set initiation<br/>30-second initiation deadline"]
     E --> F["Receive initiation: actor and set"]
     F --> G{"Actor on remaining team,<br/>set unresolved,<br/>actor holds a card in set,<br/>no set already locked?"}
     G -->|No| H["Reject privately<br/>Do not disclose hidden holders"]
     H --> E
     G -->|Yes| I["First accepted operation locks set<br/>Reject concurrent attempts for other sets"]
+    E -->|Deadline| LOW["Lock lowest-numbered eligible unresolved set"]
+    LOW --> J
     I --> J["Start 60-second round 1<br/>Collect volunteers and votes"]
     J --> K(["Endgame declarer selection (Diagram 14)"])
 ```
@@ -345,7 +350,8 @@ stateDiagram-v2
     state "Resumed question timer" as Resumed
     state "Assignment timer: 60s" as Assignment
     state "Voting round: 60s" as Voting
-    state "Waiting for endgame initiation or teammate choice" as Waiting
+    state "Teammate selection: 30s" as TeammateWait
+    state "Endgame initiation: 30s" as EndIdleWait
     state "Game finished, all timers stopped" as Stopped
 
     [*] --> Question: Start game
@@ -359,16 +365,17 @@ stateDiagram-v2
     Resumed --> Selection: New eligible attempt
     Resumed --> Voting: Question time expires
     Question --> Voting: Question time expires
-    Question --> Waiting: Successful request leaves a team empty
-    Resumed --> Waiting: Successful request leaves a team empty
+    Question --> EndIdleWait: Successful request leaves a team empty
+    Resumed --> EndIdleWait: Successful request leaves a team empty
     Assignment --> Question: Nonwinning set resolution / same player retains normal turn
-    Assignment --> Waiting: Nonwinning set resolution / endgame or teammate choice required
+    Assignment --> TeammateWait: Nonwinning set resolution / teammate choice required
+    Assignment --> EndIdleWait: Nonwinning set resolution / endgame required
     Assignment --> Stopped: Set resolved / score reaches 5
     Voting --> Voting: No majority / new round on deadline or third ballot if below 3
     Voting --> Question: Timeout vote selects next player
     Voting --> Assignment: Endgame vote selects declarer of locked set
-    Waiting --> Question: Eligible teammate selected
-    Waiting --> Voting: Endgame set locked and vote started
+    TeammateWait --> Question: Eligible teammate selected or random timeout fallback
+    EndIdleWait --> Voting: Endgame set locked and vote started, including timeout fallback
     Stopped --> [*]
 ```
 

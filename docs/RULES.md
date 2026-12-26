@@ -1,6 +1,6 @@
 # Literature - Game Rules
 
-**Version:** 1.1  
+**Version:** 1.2  
 **Scope:** Six-player Literature, using the project's custom ruleset.  
 **Purpose:** Authoritative gameplay specification for the deterministic TypeScript game engine, Convex backend operations, frontend interactions, and future AI agents.
 
@@ -20,6 +20,8 @@ The rules in this document take precedence over traditional Literature variants.
 | Points per resolved set            | 1            |
 | Winning score                      | 5            |
 | Question time limit                | 30 seconds   |
+| Teammate-selection time limit      | 30 seconds   |
+| Endgame-initiation time limit      | 30 seconds   |
 | Declaration set-selection limit    | 10 seconds   |
 | Declaration assignment time limit  | 60 seconds   |
 | Voting round duration              | 60 seconds   |
@@ -197,6 +199,7 @@ The declaration must identify exactly one owner for each of the six distinct car
 - Every declared owner must be a member of the declaring player's team.
 - The declarer's own cards in the selected set must be automatically assigned to them.
 - Cards not held by the declarer must be manually assigned to one of their two teammates.
+- An empty-handed teammate cannot be selected as the owner of any card.
 - The interface must prevent assigning a known self-owned card to a teammate or assigning a card not held by the declarer to themselves.
 - All six cards must be assigned before submission.
 - Ownership of teammates' or opponents' unknown cards must not be validated or exposed before the declaration is submitted.
@@ -263,6 +266,8 @@ If normal gameplay continues after the active player loses their last card:
 3. The selected teammate becomes the active player and receives a fresh 30-second question timer.
 
 If there is only one eligible teammate, that teammate is the only valid selection. No turn may be assigned to an empty-handed player.
+
+The outgoing player has 30 seconds to select an eligible teammate. If no valid selection is accepted before that deadline, the authoritative game operation selects a random eligible teammate and announces the selection as random. The selected teammate then receives a fresh 30-second question timer.
 
 ### 9.3 Team Runs Out of Cards
 
@@ -341,6 +346,8 @@ All unresolved cards are now held by the remaining team. They must still identif
 ### 11.1 Selecting the Next Set
 
 Any member of the remaining team who holds at least one card in an unresolved set may initiate voting for that set.
+
+The remaining team has 30 seconds to initiate a vote after the endgame idle stage begins or resumes. If nobody initiates before that deadline, the authoritative game operation locks the lowest-numbered unresolved set that at least one remaining-team player holds and starts the endgame vote for that set.
 
 - The first valid initiation accepted by the authoritative game operation locks that particular set for selection and declaration.
 - No second set may start voting or enter declaration while the selected set is locked.
@@ -553,11 +560,13 @@ The game engine and backend must always enforce:
 | Endgame vote selects a declarer                                         | Locked set is retained; start 60-second assignment timer without selection |
 | Declaration resolves and active player still has cards                  | Same player receives fresh 30 seconds                                      |
 | Active player loses all cards through a declaration                     | Eligible teammate is selected, unless endgame or victory takes precedence  |
+| Teammate selection expires                                              | Random eligible teammate is selected and announced as random               |
 | Normal question timer expires                                           | Opposing team votes for next active player; no points awarded              |
 | Two teammates vote for same eligible candidate                          | Candidate selected                                                         |
 | Three voting rounds end without majority                                | Random eligible candidate selected                                         |
 | Endgame initiation by non-holder                                        | Reject without exposing other holders                                      |
 | Two endgame sets initiated simultaneously                               | First accepted operation locks its set; reject other initiation            |
+| Endgame initiation expires                                              | Lowest-numbered eligible unresolved set is locked and voting starts        |
 | No endgame volunteers in three rounds                                   | Randomly select an eligible holder privately                               |
 | Endgame declaration by non-selected player                              | Reject                                                                     |
 | Incorrect final declaration                                             | Empty team scores                                                          |
@@ -575,7 +584,6 @@ The following are application-level policies to be specified separately before i
 - Disconnects, reconnections and player abandonment.
 - Room creation, readiness, rematches and team assignment controls.
 - Match cancellation, forfeits and conduct moderation.
-- Timeout or recovery policy if the outgoing empty-handed active player does not select an eligible teammate.
 - Post-game replay retention and availability.
 
 Do not silently invent these behaviors. Account and infrastructure decisions belong in the relevant architecture or application specification rather than changing this ruleset.

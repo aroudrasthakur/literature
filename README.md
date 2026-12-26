@@ -20,7 +20,7 @@ The rules specification and the pure TypeScript game engine package are in place
 
 ## Prerequisites
 
-- Node.js 24 LTS
+- Node.js 24 LTS (`>=24`; `.nvmrc` and `.node-version` pin 24.11.1)
 - npm
 - Git
 

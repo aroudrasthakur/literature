@@ -1,12 +1,14 @@
 # Literature - Game Engine Technical Specification
 
 **Specification version:** 1.0  
-**Ruleset:** [RULES.md](RULES.md) v1.1  
+**Ruleset:** [RULES.md](RULES.md) v1.2  
 **Flow reference:** [GAME_FLOWS.md](GAME_FLOWS.md)  
 **Implementation:** Pure TypeScript  
 **Status:** Implemented engine contract for `@literature/game-engine`. This document does not change the approved gameplay rules.
 
-**Approved decisions (2026-12-25):** The project owner approved five interpretations, recorded in the sections named below. A4 is stricter than RULES.md 7.3; RULES.md is unchanged until that wording is separately approved.
+**Approved decisions (2026-12-25):** The project owner approved five interpretations, recorded in the sections named below. A4 is now synchronized with RULES.md 7.3.
+
+**Approved decisions (2026-12-26):** Teammate selection and endgame idle now have 30-second deadlines. Timeout recovery uses a random eligible teammate, announced as random, or automatic initiation of the lowest-numbered eligible unresolved set.
 
 - **A1.** `currentPublicEvent` shows the outcome of a transition, not the turn start (Section 7).
 - **A2.** A voting round ends as soon as all three ballots are in without a majority (Sections 8.9 and 8.10).
@@ -54,7 +56,7 @@ The following constants are fixed for version 1 of this ruleset.
 ```ts
 export const RULESET = {
   id: 'literature-6p-v1.1',
-  version: '1.1',
+  version: '1.2',
   playerCount: 6,
   teamCount: 2,
   playersPerTeam: 3,
@@ -64,6 +66,8 @@ export const RULESET = {
   cardsPerSet: 6,
   winningScore: 5,
   questionMs: 30_000,
+  teammateSelectionMs: 30_000,
+  endgameIdleMs: 30_000,
   setSelectionMs: 10_000,
   assignmentMs: 60_000,
   voteRoundMs: 60_000,
@@ -257,6 +261,7 @@ export type GamePhase =
       readonly kind: 'teammate_selection'
       readonly phaseId: PhaseId
       readonly outgoingPlayerId: PlayerId
+      readonly deadline: Deadline
     }
   | {
       readonly kind: 'turn_vote'
@@ -269,6 +274,7 @@ export type GamePhase =
       readonly kind: 'endgame_idle'
       readonly phaseId: PhaseId
       readonly remainingTeamId: TeamId
+      readonly deadline: Deadline
     }
   | {
       readonly kind: 'endgame_vote'
@@ -290,7 +296,7 @@ Important state constraints:
 - No set is locked in set_selection.
 - The set ID on assignment or endgame_vote is the authoritative lock.
 - No normal question deadline runs in selection, assignment, or voting phases.
-- No timer is attached to teammate_selection or endgame_idle because the approved rules do not yet specify one.
+- Teammate selection and endgame idle each have a 30-second deadline.
 - Once the game is finished, no gameplay action or timeout may alter it.
 - Initialization creates the first question state. A pre-start room or lobby is not part of GameState.
 - Internal intermediate computation states are not exposed or persisted. Settlement, winner checks and next-phase routing occur in the same accepted transition.
@@ -479,7 +485,7 @@ For each incoming command:
 10. Validate all post-transition invariants.
 11. Return accepted state and events, or a rejected result without mutating previous state.
 
-For timed player actions, nowMs must be strictly less than expiresAtMs. An expiration event is valid only at or after expiresAtMs. Non-timed phases have no deadline guard but still use phase IDs and actor authorization.
+For timed player actions, nowMs must be strictly less than expiresAtMs. An expiration event is valid only at or after expiresAtMs. Every playable phase has a deadline, including teammate selection and endgame idle. The finished phase has no deadline guard but still uses phase IDs and actor authorization.
 
 nowMs must be a finite, nonnegative integer in the same clock domain as the game state and cannot precede lastAcceptedAtMs. Stale callbacks and out-of-order commands must not change state.
 
@@ -547,6 +553,7 @@ Define a discriminated union of domain events with at least the following event 
 | SET_AWARDED                 | Set ID, winning team                                              |
 | SCORE_UPDATED               | Derived team scores                                               |
 | TEAMMATE_SELECTION_REQUIRED | Outgoing player                                                   |
+| TEAMMATE_SELECTED           | Selected teammate; choice or random                               |
 | QUESTION_TIMED_OUT          | Previous active player                                            |
 | VOTE_ROUND_STARTED          | Purpose, voting team, round, deadline                             |
 | VOLUNTEER_REGISTERED        | Player, locked set                                                |
@@ -558,7 +565,7 @@ Define a discriminated union of domain events with at least the following event 
 
 Private traces may include authoritative information needed for secure debugging or replay, but those traces are not returned to participants.
 
-PublicEvent is a separately defined, sanitized union for the latest permitted status: turn start, selection opened/cancelled, set locked, assignment started, declaration result, teammate selection required, voting status, endgame started, or game finished. Public request information is held in latestRequest. Do not include an event list, exact pre-declaration owners, hidden candidate pools, or unsubmitted assignments.
+PublicEvent is a separately defined, sanitized union for the latest permitted status: turn start, selection opened/cancelled, set locked, assignment started, declaration result, teammate selection required, teammate selected, voting status, endgame started, or game finished. Public request information is held in latestRequest. Do not include an event list, exact pre-declaration owners, hidden candidate pools, or unsubmitted assignments.
 
 **A1.** When a transition emits several events, `currentPublicEvent` shows the outcome, not the turn start: the declaration result, vote result, selection cancellation, or endgame start. `phase` already shows whose turn it is. If a declaration also starts the endgame, the declaration result is published and `phase` shows the endgame. If the declaration ends the game, the published event is game finished and it carries the last declaration result.
 
@@ -656,9 +663,9 @@ Call the shared set-settlement routine in Section 9. Assignment mode decides whi
 Requires teammate_selection, outgoing player as actor, and selected player on the same team with at least one card.
 
 - Enter question with selected teammate active and a fresh 30-second deadline.
-- Emit TURN_STARTED.
+- Emit TEAMMATE_SELECTED with method choice, then TURN_STARTED.
 
-No timer or automated fallback for this pending selection is defined in v1.1. Do not silently assign one.
+The outgoing player has 30 seconds. If the deadline expires first, select a random eligible teammate, announce the choice as random, and start that teammate's question timer.
 
 ### 8.7 INITIATE_ENDGAME_VOTE
 
@@ -670,6 +677,8 @@ Requires endgame_idle, actor on remaining team, selected unresolved set and acto
 4. Emit SET_LOCKED and VOTE_ROUND_STARTED.
 
 The first committed valid initiation wins the lock. Later competing initiations fail because the phase is no longer endgame_idle. The initiator is not automatically nominated; volunteering is a separate explicit action.
+
+The remaining team has 30 seconds to initiate. If the deadline expires first, lock the lowest-numbered unresolved set that at least one remaining-team player holds and start endgame vote round 1.
 
 ### 8.8 VOLUNTEER
 
@@ -705,8 +714,8 @@ Requires matching phase ID, trusted system actor, and nowMs at or after that pha
 | assignment         | Settle locked set as assignment_timeout; award opposing team and remove six cards                                                                                                  |
 | turn_vote          | If round 1 or 2, clear ballots and start next 60-second round; after round 3 select random eligible candidate. A2 also ends a round early when the third ballot leaves no majority |
 | endgame_vote       | Same round behavior; after round 3 select random actual eligible holder of locked set, even without volunteers. A2 applies the same way                                            |
-| teammate_selection | No deadline; reject timeout                                                                                                                                                        |
-| endgame_idle       | No deadline; reject timeout                                                                                                                                                        |
+| teammate_selection | Select a random eligible teammate, announce the choice as random, and start that teammate's question timer                                                                         |
+| endgame_idle       | Lock the lowest-numbered unresolved set held by the remaining team and start endgame vote round 1                                                                                  |
 | finished           | Reject or ignore stale event; no changes                                                                                                                                           |
 
 Late callbacks for replaced timers must not cause duplicate effects. Section 10 defines the exact time arithmetic.
@@ -821,6 +830,7 @@ The only random gameplay operations are:
 1. Shuffle the initial deck.
 2. Choose the initial active player.
 3. Select an eligible player after three unsuccessful voting rounds.
+4. Select a random eligible teammate when teammate selection expires.
 
 The engine receives a trusted, read-only tape of unsigned 32-bit random words from the host. This avoids an impure RNG callback or internal dependency on Node.js crypto. The same initial state, action sequence, clock sequence and random tapes must produce identical outcomes.
 
@@ -933,9 +943,9 @@ PublicPhaseView is an explicit sanitized union derived from GamePhase. Its allow
 | question           | Active player, absolute deadline                                                      |
 | set_selection      | Declarer, selection deadline; no eligible-set list or saved private choice            |
 | assignment         | Declarer, locked set, mode and assignment deadline                                    |
-| teammate_selection | Outgoing player                                                                       |
+| teammate_selection | Outgoing player and selection deadline                                                |
 | turn_vote          | Voting team, round, deadline, public eligible candidates and aggregate tally          |
-| endgame_idle       | Remaining team                                                                        |
+| endgame_idle       | Remaining team and initiation deadline                                                |
 | endgame_vote       | Remaining team, locked set, round, deadline, voluntary candidates and aggregate tally |
 | finished           | Winning team                                                                          |
 
@@ -1143,8 +1153,8 @@ Use fixtures for specifically targeted branches rather than hoping a random simu
 
 The game engine is ready for Convex integration when all of the following are true:
 
-- All confirmed RULES.md v1.1 mechanics are implemented.
-- Every gameplay phase has tested entry and exit transitions, except explicitly unresolved application-level recovery policies.
+- All confirmed RULES.md v1.2 mechanics are implemented.
+- Every gameplay phase has tested entry and exit transitions.
 - Unit and scenario tests cover all rows in the rules acceptance table.
 - Complete deterministic matches can be simulated without React, Convex, Python or network access.
 - Typecheck and lint pass.
@@ -1159,12 +1169,10 @@ The game engine is ready for Convex integration when all of the following are tr
 The game rules intentionally leave these unresolved:
 
 - Player disconnect, reconnect, abandonment, forfeits and cancellation. Confirmed disconnect, pause, and substitute behavior is in [CONVEX.md](CONVEX.md); forfeits and cancellation remain unspecified.
-- Recovery if an empty-handed player fails to select a teammate.
-- Recovery if the remaining team never initiates another endgame set.
 - Permanent accounts and room/membership management. Confirmed product decisions for those application features are in [CONVEX.md](CONVEX.md); they are not engine rules.
 - Long-term replay retention and post-game history availability. Confirmed history retention for completed games is in [CONVEX.md](CONVEX.md).
 
-Do not implement automatic timeouts, random teammate selection, or fabricated winner conditions for the untimed states. Simulation policies can deliberately progress these states by taking an eligible action, without introducing new game rules.
+Simulation policies may still take eligible actions in teammate selection and endgame idle before those deadlines expire.
 
 ### 18.2 Proposed choices in this specification
 

@@ -31,7 +31,7 @@ The application backend does not train neural networks or implement a second gam
 | History                     | Retain completed games and private event logs indefinitely, subject to separately approved deletion and privacy policies                             |
 | AI integration              | Define interfaces now; neural training and deployment come later                                                                                     |
 
-The existing ruleset is `literature-6p-v1.1`: six alternating seats, two teams of three, 54 cards, nine sets, first team to five points. Timers are 30 seconds per question, 10 seconds for declaration set selection, 60 seconds for assignments and 60 seconds per voting round, with three unresolved voting rounds before fallback.
+The existing ruleset is `literature-6p-v1.1`: six alternating seats, two teams of three, 54 cards, nine sets, first team to five points. Timers are 30 seconds per question, 30 seconds for teammate selection, 30 seconds for endgame initiation, 10 seconds for declaration set selection, 60 seconds for assignments and 60 seconds per voting round, with three unresolved voting rounds before fallback.
 
 The 30-second disconnect grace period is **not** a game question timer. It is a separate application-level wall-clock policy.
 
@@ -369,7 +369,7 @@ All engine calls use the same logical time domain. Do not send wall-clock time t
 - If called early, reschedule remaining duration with a correct guard.
 - If late, apply the engine's existing expiration semantics; no arbitrary action can be accepted after its logical deadline.
 - Best-effort cancellation of obsolete jobs may reduce work but is not relied upon for correctness.
-- No phase timer job in an untimed phase.
+- Every playable phase has a deadline, including teammate selection and endgame initiation.
 - Stop all gameplay timers when the engine finishes.
 
 Convex scheduled mutations are durable and retry transient failures according to its scheduler contract; scheduled actions have different execution guarantees. Guard against obsolete jobs and duplicate logical scheduling independently. See [Scheduler API](https://docs.convex.dev/api/interfaces/server.Scheduler).
@@ -551,7 +551,7 @@ Heuristic bots operate on authorized observations and legitimate independent mem
 - For future neural inference, dispatch an internal action or authenticated worker request outside the transaction. Do not wait for an external inference service inside a mutation.
 - Persist only the minimal data needed for job idempotency and diagnostics.
 - On response, recheck current phase, revision, controller epoch, authorized actor, pause state and logical deadline. Reject stale outputs; if still eligible, enqueue a fresh decision.
-- Bot failures use a preapproved legal heuristic fallback or existing timed-phase expiration. For untimed phases, retry/alert rather than invent a rule; define operational recovery before production.
+- Bot failures use a preapproved legal heuristic fallback or existing timed-phase expiration.
 - Bound job attempts and avoid hot retry loops. No bot work after finished.
 
 The future neural worker exports only the actor-side interface, not the centralized critic's hidden truth. Keep model version, difficulty and memory configuration pinned for a match when those features are introduced.
@@ -686,7 +686,7 @@ Use Vitest and a compatible Convex testing harness (investigate convex-test agai
 | Engine adapter  | Same input yields equivalent engine transition; no duplicate rules implementation; trusted time and entropy                                                            |
 | Transactions    | Two concurrent state-changing requests, stale revisions, independent same-round votes, atomic settlement, rollback on exception                                        |
 | Idempotency     | Same action replay, changed payload with reused ID, different actor using same ID, duplicate finish, duplicate bot job                                                 |
-| Timers          | Just before/equal/after deadline, obsolete callback, late scheduler, replaced generation, no timer in untimed phase                                                    |
+| Timers          | Just before/equal/after deadline, obsolete callback, late scheduler, replaced generation, teammate-selection and endgame-idle expiration                               |
 | Pause clock     | Freeze question, selection, assignment and voting independently; resume exact remaining duration; multiple pauses; no clock regression; already-due expiry             |
 | Presence        | Heartbeat expiry, stale lease, early reconnect, 30-second grace exact boundary, exhausted grace, duplicate sessions, simultaneous disconnects                          |
 | Bot takeover    | Preserve identity and hand; legal-only actions; stale inference response; timeout and failure recovery; permanent vs substitute bot distinction                        |

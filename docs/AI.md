@@ -495,7 +495,7 @@ The assignment policy may enumerate up to 32 valid joint mappings and score each
 
 Voting and endgame participation may have multiple eligible actors. Sequentialize accepted commands in the simulator while preserving the intended public and private views, one ballot per voter per round, and the existing phase guards.
 
-The environment may model waiting until a deadline or the timing of otherwise legal actions. Waiting is not a new engine action or a voluntary pass. For the first baseline, agents promptly choose a legal action and fixture-driven tests cover expiration branches. Untimed unresolved recovery policies must not be invented by the simulator or AI.
+The environment may model waiting until a deadline or the timing of otherwise legal actions. Waiting is not a new engine action or a voluntary pass. For the first baseline, agents promptly choose a legal action and fixture-driven tests cover expiration branches. Teammate selection and endgame idle use the approved 30-second deadlines and timeout recovery in RULES.md; the simulator or AI must not invent a different recovery policy.
 
 ### 8.1 Action masking and failure handling
 
@@ -996,8 +996,8 @@ Requests contain game ID, authenticated AI seat identity, authorized observation
 - Isolate memory by game and seat; no shared hidden state even when actor weights are shared.
 - Deliver each legitimately exposed public event to AI seats in order, including while they are not acting. Do not give the worker a private history endpoint.
 - Reject stale game revisions or phase IDs and revalidate before committing an action. Preserve idempotency and deadlines.
-- Respect 10-second selection, 30-second question, 60-second assignment and voting deadlines. Initial latency target: p95 below one second excluding network queuing; benchmark end-to-end.
-- On failure, use a preapproved legal fallback or let the engine's timer expire. Do not invent unresolved recovery rules.
+- Respect 10-second selection, 30-second question, teammate-selection, and endgame-initiation deadlines, and 60-second assignment and voting deadlines. Initial latency target: p95 below one second excluding network queuing; benchmark end-to-end.
+- On failure, use a preapproved legal fallback or let the engine's timer expire. Do not invent a recovery policy beyond the approved RULES.md timeouts.
 - Use internal authenticated calls and restrict access to model/debug logs.
 - Define persistence and recovery of only retained bot memory before enabling production worker restarts. Never reconstruct forgotten information from private backend history.
 - Stop policy execution immediately when the game finishes.

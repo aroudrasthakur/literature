@@ -12,5 +12,7 @@ Typical files:
 - `performance.json`
 - `configuration.json`
 - `coverage.json`
+- `profile-coverage.json`
+- `truncated-simulations.json` when a run records truncated games
 
-Run directories are generated artifacts and are not committed.
+Run directories, mutation reports, coverage output, and truncation traces are generated artifacts and are not committed.
