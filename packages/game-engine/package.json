@@ -15,6 +15,9 @@
     "test:mutation": "node --experimental-strip-types mutants/run.ts && stryker run",
     "bench": "node --experimental-strip-types bench/run.ts"
   },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "devDependencies": {
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",

@@ -82,6 +82,11 @@ export type PublicEvent =
       readonly outgoingPlayerId: PlayerId
     }
   | {
+      readonly kind: 'teammate_selected'
+      readonly teammateId: PlayerId
+      readonly method: 'choice' | 'random'
+    }
+  | {
       readonly kind: 'vote_result'
       readonly selectedPlayerId: PlayerId
       readonly method: 'majority' | 'random'
@@ -132,6 +137,7 @@ export type PublicPhaseView =
       readonly kind: 'teammate_selection'
       readonly phaseId: PhaseId
       readonly outgoingPlayerId: PlayerId
+      readonly deadline: Deadline
     }
   | {
       readonly kind: 'turn_vote'
@@ -149,6 +155,7 @@ export type PublicPhaseView =
       readonly kind: 'endgame_idle'
       readonly phaseId: PhaseId
       readonly remainingTeamId: TeamId
+      readonly deadline: Deadline
     }
   | {
       readonly kind: 'endgame_vote'

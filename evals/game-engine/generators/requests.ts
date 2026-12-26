@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import {
   applyAction,
   canonicalCardIds,
@@ -27,6 +28,7 @@ export function runRequestCombinations(): CaseOutcome[] {
   const opponents = ['B1', 'B2', 'B3']
   for (const cardId of canonicalCardIds()) {
     for (const targetId of ['A1', 'A2', 'A3', ...opponents]) {
+      if (evalShouldStop()) return outcomes
       const started = Date.now()
       const requesterHolds = QUESTION_HANDS.A1.includes(cardId)
       const sameSet = holdsSet('A1', setIdOf(cardId))
@@ -66,7 +68,7 @@ export function runRequestCombinations(): CaseOutcome[] {
         }
       }
       if (!legal && result.ok) ok = false
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `REQ-COMBO-${cardId}-${targetId}`,
         category: 'requests',
         status: ok ? 'passed' : 'failed',

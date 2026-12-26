@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "datasetVersion": 2,
-  "rulesetVersion": "1.1",
+  "datasetVersion": 4,
+  "rulesetVersion": "1.2",
   "enginePackage": "@literature/game-engine",
   "scenarios": [
     {

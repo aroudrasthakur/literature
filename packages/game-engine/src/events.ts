@@ -83,6 +83,16 @@ export function selectPublicEvent(
       expiresAtMs: selection.deadline.expiresAtMs,
     }
   }
+  const teammateSelected = events.find(
+    (event) => event.type === 'TEAMMATE_SELECTED',
+  )
+  if (teammateSelected && teammateSelected.type === 'TEAMMATE_SELECTED') {
+    return {
+      kind: 'teammate_selected',
+      teammateId: teammateSelected.teammateId,
+      method: teammateSelected.method,
+    }
+  }
   const teammate = events.find(
     (event) => event.type === 'TEAMMATE_SELECTION_REQUIRED',
   )

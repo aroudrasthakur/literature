@@ -81,7 +81,7 @@ const PHASE_KEYS: Record<PublicPhaseView['kind'], readonly string[]> = {
   question: ['activePlayerId', 'deadline', 'kind', 'phaseId'],
   set_selection: ['deadline', 'declarerId', 'kind', 'phaseId'],
   assignment: ['deadline', 'declarerId', 'kind', 'mode', 'phaseId', 'setId'],
-  teammate_selection: ['kind', 'outgoingPlayerId', 'phaseId'],
+  teammate_selection: ['deadline', 'kind', 'outgoingPlayerId', 'phaseId'],
   turn_vote: [
     'candidateIds',
     'deadline',
@@ -91,7 +91,7 @@ const PHASE_KEYS: Record<PublicPhaseView['kind'], readonly string[]> = {
     'tally',
     'votingTeamId',
   ],
-  endgame_idle: ['kind', 'phaseId', 'remainingTeamId'],
+  endgame_idle: ['deadline', 'kind', 'phaseId', 'remainingTeamId'],
   endgame_vote: [
     'deadline',
     'kind',

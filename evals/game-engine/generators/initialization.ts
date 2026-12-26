@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import { initializeGame, validateInvariants } from '@literature/game-engine'
 import { SEATS } from '../helpers/seats.ts'
 import { sequentialTape } from '../helpers/tape.ts'
@@ -24,13 +25,13 @@ export function runInitializationEvaluations(): CaseOutcome[] {
     first.state.hands.every((hand) => hand.cards.length === 9) &&
     first.state.hands.flatMap((hand) => hand.cards).length === 54 &&
     validateInvariants(first.state).length === 0
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'INIT-GEN-VALID',
     category: 'initialization',
     status: dealt ? 'passed' : 'failed',
     durationMs: Date.now() - started,
   })
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'INIT-GEN-DETERMINISTIC',
     category: 'initialization',
     status:
@@ -87,11 +88,12 @@ export function runInitializationEvaluations(): CaseOutcome[] {
   ]
 
   for (const testCase of invalidCases) {
+    if (evalShouldStop()) return outcomes
     const result = initializeGame(
       { gameId: testCase.id, seats: testCase.seats as typeof SEATS },
       { nowMs: testCase.nowMs, randomWords: testCase.tape },
     )
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: testCase.id,
       category: 'initialization',
       status:
@@ -114,7 +116,7 @@ export function runInitializationEvaluations(): CaseOutcome[] {
       starters.add(init.state.phase.activePlayerId)
     }
   }
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'INIT-GEN-STARTERS',
     category: 'initialization',
     status: starters.size === 6 ? 'passed' : 'failed',

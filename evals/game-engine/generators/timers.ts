@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import { applyAction } from '@literature/game-engine'
 import { resolveFixture } from '../helpers/states.ts'
 import type { CaseOutcome } from '../types.ts'
@@ -24,6 +25,7 @@ const CANCELLATION = [
 export function runTimerBoundaries(): CaseOutcome[] {
   const outcomes: CaseOutcome[] = []
   for (const [fixture, expiresAtMs, phase] of CASES) {
+    if (evalShouldStop()) return outcomes
     const state = resolveFixture(fixture)
     for (const [label, nowMs, shouldExpire] of [
       ['minus-1', expiresAtMs - 1, false],
@@ -43,7 +45,7 @@ export function runTimerBoundaries(): CaseOutcome[] {
         { nowMs, randomWords: [11, 22, 33, 44] },
       )
       const ok = shouldExpire ? result.ok : !result.ok
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `TIM-${phase}-${label}`,
         category: 'timers',
         status: ok ? 'passed' : 'failed',
@@ -77,7 +79,7 @@ export function runTimerBoundaries(): CaseOutcome[] {
         (result.state.phase.kind === 'question' &&
           result.state.phase.deadline.expiresAtMs === expiresAtMs)) &&
       remaining === (nextPhase === 'question' ? savedMs - 10_000 : 0)
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `TIM-CANCEL-${savedMs}`,
       category: 'timers',
       status: ok ? 'passed' : 'failed',

@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import { applyAction } from '@literature/game-engine'
 import { pairwise } from '../helpers/combinatorics.ts'
 import { playerCommand } from '../helpers/commands.ts'
@@ -56,7 +57,7 @@ const PHASES = [
     fixture: 'endgame-idle-a',
     actor: 'A1',
     unauthorized: 'B1',
-    expiresAtMs: null,
+    expiresAtMs: 35_000,
     legal: { type: 'INITIATE_ENDGAME_VOTE', setId: 1 },
     illegal: { type: 'REQUEST_CARD', cardId: 'S:3', targetId: 'B1' },
   },
@@ -81,6 +82,7 @@ export function runPairwiseEvaluations(): CaseOutcome[] {
   })
 
   for (const row of rows) {
+    if (evalShouldStop()) return outcomes
     const phase = PHASES.find((entry) => entry.phase === row.phase)
     if (!phase) continue
     const started = Date.now()
@@ -109,7 +111,7 @@ export function runPairwiseEvaluations(): CaseOutcome[] {
       row.action === 'legal' &&
       !timedOut
     const ok = result.ok === shouldAccept
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `PAIR-${phase.phase}-${row.actor}-${row.timer}-${row.action}`,
       category: 'transitions',
       status: ok ? 'passed' : 'failed',
@@ -191,7 +193,7 @@ export function runPairwiseEvaluations(): CaseOutcome[] {
     } catch {
       passed = false
     }
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: testCase.id,
       category: testCase.id.includes('REQUEST') ? 'requests' : 'scoring',
       status: passed ? 'passed' : 'failed',

@@ -28,6 +28,7 @@ const CATEGORIES: readonly ScenarioCategory[] = [
   'randomness',
   'invalid-inputs',
   'properties',
+  'simulations',
   'replay',
   'regression',
 ]

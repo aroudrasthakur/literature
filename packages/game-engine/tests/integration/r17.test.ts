@@ -25,6 +25,7 @@ import {
   questionState,
   remainingTeamHands,
   selectionState,
+  teammateState,
   teamOwnsSetHands,
   trueAssignment,
   turnVoteState,
@@ -400,6 +401,20 @@ describe('R17 acceptance scenarios', () => {
     }
   })
 
+  it('R17 Teammate selection expires: random eligible teammate is selected and announced as random', () => {
+    const state = teammateState()
+    const expires =
+      state.phase.kind === 'teammate_selection'
+        ? state.phase.deadline.expiresAtMs
+        : 0
+    const timedOut = applyOk(state, timeoutCommand(state), expires, [0])
+    expect(timedOut.phase.kind).toBe('question')
+    expect(timedOut.currentPublicEvent).toMatchObject({
+      kind: 'teammate_selected',
+      method: 'random',
+    })
+  })
+
   it('R17 Active player loses all cards through a declaration: eligible teammate is selected unless endgame or victory takes precedence', () => {
     const assignment = assignmentState('normal', declarerEmptiedHands())
     const resolved = applyOk(
@@ -477,6 +492,18 @@ describe('R17 acceptance scenarios', () => {
       error: { code: 'DECLARATION_NOT_ELIGIBLE' },
     })
     expect(JSON.stringify(result)).not.toMatch(/A2|A3/)
+  })
+
+  it('R17 Endgame initiation expires: lowest-numbered eligible unresolved set is locked and voting starts', () => {
+    const idle = endgameIdleState()
+    const expires =
+      idle.phase.kind === 'endgame_idle' ? idle.phase.deadline.expiresAtMs : 0
+    const timedOut = applyOk(idle, timeoutCommand(idle), expires)
+    expect(timedOut.phase).toMatchObject({
+      kind: 'endgame_vote',
+      setId: 1,
+      remainingTeamId: 'A',
+    })
   })
 
   it('R17 Two endgame sets initiated simultaneously: first accepted operation locks its set and the other initiation is rejected', () => {

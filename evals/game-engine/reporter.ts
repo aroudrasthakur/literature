@@ -22,6 +22,18 @@ export function renderMarkdown(result: EvalResult): string {
     `- Completed: ${result.simulations.completed}`,
     `- Truncated: ${result.simulations.truncated}`,
     `- Failed: ${result.simulations.failed}`,
+    `- Cancelled: ${result.simulations.cancelled}`,
+    `- Unexecuted: ${result.simulations.unexecuted}`,
+    `- Completion rate: ${result.simulations.completionRate}`,
+    `- Truncation rate: ${
+      result.simulations.attempted === 0
+        ? 0
+        : Number(
+            (
+              result.simulations.truncated / result.simulations.attempted
+            ).toFixed(4),
+          )
+    }`,
     `- Games/s: ${result.simulations.gamesPerSecond}`,
     `- Transitions/s: ${result.simulations.transitionsPerSecond}`,
     ``,
@@ -40,7 +52,26 @@ export function renderMarkdown(result: EvalResult): string {
       lines.push(`  - ${failure.reproduction}`)
     }
   }
-  lines.push(``)
+  if (
+    result.profileCoverage &&
+    typeof result.profileCoverage === 'object' &&
+    result.profileCoverage !== null
+  ) {
+    const coverage = result.profileCoverage as {
+      completeInScope?: boolean
+      intentionallyExcluded?: readonly string[]
+      missing?: readonly string[]
+    }
+    lines.push(`## Profile coverage`, ``)
+    lines.push(
+      `- Complete in-scope coverage: ${coverage.completeInScope === true}`,
+    )
+    lines.push(
+      `- Intentionally excluded: ${coverage.intentionallyExcluded?.length ?? 0}`,
+    )
+    lines.push(`- Missing: ${coverage.missing?.length ?? 0}`)
+    lines.push(``)
+  }
   return lines.join('\n')
 }
 
@@ -48,7 +79,7 @@ export function renderTerminal(result: EvalResult): string {
   return [
     `eval ${result.profile}: ${result.status}`,
     `passed ${result.summary.passed}/${result.summary.executed} executed, ${result.summary.failed} failed, ${result.summary.unexecuted} unexecuted`,
-    `simulations completed ${result.simulations.completed}/${result.simulations.attempted}, truncated ${result.simulations.truncated}`,
+    `simulations completed ${result.simulations.completed}/${result.simulations.attempted}, truncated ${result.simulations.truncated}, cancelled ${result.simulations.cancelled}, completion ${result.simulations.completionRate}`,
     `duration ${result.durationMs} ms`,
   ].join('\n')
 }

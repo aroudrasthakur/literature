@@ -159,9 +159,27 @@ describe('R10 timer boundaries', () => {
     }
   })
 
-  it('R18 untimed phases have no deadline and reject timeouts', () => {
+  it('R9.2 teammate selection expires into a random eligible teammate', () => {
     const teammate = teammateState()
-    expect(getCurrentDeadline(teammate)).toBeNull()
-    expectReject(teammate, timeoutCommand(teammate), 5_001, 'INVALID_PHASE')
+    const expires = getCurrentDeadline(teammate)!.expiresAtMs
+    expectReject(
+      teammate,
+      timeoutCommand(teammate),
+      expires - 1,
+      'DEADLINE_NOT_REACHED',
+    )
+    const timedOut = applyOk(teammate, timeoutCommand(teammate), expires, [0])
+    expect(timedOut.phase.kind).toBe('question')
+    expect(timedOut.currentPublicEvent).toMatchObject({
+      kind: 'teammate_selected',
+      method: 'random',
+    })
+  })
+
+  it('R18 leaves authentication, disconnects, and rematches outside engine state', () => {
+    const state = questionState()
+    expect('connected' in state).toBe(false)
+    expect('accountId' in state).toBe(false)
+    expect(state.phase.kind).toBe('question')
   })
 })

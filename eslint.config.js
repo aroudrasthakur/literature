@@ -10,6 +10,7 @@ export default tseslint.config(
       'dist',
       'convex/_generated',
       'coverage',
+      '**/coverage',
       'packages/*/dist',
       'packages/*/.stryker-tmp',
       'packages/*/reports',

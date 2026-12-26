@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import { applyAction, type GameState } from '@literature/game-engine'
 import { cartesian, permutations } from '../helpers/combinatorics.ts'
 import { playerCommand } from '../helpers/commands.ts'
@@ -62,6 +63,7 @@ export function runVotingEvaluations(): CaseOutcome[] {
     }
     const winner = majorityWinner(ballots)
     for (const order of orders) {
+      if (evalShouldStop()) return outcomes
       const started = Date.now()
       const initial = resolveFixture('turn-vote-round-1')
       const result = applyVotes(initial, order, ballots, 5_001, [1, 2, 3, 4])
@@ -75,7 +77,7 @@ export function runVotingEvaluations(): CaseOutcome[] {
           result.state.phase.kind === 'turn_vote' &&
           result.state.phase.vote.round === 2
       }
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `VOTE-DIST-${combo.join('')}-${order.join('')}`,
         category: 'voting',
         status: ok ? 'passed' : 'failed',
@@ -109,7 +111,7 @@ export function runVotingEvaluations(): CaseOutcome[] {
       fallbackSeen.add(result.state.phase.activePlayerId)
     }
   }
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'VOTE-FALLBACK-ALL-CANDIDATES',
     category: 'voting',
     status: fallbackSeen.size === CANDIDATES.length ? 'passed' : 'failed',
@@ -126,7 +128,7 @@ export function runVotingEvaluations(): CaseOutcome[] {
     5_001,
     [9, 8, 7, 6],
   )
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'VOTE-ROUND3-SPLIT-FALLBACK',
     category: 'voting',
     status:

@@ -1,4 +1,5 @@
 import { applyAction, getPublicState } from '@literature/game-engine'
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import { resolveFixture } from '../helpers/states.ts'
 import type { CaseOutcome } from '../types.ts'
 
@@ -16,7 +17,9 @@ const SCORES = [
 ] as const
 
 export function runScoringEvaluations(): CaseOutcome[] {
-  return SCORES.map(([teamA, teamB]) => {
+  const outcomes: CaseOutcome[] = []
+  for (const [teamA, teamB] of SCORES) {
+    if (evalShouldStop()) break
     const ref = `finished-${teamA}-${teamB}`
     const state = resolveFixture(ref)
     const view = getPublicState(state)
@@ -36,9 +39,9 @@ export function runScoringEvaluations(): CaseOutcome[] {
       view.finalHands?.length === 6 &&
       !rejected.ok &&
       rejected.error.code === 'GAME_FINISHED'
-    return {
+    recordGenerated(outcomes, {
       id: `SCORE-${teamA}-${teamB}`,
-      category: 'scoring' as const,
+      category: 'scoring',
       status: ok ? 'passed' : 'failed',
       durationMs: 0,
       expected: { teamA, teamB, error: 'GAME_FINISHED' },
@@ -46,6 +49,7 @@ export function runScoringEvaluations(): CaseOutcome[] {
         scores: view.scores,
         error: rejected.ok ? 'accepted' : rejected.error.code,
       },
-    }
-  })
+    })
+  }
+  return outcomes
 }

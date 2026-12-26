@@ -28,15 +28,15 @@ const ALLOWED: Record<string, readonly string[]> = {
   set_selection: ['SELECT_SET', 'TIMER_EXPIRED'],
   assignment_normal: ['SUBMIT_DECLARATION', 'TIMER_EXPIRED'],
   assignment_endgame: ['SUBMIT_DECLARATION', 'TIMER_EXPIRED'],
-  teammate_selection: ['SELECT_TEAMMATE'],
+  teammate_selection: ['SELECT_TEAMMATE', 'TIMER_EXPIRED'],
   turn_vote: ['CAST_VOTE', 'TIMER_EXPIRED'],
-  endgame_idle: ['INITIATE_ENDGAME_VOTE'],
+  endgame_idle: ['INITIATE_ENDGAME_VOTE', 'TIMER_EXPIRED'],
   endgame_vote: ['VOLUNTEER', 'CAST_VOTE', 'TIMER_EXPIRED'],
   finished: [],
 }
 
 describe('R15 81-cell state-action matrix', () => {
-  it('allows 16 cells and rejects the other 65 without changing state', () => {
+  it('allows 18 cells and rejects the other 63 without changing state', () => {
     const states = phaseStates()
     let allowed = 0
     let rejected = 0
@@ -62,18 +62,11 @@ describe('R15 81-cell state-action matrix', () => {
           )
           const code =
             phaseName === 'finished' ? 'GAME_FINISHED' : 'INVALID_PHASE'
-          const timedOutUntimed =
-            actionType === 'TIMER_EXPIRED' &&
-            (phaseName === 'teammate_selection' || phaseName === 'endgame_idle')
           expectReject(
             state,
             actionType === 'TIMER_EXPIRED' ? timeoutCommand(state) : command,
             NOW + 1,
-            phaseName === 'finished'
-              ? 'GAME_FINISHED'
-              : timedOutUntimed
-                ? 'INVALID_PHASE'
-                : code,
+            phaseName === 'finished' ? 'GAME_FINISHED' : code,
           )
           rejected += 1
           continue
@@ -83,7 +76,9 @@ describe('R15 81-cell state-action matrix', () => {
           const expires =
             state.phase.kind === 'question' ||
             state.phase.kind === 'set_selection' ||
-            state.phase.kind === 'assignment'
+            state.phase.kind === 'assignment' ||
+            state.phase.kind === 'teammate_selection' ||
+            state.phase.kind === 'endgame_idle'
               ? state.phase.deadline.expiresAtMs
               : state.phase.kind === 'turn_vote' ||
                   state.phase.kind === 'endgame_vote'
@@ -93,7 +88,9 @@ describe('R15 81-cell state-action matrix', () => {
             state,
             timeoutCommand(state),
             expires,
-            phaseName === 'turn_vote' || phaseName === 'endgame_vote'
+            phaseName === 'turn_vote' ||
+              phaseName === 'endgame_vote' ||
+              phaseName === 'teammate_selection'
               ? [1]
               : [],
           )
@@ -151,7 +148,7 @@ describe('R15 81-cell state-action matrix', () => {
         }
       }
     }
-    expect(allowed).toBe(16)
-    expect(rejected).toBe(65)
+    expect(allowed).toBe(18)
+    expect(rejected).toBe(63)
   })
 })

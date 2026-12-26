@@ -97,7 +97,11 @@ describe('R13.1 A1 currentPublicEvent', () => {
       }),
       NOW + 1,
     )
-    expect(teammate.currentPublicEvent).toMatchObject({ kind: 'turn_started' })
+    expect(teammate.currentPublicEvent).toMatchObject({
+      kind: 'teammate_selected',
+      teammateId: 'A2',
+      method: 'choice',
+    })
     const vote = applyOk(question, timeoutCommand(question), 35_000)
     expect(vote.currentPublicEvent).toMatchObject({
       kind: 'voting_status',

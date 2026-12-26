@@ -50,4 +50,46 @@ describe('R7.3 A4 empty teammate', () => {
       error: { code: 'INVALID_ASSIGNMENT' },
     })
   })
+
+  it('rejects an empty-handed teammate owner during an endgame declaration', () => {
+    const owners = {} as Record<CardId, PlayerId>
+    const set = cardsInSet(1)
+    owners[set[0]] = 'A1'
+    for (const card of set.slice(1)) owners[card] = 'A2'
+    for (const setId of [2, 3, 4, 5, 6, 7, 8, 9] as const) {
+      for (const card of cardsInSet(setId)) owners[card] = 'A2'
+    }
+    const state = buildState({
+      hands: partition(owners),
+      phase: {
+        kind: 'assignment',
+        phaseId: 4,
+        mode: 'endgame',
+        remainingTeamId: 'A',
+        declarerId: 'A1',
+        setId: 1,
+        deadline: { startsAtMs: 5_000, expiresAtMs: 65_000 },
+      },
+    })
+    const legal = getLegalActions(state, 'A1', 5_001)
+    expect(legal.kind).toBe('assignment')
+    if (legal.kind !== 'assignment') return
+    for (const choice of legal.choices) {
+      expect(choice.ownerOptions).toEqual(['A2'])
+      expect(choice.ownerOptions).not.toContain('A3')
+    }
+    const assignments = set.map((cardId) => ({
+      cardId,
+      ownerId: cardId === set[0] ? 'A1' : 'A3',
+    }))
+    const result = applyAction(
+      state,
+      playerCommand(state, 'A1', { type: 'SUBMIT_DECLARATION', assignments }),
+      { nowMs: 5_001, randomWords: [] },
+    )
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ASSIGNMENT' },
+    })
+  })
 })

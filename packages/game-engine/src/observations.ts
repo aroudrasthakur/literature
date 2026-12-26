@@ -75,6 +75,7 @@ function publicPhase(state: GameState): PublicPhaseView {
         kind: 'teammate_selection',
         phaseId: phase.phaseId,
         outgoingPlayerId: phase.outgoingPlayerId,
+        deadline: copyDeadline(phase.deadline),
       }
     case 'turn_vote': {
       const candidateIds = playersOnTeam(state, phase.votingTeamId).filter(
@@ -95,6 +96,7 @@ function publicPhase(state: GameState): PublicPhaseView {
         kind: 'endgame_idle',
         phaseId: phase.phaseId,
         remainingTeamId: phase.remainingTeamId,
+        deadline: copyDeadline(phase.deadline),
       }
     case 'endgame_vote':
       return {

@@ -157,6 +157,7 @@ export function teammateState(): GameState {
       kind: 'teammate_selection',
       phaseId: 4,
       outgoingPlayerId: 'A1',
+      deadline: deadline(NOW, 30_000),
     },
     nowMs: NOW,
   })
@@ -196,7 +197,12 @@ export function remainingTeamHands(): Record<PlayerId, CardId[]> {
 export function endgameIdleState(): GameState {
   return buildState({
     hands: remainingTeamHands(),
-    phase: { kind: 'endgame_idle', phaseId: 4, remainingTeamId: 'A' },
+    phase: {
+      kind: 'endgame_idle',
+      phaseId: 4,
+      remainingTeamId: 'A',
+      deadline: deadline(NOW, 30_000),
+    },
     nowMs: NOW,
   })
 }
@@ -214,7 +220,12 @@ export function nonHolderEndgameIdleState(): GameState {
   }
   return buildState({
     hands: partition(owners),
-    phase: { kind: 'endgame_idle', phaseId: 4, remainingTeamId: 'A' },
+    phase: {
+      kind: 'endgame_idle',
+      phaseId: 4,
+      remainingTeamId: 'A',
+      deadline: deadline(NOW, 30_000),
+    },
     nowMs: NOW,
   })
 }

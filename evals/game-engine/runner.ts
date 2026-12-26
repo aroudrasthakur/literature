@@ -1,14 +1,14 @@
 import { spawnSync } from 'node:child_process'
 import { cpus, freemem, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { resolveCoverage } from './helpers/coverage.ts'
+import { findDuplicateIds, resolveCoverage } from './helpers/coverage.ts'
 import { discoverReplays, discoverScenarios } from './helpers/discover.ts'
 import { executeScenario } from './helpers/execute-scenario.ts'
 import { writeJsonAtomic, writeTextAtomic, readJson } from './helpers/json.ts'
 import { validateEvalOptions } from './helpers/options.ts'
 import { evalPath } from './helpers/paths.ts'
-import { mapPool } from './helpers/pool.ts'
 import { executeReplay } from './helpers/replay.ts'
+import { resetEvalRuntime, setEvalRuntime } from './helpers/runtime.ts'
 import { validateSchema } from './helpers/schema.ts'
 import { runSimulationsConcurrent } from './helpers/simulation-pool.ts'
 import { listFixtureRefs, resolveFixture } from './helpers/states.ts'
@@ -38,10 +38,17 @@ import {
   type ScenarioCategory,
   type SimulationConfig,
 } from './types.ts'
+import type { SimulationGameResult } from './generators/simulations.ts'
 import { validateInvariants } from '@literature/game-engine'
 
 let interrupted = false
 let stopRequested = false
+let plannedGenerated = 0
+let injectedFailureId: string | null = null
+
+export function injectEvalFailureForTests(scenarioId: string | null): void {
+  injectedFailureId = scenarioId
+}
 
 export function requestEvalInterrupt(): void {
   interrupted = true
@@ -93,7 +100,11 @@ function selected(
   return config.categories.includes(category)
 }
 
-function toFailure(outcome: CaseOutcome, seed: number): FailureRecord {
+function toFailure(
+  outcome: CaseOutcome,
+  seed: number,
+  extras: Partial<FailureRecord> = {},
+): FailureRecord {
   return {
     scenarioId: outcome.id,
     seed,
@@ -101,12 +112,44 @@ function toFailure(outcome: CaseOutcome, seed: number): FailureRecord {
     classification: outcome.classification ?? 'evaluation',
     expected: outcome.expected ?? null,
     actual: outcome.actual ?? null,
-    revision: null,
-    phase: null,
+    revision: extras.revision ?? null,
+    phase: extras.phase ?? null,
     reproduction:
       outcome.reproduction ??
+      extras.reproduction ??
       `npm run eval:game-engine -- --scenario ${outcome.id} --seed ${seed}`,
     message: outcome.message ?? 'evaluation failed',
+    commandSequence: extras.commandSequence,
+    randomTape: extras.randomTape,
+    profile: extras.profile,
+    propertySeed: extras.propertySeed,
+    shrinkPath: extras.shrinkPath,
+    simulationConfig: extras.simulationConfig,
+    fixture: extras.fixture,
+    timers: extras.timers,
+    engineCommit: extras.engineCommit,
+    datasetVersion: extras.datasetVersion,
+    rulesetVersion: extras.rulesetVersion,
+  }
+}
+
+type MutableSimulations = {
+  -readonly [K in keyof EvalResult['simulations']]: EvalResult['simulations'][K]
+}
+
+function emptySimulations(): MutableSimulations {
+  return {
+    attempted: 0,
+    completed: 0,
+    truncated: 0,
+    failed: 0,
+    cancelled: 0,
+    unexecuted: 0,
+    acceptedTransitions: 0,
+    invariantViolations: 0,
+    completionRate: 0,
+    gamesPerSecond: 0,
+    transitionsPerSecond: 0,
   }
 }
 
@@ -137,16 +180,7 @@ function emptyResult(
       unexecuted: 0,
       passRate: 0,
     },
-    simulations: {
-      attempted: 0,
-      completed: 0,
-      truncated: 0,
-      failed: 0,
-      acceptedTransitions: 0,
-      invariantViolations: 0,
-      gamesPerSecond: 0,
-      transitionsPerSecond: 0,
-    },
+    simulations: emptySimulations(),
     categories: [],
     failures: [
       {
@@ -163,6 +197,7 @@ function emptyResult(
       },
     ],
     coverage: {},
+    profileCoverage: {},
     performance: {},
     configuration: {},
   }
@@ -174,12 +209,44 @@ function recordOutcome(
   outcome: CaseOutcome,
   seed: number,
   failFast: boolean,
+  extras: Partial<FailureRecord> = {},
 ): void {
   outcomes.push(outcome)
   if (outcome.status === 'failed') {
-    failures.push(toFailure(outcome, seed))
+    failures.push(toFailure(outcome, seed, extras))
     if (failFast) stopRequested = true
   }
+}
+
+function generatedSuites(
+  options: EvalOptions,
+  config: EvalConfig,
+): Array<() => CaseOutcome[]> {
+  const suites: Array<() => CaseOutcome[]> = []
+  if (selected('catalog', options, config)) suites.push(runCatalogEvaluations)
+  if (selected('initialization', options, config))
+    suites.push(runInitializationEvaluations)
+  if (selected('requests', options, config)) suites.push(runRequestCombinations)
+  if (selected('declarations', options, config))
+    suites.push(runDeclarationEvaluations)
+  if (selected('voting', options, config)) suites.push(runVotingEvaluations)
+  if (selected('transitions', options, config)) {
+    suites.push(runStateActionMatrix)
+    suites.push(runPairwiseEvaluations)
+  } else {
+    suites.push(() =>
+      runPairwiseEvaluations().filter((outcome) =>
+        selected(outcome.category, options, config),
+      ),
+    )
+  }
+  if (selected('timers', options, config)) suites.push(runTimerBoundaries)
+  if (selected('privacy', options, config)) suites.push(runPrivacyEvaluations)
+  if (selected('legality', options, config)) suites.push(runLegalityEvaluations)
+  if (selected('scoring', options, config)) suites.push(runScoringEvaluations)
+  if (selected('invalid-inputs', options, config))
+    suites.push(runInvalidInputEvaluations)
+  return suites
 }
 
 export async function runGameEngineEvals(
@@ -187,6 +254,8 @@ export async function runGameEngineEvals(
 ): Promise<EvalResult> {
   interrupted = false
   stopRequested = false
+  plannedGenerated = 0
+  const injectedId = injectedFailureId
   const optionErrors = validateEvalOptions(options)
   const profile = options.profile ?? 'standard'
   if (optionErrors.length > 0) {
@@ -195,7 +264,16 @@ export async function runGameEngineEvals(
 
   const startedAt = new Date()
   const started = Date.now()
-  const config = loadProfile(profile)
+  let config: EvalConfig
+  try {
+    config = loadProfile(profile)
+  } catch (error) {
+    return emptyResult(
+      profile,
+      options.seed ?? 1,
+      error instanceof Error ? error.message : String(error),
+    )
+  }
   const seed = options.seed ?? config.seed
   const games = options.games ?? config.simulationGames
   const propertyCases = options.propertyCases ?? config.propertyCases
@@ -206,10 +284,47 @@ export async function runGameEngineEvals(
   const maxDuration = options.maxDurationMs ?? config.maxDurationMs
   const concurrency = options.concurrency ?? config.concurrency
   const runId = `${profile}-${startedAt.toISOString().replace(/[:.]/g, '-')}`
+  const engineCommit = gitValue(['rev-parse', 'HEAD'])
 
   const outcomes: CaseOutcome[] = []
   const failures: FailureRecord[] = []
+  const generated: CaseOutcome[] = []
   let status: EvalResult['status'] = 'completed'
+  const failureExtras = {
+    profile,
+    engineCommit,
+    datasetVersion: DATASET_VERSION,
+    rulesetVersion: RULESET_VERSION,
+  }
+
+  const recordedGenerated = new Set<string>()
+  const duplicateGeneratedIds: string[] = []
+  setEvalRuntime({
+    shouldStop: () =>
+      stopRequested || budgetExceeded(started, maxDuration) || interrupted,
+    notePlanned: (count = 1) => {
+      plannedGenerated += count
+    },
+    onOutcome: (outcome) => {
+      if (options.scenarioId && outcome.id !== options.scenarioId) return
+      if (!selected(outcome.category, options, config)) return
+      if (recordedGenerated.has(outcome.id)) {
+        duplicateGeneratedIds.push(outcome.id)
+        return
+      }
+      recordedGenerated.add(outcome.id)
+      const recorded =
+        injectedId === outcome.id
+          ? {
+              ...outcome,
+              status: 'failed' as const,
+              message: 'injected evaluation failure',
+            }
+          : outcome
+      if (!recorded.id.startsWith('PROP-')) generated.push(recorded)
+      recordOutcome(outcomes, failures, recorded, seed, failFast, failureExtras)
+    },
+  })
 
   const discoveryStarted = Date.now()
   const discovered = discoverScenarios()
@@ -229,8 +344,32 @@ export async function runGameEngineEvals(
         phase: null,
         reproduction: 'npm run eval:game-engine -- --profile smoke',
         message: error,
+        ...failureExtras,
       })
     }
+  }
+
+  const duplicateScenarioIds = findDuplicateIds(
+    discovered.scenarios.map((scenario) => scenario.id),
+  )
+  const duplicateReplayIds = findDuplicateIds(
+    replays.replays.map((replay) => replay.id),
+  )
+  if (duplicateScenarioIds.length > 0 || duplicateReplayIds.length > 0) {
+    status = 'infrastructure-error'
+    failures.push({
+      scenarioId: 'DUPLICATE',
+      seed,
+      category: 'regression',
+      classification: 'infrastructure',
+      expected: 'unique evaluation ids',
+      actual: { duplicateScenarioIds, duplicateReplayIds },
+      revision: null,
+      phase: null,
+      reproduction: 'npm run eval:game-engine -- --profile smoke',
+      message: 'duplicate evaluation ids detected',
+      ...failureExtras,
+    })
   }
 
   for (const ref of listFixtureRefs()) {
@@ -247,46 +386,9 @@ export async function runGameEngineEvals(
         phase: state.phase.kind,
         reproduction: `fixture ${ref}`,
         message: `fixture ${ref} failed invariants`,
+        ...failureExtras,
       })
     }
-  }
-
-  const generated: CaseOutcome[] = []
-  if (config.runGenerated && !budgetExceeded(started, maxDuration)) {
-    const suites: Array<() => CaseOutcome[]> = []
-    if (selected('catalog', options, config)) suites.push(runCatalogEvaluations)
-    if (selected('initialization', options, config))
-      suites.push(runInitializationEvaluations)
-    if (selected('requests', options, config))
-      suites.push(runRequestCombinations)
-    if (selected('declarations', options, config))
-      suites.push(runDeclarationEvaluations)
-    if (selected('voting', options, config)) suites.push(runVotingEvaluations)
-    if (selected('transitions', options, config)) {
-      suites.push(runStateActionMatrix)
-      suites.push(runPairwiseEvaluations)
-    } else {
-      suites.push(() =>
-        runPairwiseEvaluations().filter((outcome) =>
-          selected(outcome.category, options, config),
-        ),
-      )
-    }
-    if (selected('timers', options, config)) suites.push(runTimerBoundaries)
-    if (selected('privacy', options, config)) suites.push(runPrivacyEvaluations)
-    if (selected('legality', options, config))
-      suites.push(runLegalityEvaluations)
-    if (selected('scoring', options, config)) suites.push(runScoringEvaluations)
-    if (selected('invalid-inputs', options, config))
-      suites.push(runInvalidInputEvaluations)
-
-    const suiteResults = await mapPool(
-      suites,
-      concurrency,
-      (suite) => suite(),
-      () => stopRequested || budgetExceeded(started, maxDuration),
-    )
-    for (const suite of suiteResults) generated.push(...suite)
   }
 
   const scenarios = discovered.scenarios.filter((scenario) => {
@@ -302,11 +404,6 @@ export async function runGameEngineEvals(
     return true
   })
 
-  const selectedGenerated = generated.filter((outcome) => {
-    if (options.scenarioId && outcome.id !== options.scenarioId) return false
-    return selected(outcome.category, options, config)
-  })
-
   const selectedReplays = replays.replays.filter((replay) => {
     if (!config.runReplay || !selected('replay', options, config)) return false
     if (options.scenarioId && replay.id !== options.scenarioId) return false
@@ -315,24 +412,139 @@ export async function runGameEngineEvals(
 
   const runProperties =
     config.runProperties &&
-    !options.scenarioId &&
+    (!options.scenarioId || options.scenarioId.startsWith('PROP-')) &&
     selected('properties', options, config)
-  const propertyOutcomes = runProperties
-    ? runPropertyEvaluations(seed, propertyCases)
-    : []
   const runSimulations =
     config.runSimulations &&
-    !options.scenarioId &&
-    (!options.category || options.category === 'properties')
-  const plannedSimulations = runSimulations ? games : 0
+    (!options.scenarioId || options.scenarioId.startsWith('SIM-')) &&
+    (!options.category || options.category === 'simulations')
+  const plannedSimulations = runSimulations
+    ? options.scenarioId?.startsWith('SIM-')
+      ? 1
+      : games
+    : 0
   const runMutation =
     config.runMutation && !options.scenarioId && !options.category
+
+  const scenarioStarted = Date.now()
+  for (const scenario of scenarios) {
+    if (budgetExceeded(started, maxDuration) || stopRequested) {
+      interrupted = interrupted || !failFast
+      break
+    }
+    const executed = executeScenario(scenario)
+    recordOutcome(
+      outcomes,
+      failures,
+      injectedId === executed.id
+        ? {
+            ...executed,
+            status: 'failed',
+            message: 'injected evaluation failure',
+          }
+        : executed,
+      seed,
+      failFast,
+      failureExtras,
+    )
+  }
+  const scenarioMs = Date.now() - scenarioStarted
+
+  const skipGeneratedForScenario =
+    Boolean(options.scenarioId?.startsWith('SIM-')) ||
+    Boolean(options.scenarioId?.startsWith('PROP-')) ||
+    Boolean(options.scenarioId && scenarios.length > 0) ||
+    Boolean(options.scenarioId && selectedReplays.length > 0)
+  if (
+    config.runGenerated &&
+    !skipGeneratedForScenario &&
+    !budgetExceeded(started, maxDuration)
+  ) {
+    for (const suite of generatedSuites(options, config)) {
+      if (stopRequested || budgetExceeded(started, maxDuration)) {
+        if (!failFast) interrupted = true
+        break
+      }
+      const suiteOutcomes = suite()
+      for (const outcome of suiteOutcomes) {
+        if (recordedGenerated.has(outcome.id)) continue
+        if (options.scenarioId && outcome.id !== options.scenarioId) continue
+        if (!selected(outcome.category, options, config)) continue
+        generated.push(outcome)
+        recordedGenerated.add(outcome.id)
+        recordOutcome(
+          outcomes,
+          failures,
+          outcome,
+          seed,
+          failFast,
+          failureExtras,
+        )
+        if (stopRequested || budgetExceeded(started, maxDuration)) break
+      }
+    }
+  }
+
+  for (const replay of selectedReplays) {
+    if (budgetExceeded(started, maxDuration) || stopRequested) {
+      if (!failFast) interrupted = true
+      break
+    }
+    recordOutcome(
+      outcomes,
+      failures,
+      executeReplay(replay),
+      seed,
+      failFast,
+      failureExtras,
+    )
+  }
+
+  let propertyOutcomes: CaseOutcome[] = []
+  if (runProperties && !stopRequested) {
+    if (budgetExceeded(started, maxDuration)) interrupted = true
+    else {
+      propertyOutcomes = (
+        await runPropertyEvaluations(seed, propertyCases)
+      ).filter(
+        (outcome) => !options.scenarioId || outcome.id === options.scenarioId,
+      )
+      for (const outcome of propertyOutcomes) {
+        if (budgetExceeded(started, maxDuration) || stopRequested) {
+          if (!failFast) interrupted = true
+          break
+        }
+        if (recordedGenerated.has(outcome.id)) continue
+        recordedGenerated.add(outcome.id)
+        recordOutcome(outcomes, failures, outcome, seed, failFast, {
+          ...failureExtras,
+          propertySeed:
+            outcome.actual &&
+            typeof outcome.actual === 'object' &&
+            'seed' in outcome.actual
+              ? Number((outcome.actual as { seed: number }).seed)
+              : seed,
+          shrinkPath:
+            outcome.actual &&
+            typeof outcome.actual === 'object' &&
+            'counterexamplePath' in outcome.actual
+              ? String(
+                  (outcome.actual as { counterexamplePath: string })
+                    .counterexamplePath,
+                )
+              : undefined,
+        })
+      }
+    }
+  }
 
   if (
     options.scenarioId &&
     scenarios.length === 0 &&
-    selectedGenerated.length === 0 &&
-    selectedReplays.length === 0
+    generated.length === 0 &&
+    selectedReplays.length === 0 &&
+    propertyOutcomes.length === 0 &&
+    !options.scenarioId.startsWith('SIM-')
   ) {
     status = 'infrastructure-error'
     failures.push({
@@ -346,64 +558,13 @@ export async function runGameEngineEvals(
       phase: null,
       reproduction: `npm run eval:game-engine -- --scenario ${options.scenarioId}`,
       message: `scenario ${options.scenarioId} was not found`,
+      ...failureExtras,
     })
   }
 
-  const planned =
-    scenarios.length +
-    selectedGenerated.length +
-    selectedReplays.length +
-    propertyOutcomes.length +
-    plannedSimulations +
-    (runMutation ? 1 : 0)
-
-  const scenarioStarted = Date.now()
-  for (const scenario of scenarios) {
-    if (budgetExceeded(started, maxDuration) || stopRequested) {
-      interrupted = interrupted || !failFast
-      break
-    }
-    recordOutcome(outcomes, failures, executeScenario(scenario), seed, failFast)
-  }
-  const scenarioMs = Date.now() - scenarioStarted
-
-  for (const outcome of selectedGenerated) {
-    if (budgetExceeded(started, maxDuration) || stopRequested) {
-      if (!failFast) interrupted = true
-      break
-    }
-    recordOutcome(outcomes, failures, outcome, seed, failFast)
-  }
-
-  for (const replay of selectedReplays) {
-    if (budgetExceeded(started, maxDuration) || stopRequested) {
-      if (!failFast) interrupted = true
-      break
-    }
-    recordOutcome(outcomes, failures, executeReplay(replay), seed, failFast)
-  }
-
-  if (!stopRequested) {
-    for (const outcome of propertyOutcomes) {
-      if (budgetExceeded(started, maxDuration) || stopRequested) {
-        if (!failFast) interrupted = true
-        break
-      }
-      recordOutcome(outcomes, failures, outcome, seed, failFast)
-    }
-  }
-
-  const simulations = {
-    attempted: 0,
-    completed: 0,
-    truncated: 0,
-    failed: 0,
-    acceptedTransitions: 0,
-    invariantViolations: 0,
-    gamesPerSecond: 0,
-    transitionsPerSecond: 0,
-  }
+  const simulations = emptySimulations()
   const simStarted = Date.now()
+  let simConfig: SimulationConfig | undefined
   if (runSimulations && !stopRequested) {
     if (budgetExceeded(started, maxDuration)) interrupted = true
     else {
@@ -412,50 +573,83 @@ export async function runGameEngineEvals(
           ? 'random-legal'
           : 'mixed',
       )
-      const simConfig: SimulationConfig = {
+      simConfig = {
         ...loaded,
         seedStart: seed,
-        numberOfGames: games,
+        numberOfGames: plannedSimulations,
         maxTransitionsPerGame: maxTransitions,
       }
-      const seeds = Array.from({ length: games }, (_, index) => seed + index)
-      const results = await runSimulationsConcurrent(
-        seeds,
-        simConfig,
-        concurrency,
-        () => stopRequested || budgetExceeded(started, maxDuration),
-      )
-      for (const result of results) {
+      const seeds = options.scenarioId?.startsWith('SIM-')
+        ? [Number(options.scenarioId.slice(4))]
+        : Array.from({ length: games }, (_, index) => seed + index)
+      const recordSimulation = (result: SimulationGameResult) => {
         simulations.attempted += 1
         simulations.acceptedTransitions += result.transitions
         simulations.invariantViolations += result.violations
+        const truncatedFails =
+          result.status === 'truncated' &&
+          config.truncatedSimulationPolicy === 'fail'
         const outcome: CaseOutcome = {
           id: `SIM-${result.seed}`,
-          category: 'properties',
-          status: result.status === 'failed' ? 'failed' : 'passed',
+          category: 'simulations',
+          status:
+            result.status === 'failed' || truncatedFails
+              ? 'failed'
+              : result.status === 'truncated'
+                ? 'truncated'
+                : result.status === 'cancelled'
+                  ? 'unexecuted'
+                  : 'passed',
           durationMs: 0,
           classification: result.reason,
           expected:
             result.status === 'truncated'
-              ? 'legitimately truncated at max transitions'
+              ? 'completed game; truncation is reported separately and does not count as completion'
               : 'completed game',
           actual: result,
           message:
-            result.status === 'failed'
-              ? `simulation failed: ${result.reason}`
+            result.status === 'failed' || truncatedFails
+              ? `simulation ${result.status}: ${result.reason}`
               : undefined,
-          reproduction: `npm run eval:game-engine -- --seed ${result.seed} --games 1`,
+          reproduction: `npm run eval:game-engine -- --profile ${profile} --category simulations --scenario SIM-${result.seed} --games 1 --max-transitions ${maxTransitions}`,
         }
         if (result.status === 'completed') simulations.completed += 1
         else if (result.status === 'truncated') simulations.truncated += 1
+        else if (result.status === 'cancelled') simulations.cancelled += 1
         else simulations.failed += 1
-        recordOutcome(outcomes, failures, outcome, result.seed, failFast)
-        if (stopRequested) break
+        recordOutcome(outcomes, failures, outcome, result.seed, failFast, {
+          ...failureExtras,
+          simulationConfig: simConfig,
+        })
       }
+      const pool = await runSimulationsConcurrent(
+        seeds,
+        simConfig,
+        concurrency,
+        {
+          shouldStop: () =>
+            stopRequested || budgetExceeded(started, maxDuration),
+          stopKind: () =>
+            failFast && stopRequested && !interrupted
+              ? 'unexecuted'
+              : 'cancelled',
+          failFast,
+          onResult: recordSimulation,
+        },
+      )
+      simulations.cancelled += pool.cancelled
+      simulations.unexecuted += pool.unexecuted
       if (budgetExceeded(started, maxDuration)) interrupted = true
     }
+  } else if (runSimulations) {
+    simulations.unexecuted = plannedSimulations
+    simulations.cancelled = plannedSimulations
   }
   const simMs = Date.now() - simStarted
+  simulations.completionRate =
+    simulations.attempted === 0
+      ? 0
+      : Number((simulations.completed / simulations.attempted).toFixed(4))
   simulations.gamesPerSecond =
     simMs === 0
       ? 0
@@ -464,6 +658,23 @@ export async function runGameEngineEvals(
     simMs === 0
       ? 0
       : Number(((simulations.acceptedTransitions / simMs) * 1000).toFixed(2))
+
+  if (duplicateGeneratedIds.length > 0) {
+    status = 'infrastructure-error'
+    failures.push({
+      scenarioId: 'DUPLICATE',
+      seed,
+      category: 'regression',
+      classification: 'infrastructure',
+      expected: 'unique evaluation ids',
+      actual: { duplicateGeneratedIds },
+      revision: null,
+      phase: null,
+      reproduction: 'npm run eval:game-engine -- --profile smoke',
+      message: 'duplicate generated evaluation ids detected',
+      ...failureExtras,
+    })
+  }
 
   if (runMutation && !stopRequested) {
     if (budgetExceeded(started, maxDuration)) interrupted = true
@@ -485,11 +696,22 @@ export async function runGameEngineEvals(
         },
         seed,
         failFast,
+        failureExtras,
       )
     }
   }
 
-  const executed = outcomes.length
+  const planned =
+    scenarios.length +
+    Math.max(plannedGenerated, generated.length) +
+    selectedReplays.length +
+    propertyOutcomes.length +
+    plannedSimulations +
+    (runMutation ? 1 : 0)
+
+  const executed = outcomes.filter(
+    (outcome) => outcome.status !== 'unexecuted',
+  ).length
   if (interrupted && status !== 'infrastructure-error') status = 'interrupted'
   else if (executed === 0 && status !== 'infrastructure-error') {
     status = 'infrastructure-error'
@@ -504,9 +726,17 @@ export async function runGameEngineEvals(
       phase: null,
       reproduction: 'npm run eval:game-engine -- --profile smoke',
       message: 'evaluation executed no cases',
+      ...failureExtras,
     })
-  } else if (failures.length > 0 && status !== 'infrastructure-error')
-    status = 'failed'
+  } else if (
+    (failures.length > 0 ||
+      (simulations.truncated > 0 &&
+        config.truncatedSimulationPolicy === 'fail') ||
+      simulations.cancelled > 0) &&
+    status !== 'infrastructure-error'
+  ) {
+    status = interrupted ? 'interrupted' : 'failed'
+  }
 
   const passed = outcomes.filter(
     (outcome) => outcome.status === 'passed',
@@ -515,7 +745,7 @@ export async function runGameEngineEvals(
     (outcome) => outcome.status === 'failed',
   ).length
   const skipped = outcomes.filter(
-    (outcome) => outcome.status === 'skipped',
+    (outcome) => outcome.status === 'skipped' || outcome.status === 'truncated',
   ).length
   const categories = [
     ...new Set(outcomes.map((outcome) => outcome.category)),
@@ -526,19 +756,39 @@ export async function runGameEngineEvals(
       planned: group.length,
       passed: group.filter((outcome) => outcome.status === 'passed').length,
       failed: group.filter((outcome) => outcome.status === 'failed').length,
-      skipped: group.filter((outcome) => outcome.status === 'skipped').length,
+      skipped: group.filter(
+        (outcome) =>
+          outcome.status === 'skipped' || outcome.status === 'truncated',
+      ).length,
       durationMs: group.reduce((sum, outcome) => sum + outcome.durationMs, 0),
     }
   })
 
+  const filtered = Boolean(
+    options.category ||
+    options.scenarioId ||
+    options.games !== undefined ||
+    options.propertyCases !== undefined ||
+    config.fixtureSelection !== 'all',
+  )
   const coverage = resolveCoverage(
     outcomes,
-    scenarios.map((scenario) => scenario.id),
+    discovered.scenarios.map((scenario) => scenario.id),
     [
-      ...selectedGenerated.map((outcome) => outcome.id),
-      ...selectedReplays.map((replay) => replay.id),
+      ...generated.map((outcome) => outcome.id),
+      ...replays.replays.map((replay) => replay.id),
       ...propertyOutcomes.map((outcome) => outcome.id),
     ],
+    {
+      filtered,
+      interrupted,
+      excludedIds:
+        config.fixtureSelection === 'critical' && !options.scenarioId
+          ? discovered.scenarios
+              .filter((scenario) => scenario.priority !== 'critical')
+              .map((scenario) => scenario.id)
+          : [],
+    },
   )
 
   const completedAt = new Date()
@@ -548,7 +798,7 @@ export async function runGameEngineEvals(
     profile,
     rulesetVersion: RULESET_VERSION,
     datasetVersion: DATASET_VERSION,
-    engineCommit: gitValue(['rev-parse', 'HEAD']),
+    engineCommit,
     workingTreeDirty: gitValue(['status', '--porcelain']).length > 0,
     startedAt: startedAt.toISOString(),
     completedAt: completedAt.toISOString(),
@@ -567,6 +817,29 @@ export async function runGameEngineEvals(
     categories,
     failures,
     coverage,
+    profileCoverage: {
+      profile,
+      fixtureSelection: config.fixtureSelection,
+      filtered,
+      interrupted,
+      intentionallyExcluded: [
+        ...new Set(
+          (
+            coverage as Array<{ intentionallyExcluded: readonly string[] }>
+          ).flatMap((entry) => entry.intentionallyExcluded),
+        ),
+      ],
+      missing: [
+        ...new Set(
+          (coverage as Array<{ missing: readonly string[] }>).flatMap(
+            (entry) => entry.missing,
+          ),
+        ),
+      ],
+      completeInScope: (coverage as Array<{ scope: string; complete: boolean }>)
+        .filter((entry) => entry.scope === 'in-scope')
+        .every((entry) => entry.complete),
+    },
     performance: {
       discoveryMs,
       scenarioMs,
@@ -586,8 +859,11 @@ export async function runGameEngineEvals(
       failFast,
       concurrency,
       maxDurationMs: maxDuration,
+      simulationConfig: simConfig ?? null,
     },
   }
+
+  resetEvalRuntime()
 
   if (persist) {
     const dir = evalPath('results', runId)
@@ -596,6 +872,22 @@ export async function runGameEngineEvals(
     writeJsonAtomic(join(dir, 'performance.json'), result.performance)
     writeJsonAtomic(join(dir, 'configuration.json'), result.configuration)
     writeJsonAtomic(join(dir, 'coverage.json'), result.coverage)
+    writeJsonAtomic(join(dir, 'profile-coverage.json'), result.profileCoverage)
+    const truncatedTraces = outcomes
+      .filter(
+        (outcome) =>
+          outcome.id.startsWith('SIM-') &&
+          outcome.actual &&
+          typeof outcome.actual === 'object' &&
+          'trace' in outcome.actual,
+      )
+      .map((outcome) => ({
+        id: outcome.id,
+        actual: outcome.actual,
+      }))
+    if (truncatedTraces.length > 0) {
+      writeJsonAtomic(join(dir, 'truncated-simulations.json'), truncatedTraces)
+    }
     writeTextAtomic(join(dir, 'report.md'), renderMarkdown(result))
   }
 

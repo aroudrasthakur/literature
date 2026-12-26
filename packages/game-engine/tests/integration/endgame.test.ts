@@ -26,6 +26,7 @@ describe('R11 endgame', () => {
         kind: 'endgame_idle',
         phaseId: 4,
         remainingTeamId: 'A',
+        deadline: { startsAtMs: 5_000, expiresAtMs: 35_000 },
       },
       awards: [],
     })
@@ -121,18 +122,34 @@ describe('R11 endgame', () => {
     ).toBe(false)
   })
 
-  it('R9.3 R18 has no deadline while waiting for an endgame initiation', () => {
+  it('R9.3 R11.1 endgame idle expires by initiating the lowest eligible set', () => {
     const state = buildState({
       hands: remainingTeamHands(),
-      phase: { kind: 'endgame_idle', phaseId: 4, remainingTeamId: 'A' },
+      phase: {
+        kind: 'endgame_idle',
+        phaseId: 4,
+        remainingTeamId: 'A',
+        deadline: { startsAtMs: 5_000, expiresAtMs: 35_000 },
+      },
     })
-    const result = applyAction(state, timeoutCommand(state), {
-      nowMs: 9_000,
+    const early = applyAction(state, timeoutCommand(state), {
+      nowMs: 34_999,
       randomWords: [],
     })
-    expect(result).toMatchObject({
+    expect(early).toMatchObject({
       ok: false,
-      error: { code: 'INVALID_PHASE' },
+      error: { code: 'DEADLINE_NOT_REACHED' },
+    })
+    const result = applyAction(state, timeoutCommand(state), {
+      nowMs: 35_000,
+      randomWords: [],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.state.phase).toMatchObject({
+      kind: 'endgame_vote',
+      setId: 1,
+      remainingTeamId: 'A',
     })
   })
 })

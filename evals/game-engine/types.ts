@@ -9,9 +9,9 @@ import type {
   TeamId,
 } from '@literature/game-engine'
 
-export const DATASET_VERSION = 2
+export const DATASET_VERSION = 4
 export const SCHEMA_VERSION = 1
-export const RULESET_VERSION = '1.1'
+export const RULESET_VERSION = '1.2'
 
 export type FixtureClass =
   'reachable' | 'constructed' | 'malformed-state' | 'invalid-input' | 'replay'
@@ -34,6 +34,7 @@ export type ScenarioCategory =
   | 'randomness'
   | 'invalid-inputs'
   | 'properties'
+  | 'simulations'
   | 'replay'
   | 'regression'
 
@@ -201,6 +202,7 @@ export type EvalConfig = {
   readonly runSimulations: boolean
   readonly runReplay: boolean
   readonly runMutation: boolean
+  readonly truncatedSimulationPolicy: 'fail' | 'report'
   readonly outputLocation: string
 }
 
@@ -223,7 +225,7 @@ export type EvalOptions = {
 export type CaseOutcome = {
   readonly id: string
   readonly category: ScenarioCategory
-  readonly status: 'passed' | 'failed' | 'skipped' | 'unexecuted'
+  readonly status: 'passed' | 'failed' | 'skipped' | 'unexecuted' | 'truncated'
   readonly durationMs: number
   readonly classification?: string
   readonly expected?: unknown
@@ -245,6 +247,15 @@ export type FailureRecord = {
   readonly message: string
   readonly commandSequence?: unknown
   readonly randomTape?: unknown
+  readonly profile?: string
+  readonly propertySeed?: number
+  readonly shrinkPath?: string
+  readonly simulationConfig?: unknown
+  readonly fixture?: unknown
+  readonly timers?: unknown
+  readonly engineCommit?: string
+  readonly datasetVersion?: number
+  readonly rulesetVersion?: string
 }
 
 export type EvalResult = {
@@ -274,8 +285,11 @@ export type EvalResult = {
     readonly completed: number
     readonly truncated: number
     readonly failed: number
+    readonly cancelled: number
+    readonly unexecuted: number
     readonly acceptedTransitions: number
     readonly invariantViolations: number
+    readonly completionRate: number
     readonly gamesPerSecond: number
     readonly transitionsPerSecond: number
   }
@@ -289,6 +303,7 @@ export type EvalResult = {
   }[]
   readonly failures: readonly FailureRecord[]
   readonly coverage: unknown
+  readonly profileCoverage: unknown
   readonly performance: unknown
   readonly configuration: unknown
 }

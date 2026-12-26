@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesetVersion": "1.1",
+  "rulesetVersion": "1.2",
   "entries": [
     {
       "id": "RULES-1-configuration",
@@ -66,10 +66,12 @@
         "DEC-1-all-declarer",
         "DEC-9-unknown-opponents",
         "DEC-1-TIMEOUT",
+        "LEG-COMPLETE-SETS",
         "LEG-COMPLETE-ASSIGNMENTS"
       ],
       "match": [
         "DEC-*",
+        "LEG-COMPLETE-SETS",
         "LEG-COMPLETE-ASSIGNMENTS",
         "REPLAY-DECLARE-001",
         "REPLAY-INCORRECT-001"
@@ -104,8 +106,17 @@
     {
       "id": "RULES-11-endgame",
       "fixtures": ["END-INIT-001", "END-VOLUNTEER-001"],
-      "generated": ["LEG-SOUND-endgame-idle-a", "PROP-PHASE-endgame_idle"],
-      "match": ["END-*", "PROP-PHASE-endgame_*", "REPLAY-ENDGAME-001"]
+      "generated": [
+        "LEG-SOUND-endgame-idle-a",
+        "LEG-COMPLETE-TEAMMATES",
+        "PROP-PHASE-endgame_idle"
+      ],
+      "match": [
+        "END-*",
+        "PROP-PHASE-endgame_*",
+        "LEG-COMPLETE-TEAMMATES",
+        "REPLAY-ENDGAME-001"
+      ]
     },
     {
       "id": "RULES-12-voting",
@@ -118,9 +129,10 @@
       "generated": [
         "VOTE-DIST-B1B1B1-B1B2B3",
         "VOTE-FALLBACK-ALL-CANDIDATES",
-        "VOTE-ROUND3-SPLIT-FALLBACK"
+        "VOTE-ROUND3-SPLIT-FALLBACK",
+        "LEG-COMPLETE-VOTES"
       ],
-      "match": ["VOTE-*", "REPLAY-VOTING-001"]
+      "match": ["VOTE-*", "LEG-COMPLETE-VOTES", "REPLAY-VOTING-001"]
     },
     {
       "id": "RULES-13-privacy",
@@ -140,6 +152,7 @@
     },
     {
       "id": "RULES-15-backend-contract",
+      "scope": "out-of-scope",
       "fixtures": [],
       "generated": [],
       "match": []
@@ -162,8 +175,18 @@
     {
       "id": "RULES-18-untimed-recovery",
       "fixtures": [],
-      "generated": [],
-      "match": []
+      "generated": [
+        "PROP-PHASE-teammate_selection",
+        "PROP-PHASE-endgame_idle",
+        "MX-teammate_selection-TIMER_EXPIRED",
+        "MX-endgame_idle-TIMER_EXPIRED"
+      ],
+      "match": [
+        "PROP-PHASE-teammate_selection",
+        "PROP-PHASE-endgame_idle",
+        "MX-teammate_selection-TIMER_EXPIRED",
+        "MX-endgame_idle-TIMER_EXPIRED"
+      ]
     },
     {
       "id": "GAME_ENGINE-A2-split-vote",
@@ -204,9 +227,14 @@
       "fixtures": [],
       "generated": [
         "PROP-PHASE-teammate_selection",
-        "LEG-SOUND-teammate-a1-empty"
+        "LEG-SOUND-teammate-a1-empty",
+        "LEG-COMPLETE-TEAMMATES"
       ],
-      "match": ["PROP-PHASE-teammate_selection", "LEG-SOUND-teammate-a1-empty"]
+      "match": [
+        "PROP-PHASE-teammate_selection",
+        "LEG-SOUND-teammate-a1-empty",
+        "LEG-COMPLETE-TEAMMATES"
+      ]
     },
     {
       "id": "phase-turn-vote",
@@ -259,8 +287,8 @@
     {
       "id": "command-SELECT_TEAMMATE",
       "fixtures": [],
-      "generated": ["PROP-PHASE-teammate_selection"],
-      "match": ["PROP-PHASE-teammate_selection"]
+      "generated": ["PROP-PHASE-teammate_selection", "LEG-COMPLETE-TEAMMATES"],
+      "match": ["PROP-PHASE-teammate_selection", "LEG-COMPLETE-TEAMMATES"]
     },
     {
       "id": "command-INITIATE_ENDGAME_VOTE",
@@ -381,18 +409,72 @@
       "generated": [
         "LEG-SOUND-question-standard",
         "LEG-COMPLETE-REQUESTS",
+        "LEG-COMPLETE-SETS",
+        "LEG-COMPLETE-VOTES",
+        "LEG-COMPLETE-TEAMMATES",
         "LEG-COMPLETE-ASSIGNMENTS"
       ],
       "match": ["LEG-*"]
     },
     {
       "id": "convex-backend",
+      "scope": "out-of-scope",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "authentication",
+      "scope": "out-of-scope",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "backend-authorization",
+      "scope": "out-of-scope",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "database-operations",
+      "scope": "out-of-scope",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "network-disconnections",
+      "scope": "out-of-scope",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "ai-player-strength",
+      "scope": "out-of-scope",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "player-ratings",
+      "scope": "out-of-scope",
       "fixtures": [],
       "generated": [],
       "match": []
     },
     {
       "id": "neural-evaluation",
+      "scope": "out-of-scope",
+      "fixtures": [],
+      "generated": [],
+      "match": []
+    },
+    {
+      "id": "production-bot-behavior",
+      "scope": "out-of-scope",
       "fixtures": [],
       "generated": [],
       "match": []

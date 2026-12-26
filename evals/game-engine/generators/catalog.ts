@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import {
   canonicalCardIds,
   cardDefinition,
@@ -27,7 +28,7 @@ export function runCatalogEvaluations(): CaseOutcome[] {
   const outcomes: CaseOutcome[] = []
   const cards = canonicalCardIds()
   const unique = new Set(cards)
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'CAT-COUNT-001',
     category: 'catalog',
     status: cards.length === 54 && unique.size === 54 ? 'passed' : 'failed',
@@ -39,12 +40,13 @@ export function runCatalogEvaluations(): CaseOutcome[] {
   })
 
   for (const setId of SET_IDS) {
+    if (evalShouldStop()) return outcomes
     const expected = RULE_SETS[setId]
     const actual = cardsInSet(setId)
     const ok =
       actual.length === 6 &&
       expected.every((cardId) => actual.includes(cardId as never))
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `CAT-SET-${setId}`,
       category: 'catalog',
       status: ok ? 'passed' : 'failed',
@@ -55,6 +57,7 @@ export function runCatalogEvaluations(): CaseOutcome[] {
   }
 
   for (const cardId of Object.values(RULE_SETS).flat()) {
+    if (evalShouldStop()) return outcomes
     const valid = isCardId(cardId)
     const definition = valid ? cardDefinition(cardId) : null
     const expectedSet = Number(
@@ -63,7 +66,7 @@ export function runCatalogEvaluations(): CaseOutcome[] {
       )?.[0],
     )
     const ok = valid && definition?.setId === expectedSet
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `CAT-CARD-${cardId}`,
       category: 'catalog',
       status: ok ? 'passed' : 'failed',
@@ -75,7 +78,7 @@ export function runCatalogEvaluations(): CaseOutcome[] {
 
   const invalidIds = ['S:1', 'X:2', 'S:8.5', 'JOKER:GREEN', '', 's:2', 'S-2']
   for (const cardId of invalidIds) {
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `CAT-INVALID-${cardId || 'EMPTY'}`,
       category: 'catalog',
       status: isCardId(cardId) ? 'failed' : 'passed',
@@ -84,7 +87,7 @@ export function runCatalogEvaluations(): CaseOutcome[] {
   }
 
   for (const setId of [0, 10, 1.5, -1]) {
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `CAT-INVALID-SET-${setId}`,
       category: 'catalog',
       status: isSetId(setId) ? 'failed' : 'passed',
@@ -94,7 +97,7 @@ export function runCatalogEvaluations(): CaseOutcome[] {
 
   const shuffled = [...cards].reverse()
   const sorted = sortCardIds(shuffled as never)
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'CAT-SORT-001',
     category: 'catalog',
     status:
@@ -104,7 +107,7 @@ export function runCatalogEvaluations(): CaseOutcome[] {
 
   const snapshot = catalogCards().slice()
   snapshot[0] = snapshot[1]
-  outcomes.push({
+  recordGenerated(outcomes, {
     id: 'CAT-IMMUTABLE-001',
     category: 'catalog',
     status: catalogCards()[0]?.id === cards[0] ? 'passed' : 'failed',

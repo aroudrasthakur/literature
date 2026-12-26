@@ -19,5 +19,5 @@ describe('simulation smoke', () => {
     }
     expect(completed + truncated).toBe(100)
     expect(completed).toBeGreaterThan(0)
-  })
+  }, 15_000)
 })

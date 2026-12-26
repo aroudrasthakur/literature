@@ -19,6 +19,7 @@ import {
   scoresOf,
   seatOf,
   teamOf,
+  unresolvedSetIds,
   winnerTeam,
 } from './queries.ts'
 import { RandomTape, validateRandomTape } from './randomness.ts'
@@ -125,6 +126,36 @@ function endgameHolders(
   )
 }
 
+function beginEndgameVote(
+  draft: Draft,
+  remainingTeamId: TeamId,
+  setId: SetId,
+  nowMs: Millis,
+): void {
+  const deadline = deadlineFrom(nowMs, RULESET.voteRoundMs)
+  draft.state = {
+    ...draft.state,
+    phase: {
+      kind: 'endgame_vote',
+      phaseId: draft.state.revision,
+      remainingTeamId,
+      setId,
+      volunteers: [],
+      vote: { round: 1, deadline, ballots: [] },
+    },
+  }
+  draft.events.push(
+    { type: 'SET_LOCKED', setId, mode: 'endgame' },
+    {
+      type: 'VOTE_ROUND_STARTED',
+      purpose: 'endgame',
+      votingTeamId: remainingTeamId,
+      round: 1,
+      deadline,
+    },
+  )
+}
+
 function beginTurnVote(
   draft: Draft,
   timedOutPlayerId: PlayerId,
@@ -189,6 +220,7 @@ function routeAfterNormal(
         kind: 'endgame_idle',
         phaseId: draft.state.revision,
         remainingTeamId,
+        deadline: deadlineFrom(nowMs, RULESET.endgameIdleMs),
       },
     }
     draft.events.push({ type: 'ENDGAME_STARTED', remainingTeamId })
@@ -201,6 +233,7 @@ function routeAfterNormal(
         kind: 'teammate_selection',
         phaseId: draft.state.revision,
         outgoingPlayerId: activePlayerId,
+        deadline: deadlineFrom(nowMs, RULESET.teammateSelectionMs),
       },
     }
     draft.events.push({
@@ -280,6 +313,7 @@ function settleSet(
         kind: 'endgame_idle',
         phaseId: draft.state.revision,
         remainingTeamId: phase.remainingTeamId,
+        deadline: deadlineFrom(nowMs, RULESET.endgameIdleMs),
       },
     }
     return null
@@ -802,33 +836,17 @@ function applyDecoded(
     action.type === 'SELECT_TEAMMATE' &&
     phase.kind === 'teammate_selection'
   ) {
+    draft.events.push({
+      type: 'TEAMMATE_SELECTED',
+      teammateId: action.teammateId,
+      method: 'choice',
+    })
     startQuestion(draft, action.teammateId, nowMs, RULESET.questionMs)
   } else if (
     action.type === 'INITIATE_ENDGAME_VOTE' &&
     phase.kind === 'endgame_idle'
   ) {
-    const deadline = deadlineFrom(nowMs, RULESET.voteRoundMs)
-    draft.state = {
-      ...draft.state,
-      phase: {
-        kind: 'endgame_vote',
-        phaseId: draft.state.revision,
-        remainingTeamId: phase.remainingTeamId,
-        setId: action.setId,
-        volunteers: [],
-        vote: { round: 1, deadline, ballots: [] },
-      },
-    }
-    draft.events.push(
-      { type: 'SET_LOCKED', setId: action.setId, mode: 'endgame' },
-      {
-        type: 'VOTE_ROUND_STARTED',
-        purpose: 'endgame',
-        votingTeamId: phase.remainingTeamId,
-        round: 1,
-        deadline,
-      },
-    )
+    beginEndgameVote(draft, phase.remainingTeamId, action.setId, nowMs)
   } else if (action.type === 'VOLUNTEER' && phase.kind === 'endgame_vote') {
     if (command.actor.kind !== 'player') return reject('UNAUTHORIZED_ACTOR')
     draft.state = {
@@ -898,6 +916,32 @@ function applyDecoded(
     } else if (phase.kind === 'turn_vote' || phase.kind === 'endgame_vote') {
       const failed = advanceOrFallback(draft, nowMs)
       if (failed) return failed
+    } else if (phase.kind === 'teammate_selection') {
+      const team = teamOf(draft.state, phase.outgoingPlayerId)
+      if (!team) return reject('INVARIANT_VIOLATION')
+      const eligible = playersOnTeam(draft.state, team).filter(
+        (teammateId) =>
+          teammateId !== phase.outgoingPlayerId &&
+          cardCount(draft.state, teammateId) > 0,
+      )
+      if (eligible.length === 0) return reject('INVARIANT_VIOLATION')
+      const index = draft.tape.draw(eligible.length)
+      if (index === null) return reject('RANDOMNESS_EXHAUSTED')
+      const teammateId = eligible[index]
+      draft.events.push({
+        type: 'TEAMMATE_SELECTED',
+        teammateId,
+        method: 'random',
+      })
+      startQuestion(draft, teammateId, nowMs, RULESET.questionMs)
+    } else if (phase.kind === 'endgame_idle') {
+      const eligible = unresolvedSetIds(draft.state).filter((setId) =>
+        playersOnTeam(draft.state, phase.remainingTeamId).some((playerId) =>
+          holdsSetCard(draft.state, playerId, setId),
+        ),
+      )
+      if (eligible.length === 0) return reject('INVARIANT_VIOLATION')
+      beginEndgameVote(draft, phase.remainingTeamId, eligible[0], nowMs)
     } else {
       return reject('INVALID_PHASE')
     }

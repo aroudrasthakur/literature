@@ -22,6 +22,7 @@
     "runSimulations",
     "runReplay",
     "runMutation",
+    "truncatedSimulationPolicy",
     "outputLocation"
   ],
   "properties": {
@@ -44,6 +45,7 @@
     "runSimulations": { "type": "boolean" },
     "runReplay": { "type": "boolean" },
     "runMutation": { "type": "boolean" },
+    "truncatedSimulationPolicy": { "enum": ["fail", "report"] },
     "outputLocation": { "type": "string" }
   }
 }

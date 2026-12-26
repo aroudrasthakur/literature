@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import { applyAction, validateAction } from '@literature/game-engine'
 import { playerCommand } from '../helpers/commands.ts'
 import { resolveFixture } from '../helpers/states.ts'
@@ -120,12 +121,17 @@ const PHASES = [
     fixture: 'teammate-a1-empty',
     actor: 'A1',
     unauthorized: 'A2',
-    timed: false,
-    expiresAtMs: 0,
+    timed: true,
+    expiresAtMs: 35_000,
     allowed: [
       {
         type: 'SELECT_TEAMMATE',
         payload: { type: 'SELECT_TEAMMATE', teammateId: 'A2' },
+        expectedAccepted: true,
+      },
+      {
+        type: 'TIMER_EXPIRED',
+        payload: { type: 'TIMER_EXPIRED' },
         expectedAccepted: true,
       },
     ],
@@ -155,12 +161,17 @@ const PHASES = [
     fixture: 'endgame-idle-a',
     actor: 'A1',
     unauthorized: 'B1',
-    timed: false,
-    expiresAtMs: 0,
+    timed: true,
+    expiresAtMs: 35_000,
     allowed: [
       {
         type: 'INITIATE_ENDGAME_VOTE',
         payload: { type: 'INITIATE_ENDGAME_VOTE', setId: 1 },
+        expectedAccepted: true,
+      },
+      {
+        type: 'TIMER_EXPIRED',
+        payload: { type: 'TIMER_EXPIRED' },
         expectedAccepted: true,
       },
     ],
@@ -285,6 +296,7 @@ export function runStateActionMatrix(): CaseOutcome[] {
     const state = resolveFixture(phase.fixture)
     const allowedTypes = new Set(phase.allowed.map((entry) => entry.type))
     for (const action of ALL_ACTIONS) {
+      if (evalShouldStop()) return outcomes
       const started = Date.now()
       const allowed = phase.allowed.find((entry) => entry.type === action.type)
       const payload = allowed?.payload ?? action.payload
@@ -301,7 +313,7 @@ export function runStateActionMatrix(): CaseOutcome[] {
       })
       const ok =
         validation.ok === expectedAccepted && result.ok === expectedAccepted
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `MX-${phase.phase}-${action.type}`,
         category: 'transitions',
         status: ok ? 'passed' : 'failed',
@@ -332,7 +344,7 @@ export function runStateActionMatrix(): CaseOutcome[] {
       nowMs: 5_001,
       randomWords: [],
     })
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `MX-${phase.phase}-UNAUTHORIZED`,
       category: 'transitions',
       status: unauthorized.ok ? 'failed' : 'passed',
@@ -358,7 +370,7 @@ export function runStateActionMatrix(): CaseOutcome[] {
     )
     const staleExpected =
       phase.phase === 'finished' ? 'GAME_FINISHED' : 'STALE_PHASE'
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `MX-${phase.phase}-STALE`,
       category: 'transitions',
       status:
@@ -378,7 +390,7 @@ export function runStateActionMatrix(): CaseOutcome[] {
         commandFor(state, phase.actor, playerAction.payload),
         { nowMs: phase.expiresAtMs, randomWords: [] },
       )
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `MX-${phase.phase}-DEADLINE`,
         category: 'transitions',
         status:

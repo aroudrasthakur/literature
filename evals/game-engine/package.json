@@ -6,6 +6,9 @@
   "exports": {
     ".": "./runner.ts"
   },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "eval": "node --experimental-strip-types cli.ts",
     "test": "node --experimental-strip-types --test tests/runner/*.test.ts",

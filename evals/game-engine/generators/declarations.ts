@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import {
   applyAction,
   cardsInSet,
@@ -63,6 +64,7 @@ export function runDeclarationEvaluations(): CaseOutcome[] {
   const outcomes: CaseOutcome[] = []
   for (const setId of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
     for (const distribution of DISTRIBUTIONS) {
+      if (evalShouldStop()) return outcomes
       const started = Date.now()
       const owners = distribution.owners(setId)
       if (!owners.includes('A1')) owners[0] = 'A1'
@@ -70,7 +72,7 @@ export function runDeclarationEvaluations(): CaseOutcome[] {
       try {
         state = assignmentStateFor(setId, owners)
       } catch (error) {
-        outcomes.push({
+        recordGenerated(outcomes, {
           id: `DEC-${setId}-${distribution.name}-SETUP`,
           category: 'declarations',
           status: 'failed',
@@ -90,7 +92,7 @@ export function runDeclarationEvaluations(): CaseOutcome[] {
           entry.ownerId === 'A3',
       )
       if (!structurallyLegal) {
-        outcomes.push({
+        recordGenerated(outcomes, {
           id: `DEC-${setId}-${distribution.name}`,
           category: 'declarations',
           status: 'failed',
@@ -132,7 +134,7 @@ export function runDeclarationEvaluations(): CaseOutcome[] {
           (award) =>
             award.setId === setId && award.winningTeamId === expectedTeam,
         )
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `DEC-${setId}-${distribution.name}`,
         category: 'declarations',
         status: ok ? 'passed' : 'failed',
@@ -160,7 +162,7 @@ export function runDeclarationEvaluations(): CaseOutcome[] {
       },
       { nowMs: 65_000, randomWords: [] },
     )
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `DEC-${setId}-TIMEOUT`,
       category: 'declarations',
       status:

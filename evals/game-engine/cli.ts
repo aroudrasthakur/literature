@@ -13,7 +13,7 @@ Usage:
 
 Options:
   --profile smoke|standard|extended|stress|exhaustive
-  --category <name>
+  --category catalog|initialization|requests|declarations|ownership|voting|endgame|timers|transitions|scoring|privacy|legality|randomness|invalid-inputs|properties|simulations|replay|regression
   --scenario <id>
   --seed <n>
   --games <n>

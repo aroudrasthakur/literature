@@ -379,6 +379,7 @@ export const FIXTURES: Record<string, () => GameState> = {
         kind: 'teammate_selection',
         phaseId: 4,
         outgoingPlayerId: 'A1',
+        deadline: deadline(NOW, 30_000),
       },
     }),
   'turn-vote-round-1': () => turnVoteFixture(1),
@@ -386,7 +387,12 @@ export const FIXTURES: Record<string, () => GameState> = {
   'endgame-idle-a': () =>
     buildState({
       hands: remainingTeamHands(),
-      phase: { kind: 'endgame_idle', phaseId: 4, remainingTeamId: 'A' },
+      phase: {
+        kind: 'endgame_idle',
+        phaseId: 4,
+        remainingTeamId: 'A',
+        deadline: deadline(NOW, 30_000),
+      },
     }),
   'endgame-vote-set1': () =>
     buildState({

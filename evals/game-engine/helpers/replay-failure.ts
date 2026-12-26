@@ -21,16 +21,34 @@ export function optionsFromFailureFile(
   const next: {
     -readonly [K in keyof EvalOptions]: EvalOptions[K]
   } = { ...base }
+  if (failure.profile) {
+    next.profile = failure.profile as EvalOptions['profile']
+  }
   if (failure.scenarioId.startsWith('SIM-')) {
     const seed = Number(failure.scenarioId.slice(4))
     next.seed = Number.isInteger(seed) ? seed : (failure.seed ?? base.seed)
     next.games = 1
-    next.scenarioId = undefined
+    next.scenarioId = failure.scenarioId
   } else {
     next.scenarioId = failure.scenarioId
     if (failure.seed !== null && failure.seed !== undefined) {
       next.seed = failure.seed
     }
+  }
+  if (failure.propertySeed !== undefined) {
+    next.seed = failure.seed ?? next.seed
+  }
+  if (
+    failure.actual &&
+    typeof failure.actual === 'object' &&
+    failure.actual !== null &&
+    'propertyCases' in failure.actual &&
+    typeof (failure.actual as { propertyCases: unknown }).propertyCases ===
+      'number'
+  ) {
+    next.propertyCases = (
+      failure.actual as { propertyCases: number }
+    ).propertyCases
   }
   return next
 }

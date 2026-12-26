@@ -37,6 +37,7 @@
         "randomness",
         "invalid-inputs",
         "properties",
+        "simulations",
         "replay",
         "regression"
       ]

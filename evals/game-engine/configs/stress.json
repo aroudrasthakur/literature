@@ -16,5 +16,6 @@
   "runSimulations": true,
   "runReplay": true,
   "runMutation": true,
+  "truncatedSimulationPolicy": "fail",
   "outputLocation": "evals/game-engine/results"
 }

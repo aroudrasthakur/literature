@@ -101,6 +101,7 @@ export type GamePhase =
       readonly kind: 'teammate_selection'
       readonly phaseId: PhaseId
       readonly outgoingPlayerId: PlayerId
+      readonly deadline: Deadline
     }
   | {
       readonly kind: 'turn_vote'
@@ -113,6 +114,7 @@ export type GamePhase =
       readonly kind: 'endgame_idle'
       readonly phaseId: PhaseId
       readonly remainingTeamId: TeamId
+      readonly deadline: Deadline
     }
   | {
       readonly kind: 'endgame_vote'
@@ -284,6 +286,11 @@ export type DomainEvent =
   | {
       readonly type: 'TEAMMATE_SELECTION_REQUIRED'
       readonly outgoingPlayerId: PlayerId
+    }
+  | {
+      readonly type: 'TEAMMATE_SELECTED'
+      readonly teammateId: PlayerId
+      readonly method: 'choice' | 'random'
     }
   | {
       readonly type: 'QUESTION_TIMED_OUT'

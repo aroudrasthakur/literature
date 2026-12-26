@@ -120,12 +120,12 @@ export function phaseDeadline(phase: GamePhase): Deadline | null {
     case 'question':
     case 'set_selection':
     case 'assignment':
+    case 'teammate_selection':
+    case 'endgame_idle':
       return phase.deadline
     case 'turn_vote':
     case 'endgame_vote':
       return phase.vote.deadline
-    case 'teammate_selection':
-    case 'endgame_idle':
     case 'finished':
       return null
   }

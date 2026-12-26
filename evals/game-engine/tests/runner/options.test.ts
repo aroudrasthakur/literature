@@ -21,6 +21,8 @@ describe('evaluation option validation', () => {
         error.includes('unknown category'),
       ),
     )
+    assert.deepEqual(validateEvalOptions({ category: 'simulations' }), [])
+    assert.deepEqual(validateEvalOptions({ category: 'properties' }), [])
     assert.ok(
       validateEvalOptions({ games: -1 }).some((error) =>
         error.includes('games'),
@@ -84,7 +86,20 @@ describe('failure replay options', () => {
     assert.deepEqual(optionsFromFailureFile(simPath), {
       seed: 42,
       games: 1,
-      scenarioId: undefined,
+      scenarioId: 'SIM-42',
+    })
+
+    const extendedPath = join(dir, 'extended-sim-failure.json')
+    writeJsonAtomic(extendedPath, {
+      scenarioId: 'SIM-4001',
+      seed: 4001,
+      profile: 'extended',
+    })
+    assert.deepEqual(optionsFromFailureFile(extendedPath), {
+      profile: 'extended',
+      seed: 4001,
+      games: 1,
+      scenarioId: 'SIM-4001',
     })
   })
 })

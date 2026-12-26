@@ -1,4 +1,5 @@
 import { applyAction } from '@literature/game-engine'
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import { resolveFixture } from '../helpers/states.ts'
 import type { CaseOutcome } from '../types.ts'
 
@@ -65,20 +66,23 @@ const CASES: Array<{ id: string; command: unknown; nowMs?: unknown }> = [
 export function runInvalidInputEvaluations(): CaseOutcome[] {
   const state = resolveFixture('question-standard')
   const before = JSON.stringify(state)
-  return CASES.map((testCase) => {
+  const outcomes: CaseOutcome[] = []
+  for (const testCase of CASES) {
+    if (evalShouldStop()) break
     const started = Date.now()
     const result = applyAction(state, testCase.command, {
       nowMs: (testCase.nowMs ?? 5_001) as number,
       randomWords: [],
     })
     const ok = !result.ok && JSON.stringify(state) === before
-    return {
+    recordGenerated(outcomes, {
       id: testCase.id,
-      category: 'invalid-inputs' as const,
+      category: 'invalid-inputs',
       status: ok ? 'passed' : 'failed',
       durationMs: Date.now() - started,
       expected: { accepted: false },
       actual: result.ok ? 'accepted' : result.error.code,
-    }
-  })
+    })
+  }
+  return outcomes
 }

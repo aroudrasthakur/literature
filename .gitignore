@@ -21,11 +21,16 @@ npm-debug.log*
 
 # Test artifacts
 coverage/
+**/coverage/
 playwright-report/
 test-results/
 .stryker-tmp/
+**/.stryker-tmp/
 reports/
+**/reports/
 packages/*/dist/
+packages/*/coverage/
+packages/*/reports/
 evals/game-engine/results/*
 !evals/game-engine/results/README.md
 evals/game-engine/evals/

@@ -1,3 +1,4 @@
+import { evalShouldStop, recordGenerated } from '../helpers/runtime.ts'
 import {
   getLegalActions,
   getPlayerObservation,
@@ -85,10 +86,11 @@ function swapHidden(
 export function runPrivacyEvaluations(): CaseOutcome[] {
   const outcomes: CaseOutcome[] = []
   for (const fixture of FIXTURES) {
+    if (evalShouldStop()) break
     const state = resolveFixture(fixture)
     const started = Date.now()
     const view = getPublicState(state)
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `PRIV-PUBLIC-${fixture}`,
       category: 'privacy',
       status: leakScan(view).length === 0 ? 'passed' : 'failed',
@@ -104,7 +106,7 @@ export function runPrivacyEvaluations(): CaseOutcome[] {
       const leakedOwnHand = observation.ownHand.filter(
         (cardId) => !own.has(cardId),
       )
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `PRIV-OBS-${fixture}-${observer}`,
         category: 'privacy',
         status: leakedOwnHand.length === 0 ? 'passed' : 'failed',
@@ -113,7 +115,7 @@ export function runPrivacyEvaluations(): CaseOutcome[] {
       })
 
       const legal = getLegalActions(state, observer, 5_001)
-      outcomes.push({
+      recordGenerated(outcomes, {
         id: `PRIV-LEGAL-${fixture}-${observer}`,
         category: 'privacy',
         status: leakScan(legal).length === 0 ? 'passed' : 'failed',
@@ -131,7 +133,7 @@ export function runPrivacyEvaluations(): CaseOutcome[] {
         const sameLegal =
           JSON.stringify(getLegalActions(state, observer, 5_001)) ===
           JSON.stringify(getLegalActions(swapped, observer, 5_001))
-        outcomes.push({
+        recordGenerated(outcomes, {
           id: `PRIV-PAIR-${fixture}-${observer}-${index}`,
           category: 'privacy',
           status: samePublic && sameObs && sameLegal ? 'passed' : 'failed',
@@ -147,7 +149,7 @@ export function runPrivacyEvaluations(): CaseOutcome[] {
     if (mutableView.players[0]) {
       ;(mutableView.players[0] as { cardCount: number }).cardCount = -1
     }
-    outcomes.push({
+    recordGenerated(outcomes, {
       id: `PRIV-MUTATE-${fixture}`,
       category: 'privacy',
       status: JSON.stringify(state) === frozen ? 'passed' : 'failed',
