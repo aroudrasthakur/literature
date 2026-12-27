@@ -49,7 +49,9 @@ function requireState(): BridgeState {
 }
 
 function eligibleSeats(state: GameState, nowMs: number): string[] {
-  return PLAYER_IDS.filter((playerId) => getLegalActions(state, playerId, nowMs).kind !== 'none')
+  return PLAYER_IDS.filter(
+    (playerId) => getLegalActions(state, playerId, nowMs).kind !== 'none',
+  )
 }
 
 function criticPayload(state: GameState, seat: string) {
@@ -58,7 +60,9 @@ function criticPayload(state: GameState, seat: string) {
     return hand ? [...hand.cards] : []
   })
   const owners = CARD_ORDER.map((cardId) => {
-    const owner = state.hands.find((hand) => hand.cards.includes(cardId as never))
+    const owner = state.hands.find((hand) =>
+      hand.cards.includes(cardId as never),
+    )
     return owner ? PLAYER_IDS.indexOf(owner.playerId) : -1
   })
   const scores = {
@@ -86,7 +90,9 @@ function publicStatus(bridge: BridgeState) {
     transitions: bridge.transitions,
     finished: isGameFinished(bridge.state),
     winningTeamId:
-      bridge.state.phase.kind === 'finished' ? bridge.state.phase.winningTeamId : null,
+      bridge.state.phase.kind === 'finished'
+        ? bridge.state.phase.winningTeamId
+        : null,
     awardedSets: bridge.state.awards.map((award) => ({
       setId: award.setId,
       winningTeamId: award.winningTeamId,
@@ -195,6 +201,8 @@ reader.on('line', (line) => {
     process.stdout.write(`${JSON.stringify(handle(message))}\n`)
   } catch (error) {
     const text = error instanceof Error ? error.message : 'bridge failure'
-    process.stdout.write(`${JSON.stringify({ ok: false, error: { code: 'BRIDGE', message: text } })}\n`)
+    process.stdout.write(
+      `${JSON.stringify({ ok: false, error: { code: 'BRIDGE', message: text } })}\n`,
+    )
   }
 })

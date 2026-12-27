@@ -6,27 +6,27 @@ The implementation can accept future datasets, run bounded supervised ownership 
 
 ## Implemented phases
 
-| Phase | Status |
-| --- | --- |
-| 0 Repository audit | Complete |
-| 1 Python workspace and contracts | Complete |
-| 2 External episodic memory | Complete |
-| 3 Symbolic deduction | Complete |
-| 4 Belief reconstruction | Complete |
-| 5 Strategic features | Complete |
-| 6 Transformer and ownership head | Complete |
-| 7 Actor and centralized critic | Complete |
-| 8 Model integration | Complete |
-| 9 Intensive architecture tests | Complete |
-| Training infrastructure | Complete |
-| Differentiable training interfaces | Complete |
-| Engine-backed PettingZoo environment | Complete |
-| Dataset contracts and collation | Complete |
-| Supervised ownership training | Complete |
-| Optional behavior cloning | Complete |
-| Rewards, rollouts, GAE, and MAPPO | Complete |
+| Phase                                      | Status   |
+| ------------------------------------------ | -------- |
+| 0 Repository audit                         | Complete |
+| 1 Python workspace and contracts           | Complete |
+| 2 External episodic memory                 | Complete |
+| 3 Symbolic deduction                       | Complete |
+| 4 Belief reconstruction                    | Complete |
+| 5 Strategic features                       | Complete |
+| 6 Transformer and ownership head           | Complete |
+| 7 Actor and centralized critic             | Complete |
+| 8 Model integration                        | Complete |
+| 9 Intensive architecture tests             | Complete |
+| Training infrastructure                    | Complete |
+| Differentiable training interfaces         | Complete |
+| Engine-backed PettingZoo environment       | Complete |
+| Dataset contracts and collation            | Complete |
+| Supervised ownership training              | Complete |
+| Optional behavior cloning                  | Complete |
+| Rewards, rollouts, GAE, and MAPPO          | Complete |
 | Self-play, curriculum, checkpoints, runner | Complete |
-| Bounded CPU smoke tests | Complete |
+| Bounded CPU smoke tests                    | Complete |
 
 ## Programmatic interface
 
@@ -59,15 +59,15 @@ Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `
 
 ## Tensor dimensions
 
-| Tensor | Shape |
-| --- | --- |
-| Ownership constraints / beliefs | `[54, 6]` |
-| Set-level beliefs | `[9, 3]` |
-| Strategic features | `[6, 9, 12]` in ego-relative player order |
-| Card representations | `[B, 54, 128]` |
-| Ownership logits | `[B, 54, 6]` |
-| Actor candidate scores | `[B, A]` |
-| Critic value | `[B, 1]` |
+| Tensor                          | Shape                                     |
+| ------------------------------- | ----------------------------------------- |
+| Ownership constraints / beliefs | `[54, 6]`                                 |
+| Set-level beliefs               | `[9, 3]`                                  |
+| Strategic features              | `[6, 9, 12]` in ego-relative player order |
+| Card representations            | `[B, 54, 128]`                            |
+| Ownership logits                | `[B, 54, 6]`                              |
+| Actor candidate scores          | `[B, A]`                                  |
+| Critic value                    | `[B, 1]`                                  |
 
 Set-level categories are own-team controlled, contested, and opponent-team controlled. Joint confidence is marked unavailable when a feasible estimate cannot be produced. The implementation does not treat the mean of six card marginals as a joint probability.
 
@@ -75,13 +75,13 @@ Set-level categories are own-team controlled, contested, and opponent-team contr
 
 Measured on this Windows CPU environment with the default untrained configuration, rating 100, empty retained history, and one authorized question-phase observation:
 
-| Quantity | Value |
-| --- | --- |
-| Transformer parameters | 327,986 |
-| Actor parameters | 166,273 |
-| Critic parameters | 68,097 |
-| Actor-path total | 494,259 |
-| Training total | 562,356 |
+| Quantity               | Value                  |
+| ---------------------- | ---------------------- |
+| Transformer parameters | 327,986                |
+| Actor parameters       | 166,273                |
+| Critic parameters      | 68,097                 |
+| Actor-path total       | 494,259                |
+| Training total         | 562,356                |
 | Mean `observe` latency | 77.3 ms over 8 repeats |
 
 These numbers describe an untrained forward pass. They are not gameplay results.

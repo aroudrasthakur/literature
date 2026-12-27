@@ -54,34 +54,34 @@ flowchart TD
     CAL --> FINAL["Frozen actor and reproducible training report"]
 ```
 
-| Layer | Technology | Requirement |
-| --- | --- | --- |
-| Rules | Existing TypeScript engine | No duplicate Python rules implementation |
-| Simulator | Node.js persistent process | In-process, headless, logical clock |
-| Python bridge | Versioned structured local messages | Reset, observe, step, clock-advance; no production network per action |
-| Environment | PettingZoo AEC | Sequential accepted actions and separate trusted system transitions |
-| Learning | PyTorch | Supervised learning, MLP/PPO baseline and MAPPO |
-| Memory / features | Versioned deterministic and seeded code | Identical semantics in data generation and training |
-| Data | JSONL, Parquet, manifests | Raw trace reproducibility and protected label separation |
-| Tracking | Weights & Biases or local offline logs | Optional external service; never required for correctness |
-| Testing | Pytest and existing engine Vitest/evals | Deterministic smoke tests and budgeted experiment suites |
+| Layer             | Technology                              | Requirement                                                           |
+| ----------------- | --------------------------------------- | --------------------------------------------------------------------- |
+| Rules             | Existing TypeScript engine              | No duplicate Python rules implementation                              |
+| Simulator         | Node.js persistent process              | In-process, headless, logical clock                                   |
+| Python bridge     | Versioned structured local messages     | Reset, observe, step, clock-advance; no production network per action |
+| Environment       | PettingZoo AEC                          | Sequential accepted actions and separate trusted system transitions   |
+| Learning          | PyTorch                                 | Supervised learning, MLP/PPO baseline and MAPPO                       |
+| Memory / features | Versioned deterministic and seeded code | Identical semantics in data generation and training                   |
+| Data              | JSONL, Parquet, manifests               | Raw trace reproducibility and protected label separation              |
+| Tracking          | Weights & Biases or local offline logs  | Optional external service; never required for correctness             |
+| Testing           | Pytest and existing engine Vitest/evals | Deterministic smoke tests and budgeted experiment suites              |
 
 Use the existing workspace conventions and package manager. Do not provision cloud compute or introduce distributed training in the first implementation.
 
 ## 3. Training stages and strict exit gates
 
-| Stage | Deliverable | Exit gate |
-| --- | --- | --- |
-| T0 | Engine-backed simulation adapter | Seeded replay parity, all phases represented, zero identity/card leaks in required tests |
-| T1 | Random legal and heuristic agents | Reproducible complete games; truncations separately classified; phase-specific legal action coverage |
-| T2 | Memory and reconstruction pipeline | Retention reproducible; difficulty 100 retains all authorized events; forgotten evidence cannot be recovered |
-| T3 | Versioned supervised dataset | No game/seed-group leakage across splits; ownership labels correctly aligned with decisions |
-| T4 | Ownership belief pretraining | Lower held-out unknown-card NLL than uniform feasible-owner baseline; calibration and constraint tests pass |
-| T5 | MLP actor-critic smoke and baseline | PPO ratio parity, reward bookkeeping, terminal/truncation and checkpoint tests pass |
-| T6 | Small Transformer MAPPO pilot | Finite losses, no hidden inputs, measurable learning against frozen baselines |
-| T7 | Population training and curriculum | Improved held-out win rate and risk/coordination benchmarks without unacceptable regressions |
-| T8 | Difficulty calibration and final test | Calibrated difficulty ordering, retained-memory tests and locked evaluation report |
-| T9 | Optional model refinements | Add a learned head, search or optimization only to address a measured deficiency |
+| Stage | Deliverable                           | Exit gate                                                                                                    |
+| ----- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| T0    | Engine-backed simulation adapter      | Seeded replay parity, all phases represented, zero identity/card leaks in required tests                     |
+| T1    | Random legal and heuristic agents     | Reproducible complete games; truncations separately classified; phase-specific legal action coverage         |
+| T2    | Memory and reconstruction pipeline    | Retention reproducible; difficulty 100 retains all authorized events; forgotten evidence cannot be recovered |
+| T3    | Versioned supervised dataset          | No game/seed-group leakage across splits; ownership labels correctly aligned with decisions                  |
+| T4    | Ownership belief pretraining          | Lower held-out unknown-card NLL than uniform feasible-owner baseline; calibration and constraint tests pass  |
+| T5    | MLP actor-critic smoke and baseline   | PPO ratio parity, reward bookkeeping, terminal/truncation and checkpoint tests pass                          |
+| T6    | Small Transformer MAPPO pilot         | Finite losses, no hidden inputs, measurable learning against frozen baselines                                |
+| T7    | Population training and curriculum    | Improved held-out win rate and risk/coordination benchmarks without unacceptable regressions                 |
+| T8    | Difficulty calibration and final test | Calibrated difficulty ordering, retained-memory tests and locked evaluation report                           |
+| T9    | Optional model refinements            | Add a learned head, search or optimization only to address a measured deficiency                             |
 
 Do not advance because a test count, epoch count, or training reward increases. Advance after the relevant correctness and generalization gates. Numeric model-quality thresholds must be preregistered before their evaluation, not chosen retrospectively from successful runs.
 
@@ -91,15 +91,15 @@ Do not advance because a test count, epoch count, or training reward increases. 
 
 Each environment contains exactly six seats with two teams of three. The bridge provides a validated reset and step interface around the existing engine.
 
-| Operation | Requirement |
-| --- | --- |
-| reset | Seeded initial deal, randomized eligible starting seat, configured roster and ratings |
-| observe(seat) | Authorized player observation and phase-specific legal options |
-| step(seat, action) | Validate through the engine, advance state only on an accepted command |
-| clock advance | Use logical times for approved timer transitions; never sleep through a 30/60-second phase |
-| system transition | Trusted engine-owned expiry, fallback and phase transitions, not an actor action |
-| terminal | Actual engine outcome at five points |
-| truncation | Simulator cap, cancellation or other resource boundary, not a loss or tie |
+| Operation          | Requirement                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| reset              | Seeded initial deal, randomized eligible starting seat, configured roster and ratings      |
+| observe(seat)      | Authorized player observation and phase-specific legal options                             |
+| step(seat, action) | Validate through the engine, advance state only on an accepted command                     |
+| clock advance      | Use logical times for approved timer transitions; never sleep through a 30/60-second phase |
+| system transition  | Trusted engine-owned expiry, fallback and phase transitions, not an actor action           |
+| terminal           | Actual engine outcome at five points                                                       |
+| truncation         | Simulator cap, cancellation or other resource boundary, not a loss or tie                  |
 
 The simulator shall emit authorized observations to nonacting seats as relevant public events occur, including empty-handed seats. Process votes, volunteering and endgame choices through legal engine transitions. Deterministic ordering resolves simulated simultaneous participation, without exposing private ballots or eligibility. Never invent recovery from an untimed or exceptional phase; apply the current engine contract.
 
@@ -121,16 +121,16 @@ Each environment and seat has independent state, game randomness and memory RNG.
 
 ## 5. Agents and baseline population
 
-| Agent | Purpose |
-| --- | --- |
-| Random legal | Smoke testing, weakest benchmark, environment exploration |
-| Symbolic heuristic | Uses authorized deductions and current hand to choose requests and declarations |
-| Risk-aware heuristic | Adds deterministic threat, set progress and teammate opportunity features |
-| Aggressive / conservative heuristic | Strategic opponent diversity and assumption testing |
-| Forgetful heuristic | Difficulty-conditioned memory restrictions on the same legal interface |
-| MLP actor-critic | Fast learned reference using reconstructed features |
-| Transformer actor-critic | Target shared policy |
-| Frozen checkpoint | Population self-play, league and regression opponent |
+| Agent                               | Purpose                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------- |
+| Random legal                        | Smoke testing, weakest benchmark, environment exploration                       |
+| Symbolic heuristic                  | Uses authorized deductions and current hand to choose requests and declarations |
+| Risk-aware heuristic                | Adds deterministic threat, set progress and teammate opportunity features       |
+| Aggressive / conservative heuristic | Strategic opponent diversity and assumption testing                             |
+| Forgetful heuristic                 | Difficulty-conditioned memory restrictions on the same legal interface          |
+| MLP actor-critic                    | Fast learned reference using reconstructed features                             |
+| Transformer actor-critic            | Target shared policy                                                            |
+| Frozen checkpoint                   | Population self-play, league and regression opponent                            |
 
 The heuristic is a baseline, not an oracle. It must never receive actual hidden hands. Build the simplest correct rules-based agent first, and record its win rates against weaker and diverse fixed opponents before neural training.
 
@@ -140,12 +140,12 @@ Optional LLM demonstration experiments are explicitly outside the minimum traini
 
 ### 6.1 Four distinct data products
 
-| Dataset | Contents | Use |
-| --- | --- | --- |
-| Raw synthetic games | Engine events, commands, logical clock, seeds, outcomes and protected state snapshots or reconstructible references | Replay and audit |
-| Supervised ownership | Retained authorized observations paired with true current owners and masks | Belief pretraining |
-| Demonstrations | Legal actions from vetted heuristic agents with decision-time inputs | Optional behavior cloning |
-| On-policy MAPPO rollouts | Actual policy actions, exact behavior log probabilities, frozen input realizations, critic values, rewards and flags | Reinforcement learning |
+| Dataset                  | Contents                                                                                                             | Use                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Raw synthetic games      | Engine events, commands, logical clock, seeds, outcomes and protected state snapshots or reconstructible references  | Replay and audit          |
+| Supervised ownership     | Retained authorized observations paired with true current owners and masks                                           | Belief pretraining        |
+| Demonstrations           | Legal actions from vetted heuristic agents with decision-time inputs                                                 | Optional behavior cloning |
+| On-policy MAPPO rollouts | Actual policy actions, exact behavior log probabilities, frozen input realizations, critic values, rewards and flags | Reinforcement learning    |
 
 Do not use an arbitrary offline action history as an on-policy PPO batch. Old policies and heuristics supply environment experience or explicitly labeled offline demonstrations, not current-policy importance ratios.
 
@@ -248,15 +248,15 @@ Exclude resolved cards and report known/forced ownership separately. If a sound 
 
 Initial optimizer candidates:
 
-| Parameter | Initial candidate |
-| --- | --- |
-| Optimizer | Adam or AdamW; choose one and record |
-| Learning rate | 3e-4 |
-| Batch size | 64 sequences, reduce for long histories |
-| Weight decay | 0 or 1e-4 comparison |
-| Gradient clipping | 0.5 norm |
-| Epochs | Up to 30 pilot epochs |
-| Early stopping | Validation unknown-card NLL, patience 5 epochs |
+| Parameter         | Initial candidate                              |
+| ----------------- | ---------------------------------------------- |
+| Optimizer         | Adam or AdamW; choose one and record           |
+| Learning rate     | 3e-4                                           |
+| Batch size        | 64 sequences, reduce for long histories        |
+| Weight decay      | 0 or 1e-4 comparison                           |
+| Gradient clipping | 0.5 norm                                       |
+| Epochs            | Up to 30 pilot epochs                          |
+| Early stopping    | Validation unknown-card NLL, patience 5 epochs |
 
 Track NLL, Brier score, unknown-card accuracy, accuracy by age and rating, and calibration error. Parameter count and inference latency are measured, not assumed. If calibration needs temperature scaling, fit only on validation data and save its version with the model.
 
@@ -286,15 +286,15 @@ Fail the stage if the demonstrator is substantially weaker than a simple baselin
 
 Use a dominant shared terminal team reward, with optional smaller intermediate rewards. The initial dense candidate is:
 
-| Event | Reward per seat on relevant team |
-| --- | ---: |
-| Team wins | +100 |
-| Team loses | -100 |
-| Set awarded to own team | +5 |
-| Set awarded to opposing team | -5 |
-| Ordinary request, declaration, vote, transfer | 0 direct reward |
-| Incorrect declaration | No separate automatic penalty |
-| Individual shaping | Initially disabled; optional bounded experiment |
+| Event                                         |                Reward per seat on relevant team |
+| --------------------------------------------- | ----------------------------------------------: |
+| Team wins                                     |                                            +100 |
+| Team loses                                    |                                            -100 |
+| Set awarded to own team                       |                                              +5 |
+| Set awarded to opposing team                  |                                              -5 |
+| Ordinary request, declaration, vote, transfer |                                 0 direct reward |
+| Incorrect declaration                         |                   No separate automatic penalty |
+| Individual shaping                            | Initially disabled; optional bounded experiment |
 
 The +5/-5 set reward follows **the actual awarded team**, not the player who initiated the declaration. All three teammates receive the same team reward, including empty-handed seats. A terminal set contributes its set reward and its terminal reward once on the same transition.
 
@@ -304,11 +304,11 @@ A maximum of nine awarded sets gives an absolute scalar set-reward accumulation 
 
 ### 10.2 Reward experiments
 
-| Variant | Definition |
-| --- | --- |
-| R0 | Terminal-only +100/-100 |
-| R1 | R0 plus shared set awards (+5/-5) |
-| R2 | R1 plus explicitly bounded, optional strategic shaping |
+| Variant | Definition                                             |
+| ------- | ------------------------------------------------------ |
+| R0      | Terminal-only +100/-100                                |
+| R1      | R0 plus shared set awards (+5/-5)                      |
+| R2      | R1 plus explicitly bounded, optional strategic shaping |
 
 Use R0 as an objective reference and R1 as the initial dense candidate. R2 is deferred until R0/R1 behavior is measured. Consider a potential-based term using the same discount and timebase:
 
@@ -391,22 +391,22 @@ Entropy is computed only over legal actions; forced actions with one candidate c
 
 Initial candidates:
 
-| Hyperparameter | Value |
-| --- | --- |
-| Policy learning rate | 3e-4 |
-| Critic learning rate | 3e-4 |
-| Gamma | 1.0 reference; compare 0.99 |
-| GAE lambda | 0.95 |
-| PPO clip epsilon | 0.2 |
-| Value loss coefficient | 0.5 |
-| Entropy coefficient | 0.01 |
-| Belief auxiliary coefficient | 0 when frozen; 0.1 initial joint-learning experiment |
-| Gradient norm clip | 0.5 |
-| PPO epochs per batch | 4 |
-| Decision samples per update | Start 2,048; scale to 8,192 only after profiling |
-| Minibatch size | 128 or 256 decisions, adjust to sequence memory |
-| Target approximate KL | 0.02 optional early stop; tune against stability |
-| Policy population | Begin with current policy + fixed heuristic opponents |
+| Hyperparameter               | Value                                                 |
+| ---------------------------- | ----------------------------------------------------- |
+| Policy learning rate         | 3e-4                                                  |
+| Critic learning rate         | 3e-4                                                  |
+| Gamma                        | 1.0 reference; compare 0.99                           |
+| GAE lambda                   | 0.95                                                  |
+| PPO clip epsilon             | 0.2                                                   |
+| Value loss coefficient       | 0.5                                                   |
+| Entropy coefficient          | 0.01                                                  |
+| Belief auxiliary coefficient | 0 when frozen; 0.1 initial joint-learning experiment  |
+| Gradient norm clip           | 0.5                                                   |
+| PPO epochs per batch         | 4                                                     |
+| Decision samples per update  | Start 2,048; scale to 8,192 only after profiling      |
+| Minibatch size               | 128 or 256 decisions, adjust to sequence memory       |
+| Target approximate KL        | 0.02 optional early stop; tune against stability      |
+| Policy population            | Begin with current policy + fixed heuristic opponents |
 
 Use a CPU smoke run; check every loss is finite. Do not promote a checkpoint merely because losses decrease. Save optimizer, checkpoint, training step, RNG state, environment manifests and configuration. Freeze the behavior snapshot during collection and update it only at rollout boundaries.
 
@@ -418,12 +418,12 @@ Begin with all-current-policy games and matches against frozen random/heuristic 
 
 Initial rollout mixture candidate (profile and adjust):
 
-| Match type | Starting fraction |
-| --- | ---: |
-| Current policy self-play | 50% |
-| Current policy against frozen heuristic/checkpoint opponents | 35% |
-| Mixed-policy and mixed-difficulty teammates | 10% |
-| Tactical curriculum scenarios | 5% |
+| Match type                                                   | Starting fraction |
+| ------------------------------------------------------------ | ----------------: |
+| Current policy self-play                                     |               50% |
+| Current policy against frozen heuristic/checkpoint opponents |               35% |
+| Mixed-policy and mixed-difficulty teammates                  |               10% |
+| Tactical curriculum scenarios                                |                5% |
 
 This is a sampling proposal, not a guarantee of sufficient learning. Keep the selected mixture fixed for a comparison; report actual counts, win/loss and truncation by category. Adjust frequency only between versioned experimental runs. Identical teams playing themselves are not an independent indication of strength.
 
@@ -439,23 +439,24 @@ Calibrate memory parameters independently of policy strength. Compare memory-onl
 
 Train sophisticated and cooperative behavior through examples and team outcomes, not a separate network or unconditional override.
 
-| Family | Positive cases | Negative / contrast cases |
-| --- | --- | --- |
-| Progressive opponent threat | Targeting a collector is justified by strong ownership evidence | Uncertain request gifts a dangerous player the turn; safer alternative exists |
-| Opponent match point | Prevent giving opponent a decisive scoring run | High probability successful request is still worthwhile if it prevents a threat |
-| Teammate opportunity | Teammate holds missing cards and can acquire one or more sets | Teammate lacks eligible card, has weak memory or cannot continue after a declaration |
-| Forced winning sacrifice | Score 4-3; legal sacrifice leaves teammate with proven final-set access | Sacrifice gives opponent fifth point, or opponent holds all final-set cards |
-| Multi-set sacrifice | Giving up one set enables a credible two-set chain for teammate | Apparent two-set chain is based on false ownership assumptions, or teammate cannot recognize it |
-| Declaration uncertainty | Exact known assignment wins immediately | Team has all cards but exact ownership uncertain |
-| Set saturation | All six cards proven or highly inferred opponent-held | One teammate actually holds a card or joint ownership probability is weak |
-| Selective forgetting | Repeated event chains reinforce useful memory | Forgotten transfer invalidates old ownership deduction |
-| Endgame and voting | Legal choices under the latest engine rules | Private eligibility/ballot leakage; inappropriate system actions |
+| Family                      | Positive cases                                                          | Negative / contrast cases                                                                       |
+| --------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Progressive opponent threat | Targeting a collector is justified by strong ownership evidence         | Uncertain request gifts a dangerous player the turn; safer alternative exists                   |
+| Opponent match point        | Prevent giving opponent a decisive scoring run                          | High probability successful request is still worthwhile if it prevents a threat                 |
+| Teammate opportunity        | Teammate holds missing cards and can acquire one or more sets           | Teammate lacks eligible card, has weak memory or cannot continue after a declaration            |
+| Forced winning sacrifice    | Score 4-3; legal sacrifice leaves teammate with proven final-set access | Sacrifice gives opponent fifth point, or opponent holds all final-set cards                     |
+| Multi-set sacrifice         | Giving up one set enables a credible two-set chain for teammate         | Apparent two-set chain is based on false ownership assumptions, or teammate cannot recognize it |
+| Declaration uncertainty     | Exact known assignment wins immediately                                 | Team has all cards but exact ownership uncertain                                                |
+| Set saturation              | All six cards proven or highly inferred opponent-held                   | One teammate actually holds a card or joint ownership probability is weak                       |
+| Selective forgetting        | Repeated event chains reinforce useful memory                           | Forgotten transfer invalidates old ownership deduction                                          |
+| Endgame and voting          | Legal choices under the latest engine rules                             | Private eligibility/ballot leakage; inappropriate system actions                                |
 
 Use reachable replay-derived states wherever possible. Preserve the full seat-specific exposure history and actual memory realization preceding the checkpoint. Constructed states must specify what each player could have observed; never seed the actor with a hidden full-state-derived belief. Keep counterexamples and held-out variants for every family.
 
 The curriculum is rare-event assistance, not a reward for matching intended actions. A strategically correct action may legitimately differ from a heuristic expected move. Ground labels for tactical fixtures in a provable legal forced sequence or robust belief-conditioned expected win-rate estimates. Label unresolved scenarios indeterminate.
 
 Optional offline counterfactual evaluations:
+
 - Generate a bounded set of feasible hidden worlds from the evaluating seat's information, not the actual private cards.
 - Compare candidate legal actions against common sampled worlds and frozen seat-specific opponent/teammate policies.
 - Record rollout count, confidence intervals, seeds, policy assumptions and uncertainty.
@@ -466,15 +467,15 @@ Optional offline counterfactual evaluations:
 
 Do not commit to millions of games before measuring the simulator. Budget by accepted transitions, current-policy decisions, wall-clock limits, RAM and accelerator memory. The following are initial gates, not performance promises.
 
-| Profile | Proposed maximum | Purpose |
-| --- | --- | --- |
-| unit | Small deterministic fixtures only | Rules, labels, memory, masks, reward accounting |
-| smoke | 100 games, 1-2 environments | End-to-end dataset/rollout/optimizer plumbing |
-| pilot | 1,000 games, initially 1-4 environments | Throughput and baseline behavior |
-| belief | 1,000-10,000 synthetic games initially | Supervised validation learning curve |
-| RL pilot | 100,000 eligible current-policy decisions or a configured wall-clock cap, whichever comes first | First measurable learning curve |
-| standard | Configured after pilot; up to 1 million decisions as a planned experiment | Multi-seed policy comparison |
-| scale | Explicit operator-approved compute budget only | Expand if improvement supports cost |
+| Profile  | Proposed maximum                                                                                | Purpose                                         |
+| -------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| unit     | Small deterministic fixtures only                                                               | Rules, labels, memory, masks, reward accounting |
+| smoke    | 100 games, 1-2 environments                                                                     | End-to-end dataset/rollout/optimizer plumbing   |
+| pilot    | 1,000 games, initially 1-4 environments                                                         | Throughput and baseline behavior                |
+| belief   | 1,000-10,000 synthetic games initially                                                          | Supervised validation learning curve            |
+| RL pilot | 100,000 eligible current-policy decisions or a configured wall-clock cap, whichever comes first | First measurable learning curve                 |
+| standard | Configured after pilot; up to 1 million decisions as a planned experiment                       | Multi-seed policy comparison                    |
+| scale    | Explicit operator-approved compute budget only                                                  | Expand if improvement supports cost             |
 
 The profile limits are independent of the engine eval profiles. Do not launch massive stress/exhaustive simulator runs as a side effect of training. Keep long experiments outside ordinary CI.
 
@@ -493,17 +494,17 @@ Optimization sequence: profile CPU bridge and simulator, use safe batched infere
 
 ### 15.1 Evaluation categories
 
-| Category | Primary measures |
-| --- | --- |
-| Gameplay | Team win rate against frozen baselines, set differential, completed-game rate |
-| Ownership | Unknown-card NLL, Brier score, top-1 accuracy and confidence calibration |
-| Memory | Retention by age/set activity, expert completeness, leak resistance |
-| Risk | Outcome of requests against high-threat targets at different confidence levels |
-| Cooperation | Mixed-team win rate, teammate opportunity recognition and turn allocation |
-| Tactical | Provable forced-win accuracy, justified sacrifice rate, unnecessary sacrifice rate |
-| Robustness | Rare phases, vote/assignment timers, opponent diversity, unseen deals |
-| Efficiency | Throughput, inference/reconstruction percentiles, memory footprint |
-| Reliability | Illegal-action rate, truncation rate, deterministic replay, leakage |
+| Category    | Primary measures                                                                   |
+| ----------- | ---------------------------------------------------------------------------------- |
+| Gameplay    | Team win rate against frozen baselines, set differential, completed-game rate      |
+| Ownership   | Unknown-card NLL, Brier score, top-1 accuracy and confidence calibration           |
+| Memory      | Retention by age/set activity, expert completeness, leak resistance                |
+| Risk        | Outcome of requests against high-threat targets at different confidence levels     |
+| Cooperation | Mixed-team win rate, teammate opportunity recognition and turn allocation          |
+| Tactical    | Provable forced-win accuracy, justified sacrifice rate, unnecessary sacrifice rate |
+| Robustness  | Rare phases, vote/assignment timers, opponent diversity, unseen deals              |
+| Efficiency  | Throughput, inference/reconstruction percentiles, memory footprint                 |
+| Reliability | Illegal-action rate, truncation rate, deterministic replay, leakage                |
 
 Actual match wins are primary; report truncations separately and present win rates both among completed games and conservatively with incomplete games visible. Do not count truncated/failed games as completed wins or ties.
 
@@ -581,6 +582,7 @@ Pin environment dependency versions, engine commit, Python runtime, PyTorch vers
 Private ownership truth and raw trajectory data are not committed to Git. Only dataset manifests, small sanitized fixtures, configurations, tooling and permitted aggregate reports belong in version control.
 
 A final training report must contain:
+
 - Exact commands/configuration, artifact hashes and engine revision.
 - Total games, accepted transitions, eligible decisions, wall time and hardware.
 - Terminal outcomes, truncation/failure rates and curriculum mixture.
@@ -614,16 +616,16 @@ CI runs small CPU tests only. Long self-play, tuning, full model comparison and 
 
 ## 18. Training decisions and limitations
 
-| Decision | Current status |
-| --- | --- |
-| Full belief reconstruction | Approved architectural decision |
-| Transformer target and MLP baseline | Proposed initial implementation |
-| Supervised ownership pretraining then MAPPO | Proposed training design |
-| Dominant shared match reward plus smaller set rewards | Proposed initial numeric values; validate R0/R1/R2 |
-| Separate neural threat/opportunity/intent heads | Not required initially |
-| Opponent-set saturation | Thresholds and summary behavior require validation/approval |
-| Tactical reward/gating | Train positive and negative scenarios; live tactical solver/override deferred |
-| Exact model quality, sample size and compute | Unknown until pilots |
-| Production human game logs | Excluded until consent, retention, deletion and access policies are approved |
+| Decision                                              | Current status                                                                |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Full belief reconstruction                            | Approved architectural decision                                               |
+| Transformer target and MLP baseline                   | Proposed initial implementation                                               |
+| Supervised ownership pretraining then MAPPO           | Proposed training design                                                      |
+| Dominant shared match reward plus smaller set rewards | Proposed initial numeric values; validate R0/R1/R2                            |
+| Separate neural threat/opportunity/intent heads       | Not required initially                                                        |
+| Opponent-set saturation                               | Thresholds and summary behavior require validation/approval                   |
+| Tactical reward/gating                                | Train positive and negative scenarios; live tactical solver/override deferred |
+| Exact model quality, sample size and compute          | Unknown until pilots                                                          |
+| Production human game logs                            | Excluded until consent, retention, deletion and access policies are approved  |
 
 This document defines training only. It does not authorize game rule changes, new application functionality, production logging, paid compute, or deployment. The first implementation should stop at a reproducible CPU pilot, verify all contracts, and scale only according to measured improvements and resource use.
