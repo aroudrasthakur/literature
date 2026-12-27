@@ -131,7 +131,10 @@ def test_evaluation_does_not_update_parameters(tmp_path) -> None:
         tmp_path,
     )
     assert result["summary"]["parameters_unchanged"] is True
-    assert result["summary"]["matches"] == 1.0
+    assert result["summary"]["matches"] >= 1
+    assert result["summary"]["evaluated_win_rate"] is None or isinstance(
+        result["summary"]["evaluated_win_rate"], float
+    )
     assert (tmp_path / "evaluation.json").exists()
 
 

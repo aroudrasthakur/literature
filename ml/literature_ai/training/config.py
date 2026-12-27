@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 from dataclasses import dataclass, field
@@ -100,6 +101,7 @@ ALLOWED_CONFIG_FIELDS = {
     "opponentPopulation",
     "memoryLimitMb",
     "modelConfigPath",
+    "policyCacheCapacity",
     *RESERVED_CONFIG_FIELDS,
 }
 
@@ -161,6 +163,7 @@ class TrainingConfig:
     opponent_population: str | None = None
     memory_limit_mb: int | None = None
     model_config_path: str | None = None
+    policy_cache_capacity: int = 4
 
     def actor_lr(self) -> float:
         return self.learning_rate if self.actor_learning_rate is None else self.actor_learning_rate
@@ -238,12 +241,23 @@ class TrainingConfig:
                 raise ContractError(f"unknown seat in difficulty map: {seat}")
             if rating < 0 or rating > 100:
                 raise ContractError("per-seat difficulty must be between 0 and 100")
+        if self.policy_cache_capacity < 1:
+            raise ContractError("policy cache capacity must be positive")
         if self.difficulty_distribution:
             total = 0.0
             for key, weight in self.difficulty_distribution.items():
-                rating = int(key)
+                try:
+                    rating = int(key)
+                except (TypeError, ValueError) as error:
+                    raise ContractError(
+                        "difficulty distribution keys must be integer ratings"
+                    ) from error
+                if str(rating) != str(key) and str(key) != f"{rating}.0":
+                    raise ContractError("difficulty distribution keys must be integer ratings")
                 if rating < 0 or rating > 100:
                     raise ContractError("difficulty distribution keys must be ratings 0-100")
+                if not isinstance(weight, (int, float)) or not math.isfinite(float(weight)):
+                    raise ContractError("difficulty distribution weights must be finite")
                 if weight < 0.0:
                     raise ContractError("difficulty distribution weights cannot be negative")
                 total += weight
@@ -324,6 +338,7 @@ class TrainingConfig:
             "opponentPopulation": self.opponent_population,
             "memoryLimitMb": self.memory_limit_mb,
             "modelConfigPath": self.model_config_path,
+            "policyCacheCapacity": self.policy_cache_capacity,
             "rulesetId": RULESET_ID,
             "rulesetVersion": RULESET_VERSION,
             "modelSchemaVersion": MODEL_SCHEMA_VERSION,
@@ -400,6 +415,7 @@ class TrainingConfig:
             opponent_population=payload.get("opponentPopulation"),
             memory_limit_mb=_optional_int(payload.get("memoryLimitMb")),
             model_config_path=payload.get("modelConfigPath"),
+            policy_cache_capacity=int(payload.get("policyCacheCapacity", 4)),
         )
         config.validate()
         return config

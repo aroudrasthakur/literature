@@ -28,6 +28,12 @@ class InMemorySupervisedDataset:
     def game_ids(self) -> set[str]:
         return {example.game_id for example in self.examples}
 
+    def deal_group_ids(self) -> set[str] | None:
+        groups = [getattr(example, "deal_group_id", None) for example in self.examples]
+        if any(group is None for group in groups):
+            return None
+        return {str(group) for group in groups}
+
 
 class InMemoryImitationDataset:
     def __init__(self, examples: list[ImitationExample]) -> None:
@@ -40,6 +46,15 @@ class InMemoryImitationDataset:
 
     def __getitem__(self, index: int) -> ImitationExample:
         return self.examples[index]
+
+    def game_ids(self) -> set[str]:
+        return {example.game_id for example in self.examples}
+
+    def deal_group_ids(self) -> set[str] | None:
+        groups = [example.deal_group_id for example in self.examples]
+        if any(group is None for group in groups):
+            return None
+        return {str(group) for group in groups}
 
 
 def load_supervised_jsonl(path: str | Path) -> InMemorySupervisedDataset:
@@ -77,6 +92,12 @@ def validate_game_split(
     overlap = train.game_ids() & validation.game_ids()
     if overlap:
         raise ContractError(f"game-level split leakage: {sorted(overlap)}")
+    train_groups = train.deal_group_ids()
+    validation_groups = validation.deal_group_ids()
+    if train_groups is not None and validation_groups is not None:
+        group_overlap = train_groups & validation_groups
+        if group_overlap:
+            raise ContractError(f"deal-group split leakage: {sorted(group_overlap)}")
 
 
 def split_supervised_by_game(
@@ -105,6 +126,33 @@ def split_supervised_by_game(
     validation = InMemorySupervisedDataset(validation_examples)
     validate_game_split(train, validation)
     return train, validation
+
+
+def validate_imitation_split(
+    train: InMemoryImitationDataset,
+    validation: InMemoryImitationDataset,
+) -> dict[str, object]:
+    if len(train) == 0 or len(validation) == 0:
+        raise ContractError("imitation training and validation splits must both be nonempty")
+    overlap = train.game_ids() & validation.game_ids()
+    if overlap:
+        raise ContractError(f"imitation game-level split leakage: {sorted(overlap)}")
+    train_groups = train.deal_group_ids()
+    validation_groups = validation.deal_group_ids()
+    report: dict[str, object] = {
+        "trainGameIds": sorted(train.game_ids()),
+        "validationGameIds": sorted(validation.game_ids()),
+        "dealGroupMetadata": "present"
+        if train_groups is not None and validation_groups is not None
+        else "missing",
+    }
+    if train_groups is not None and validation_groups is not None:
+        group_overlap = train_groups & validation_groups
+        if group_overlap:
+            raise ContractError(f"imitation deal-group split leakage: {sorted(group_overlap)}")
+        report["trainDealGroupIds"] = sorted(train_groups)
+        report["validationDealGroupIds"] = sorted(validation_groups)
+    return report
 
 
 def validate_split_manifest(

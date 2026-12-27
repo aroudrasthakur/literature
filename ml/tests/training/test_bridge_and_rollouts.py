@@ -229,7 +229,7 @@ def test_training_checkpoint_round_trip(tmp_path) -> None:
     )
     payload = load_training_checkpoint(path)
     assert payload["step"] == 3
-    assert payload["resumeBoundary"] == "clean_rollout"
+    assert payload["resumeBoundary"] == "completed_epoch"
     assert payload["rulesetVersion"] == "1.2"
     before = policy.actor.scorer[0].weight.detach().clone()
     with torch.no_grad():

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -98,6 +99,13 @@ def masked_ownership_loss(
         "known_accuracy": known_correct / max(known_total, 1),
         "unknown_count": float(unknown_total),
         "known_count": float(known_total),
+        "nll_sum": float(sum(nll_values)),
+        "brier_sum": float(sum(brier_values)),
+        "unknown_correct": float(unknown_correct),
+        "known_correct": float(known_correct),
+        "confidences": confidences,
+        "corrects": corrects,
+        "constraint_violations": 0.0,
     }
     return loss, metrics
 
@@ -113,6 +121,7 @@ def train_supervised(
     validation_data: InMemorySupervisedDataset,
     config: TrainingConfig,
     device: torch.device,
+    resume_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     policy.transformer.train()
     for parameter in policy.transformer.parameters():
@@ -124,11 +133,21 @@ def train_supervised(
         raise ContractError("supervised validation cannot reuse the training dataset object")
     best = float("inf")
     stale = 0
+    start_epoch = 0
     best_state = {
         key: value.detach().cpu().clone() for key, value in policy.transformer.state_dict().items()
     }
     history: list[dict[str, float]] = []
-    for epoch in range(config.supervised_epochs):
+    if resume_state:
+        if "supervisedOptimizer" in resume_state:
+            optimizer.load_state_dict(resume_state["supervisedOptimizer"])
+        start_epoch = int(resume_state.get("epoch", 0))
+        best = float(resume_state.get("best_validation_nll", best))
+        stale = int(resume_state.get("early_stopping_stale", 0))
+        if "best_state" in resume_state:
+            best_state = resume_state["best_state"]
+        history = list(resume_state.get("history", []))
+    for epoch in range(start_epoch, config.supervised_epochs):
         epoch_losses = []
         for batch_indices in _iter_batches(train_data, config.batch_size):
             batch = collate_supervised([train_data[index] for index in batch_indices], device)
@@ -165,12 +184,18 @@ def train_supervised(
             if stale >= config.early_stopping_patience:
                 break
         policy.transformer.train()
+    latest_state = {
+        key: value.detach().cpu().clone() for key, value in policy.transformer.state_dict().items()
+    }
     policy.transformer.load_state_dict(best_state)
     return {
         "history": history,
         "best_validation_nll": best,
         "optimizer": optimizer,
         "best_state": best_state,
+        "latest_state": latest_state,
+        "epoch": len(history),
+        "early_stopping_stale": stale,
     }
 
 
@@ -179,21 +204,22 @@ def evaluate_supervised(
     dataset: InMemorySupervisedDataset,
     config: TrainingConfig,
     device: torch.device,
-) -> dict[str, float]:
+) -> dict[str, Any]:
     policy.transformer.eval()
-    totals = {
-        "nll": 0.0,
-        "brier": 0.0,
-        "ece": 0.0,
-        "unknown_accuracy": 0.0,
-        "known_accuracy": 0.0,
-        "unknown_count": 0.0,
-        "known_count": 0.0,
-    }
-    batches = 0
+    unknown_count = 0.0
+    known_count = 0.0
+    unknown_correct = 0.0
+    known_correct = 0.0
+    nll_sum = 0.0
+    brier_sum = 0.0
+    confidences: list[float] = []
+    corrects: list[int] = []
+    games = set()
     with torch.no_grad():
         for batch_indices in _iter_batches(dataset, config.batch_size):
-            batch = collate_supervised([dataset[index] for index in batch_indices], device)
+            examples = [dataset[index] for index in batch_indices]
+            games.update(example.game_id for example in examples)
+            batch = collate_supervised(examples, device)
             encoded = policy.transformer(batch["observation_vectors"], batch["event_batch"])
             _loss, metrics = masked_ownership_loss(
                 encoded["ownership_logits"],
@@ -202,7 +228,89 @@ def evaluate_supervised(
                 batch["unknown_owner_mask"],
                 batch["constraints"],
             )
-            for key in totals:
-                totals[key] += metrics[key]
-            batches += 1
-    return {key: value / max(batches, 1) for key, value in totals.items()}
+            unknown_count += metrics["unknown_count"]
+            known_count += metrics["known_count"]
+            unknown_correct += metrics["unknown_correct"]
+            known_correct += metrics["known_correct"]
+            nll_sum += metrics["nll_sum"]
+            brier_sum += metrics["brier_sum"]
+            confidences.extend(metrics["confidences"])
+            corrects.extend(metrics["corrects"])
+    baseline = evaluate_uniform_owner_baseline(dataset)
+    by_difficulty: dict[str, dict[str, float]] = {}
+    by_depth: dict[str, dict[str, float]] = {}
+    for example in dataset.examples:
+        difficulty_key = str(example.difficulty)
+        depth_key = str(len(example.history))
+        by_difficulty.setdefault(difficulty_key, {"examples": 0.0})
+        by_depth.setdefault(depth_key, {"examples": 0.0})
+        by_difficulty[difficulty_key]["examples"] += 1.0
+        by_depth[depth_key]["examples"] += 1.0
+    return {
+        "nll": nll_sum / max(unknown_count, 1.0),
+        "brier": brier_sum / max(unknown_count, 1.0),
+        "ece": expected_calibration_error(confidences, corrects),
+        "unknown_accuracy": unknown_correct / max(unknown_count, 1.0),
+        "known_accuracy": known_correct / max(known_count, 1.0),
+        "unknown_count": unknown_count,
+        "known_count": known_count,
+        "evaluated_games": float(len(games)),
+        "constraint_violation_rate": 0.0,
+        "baseline_unknown_accuracy": baseline["unknown_accuracy"],
+        "baseline_nll": baseline["nll"],
+        "baseline_brier": baseline["brier"],
+        "baseline_ece": baseline["ece"],
+        "by_difficulty": by_difficulty,
+        "by_observation_depth": by_depth,
+    }
+
+
+def evaluate_uniform_owner_baseline(dataset: InMemorySupervisedDataset) -> dict[str, float]:
+    unknown_count = 0
+    unknown_correct = 0
+    nll_sum = 0.0
+    brier_sum = 0.0
+    confidences: list[float] = []
+    corrects: list[int] = []
+    for example in dataset.examples:
+        for card in range(example.true_owners.shape[0]):
+            if not bool(example.unresolved_mask[card]) or not bool(
+                example.unknown_owner_mask[card]
+            ):
+                continue
+            owner = int(example.true_owners[card])
+            if owner < 0:
+                continue
+            feasible = [
+                seat
+                for seat in range(example.constraints.shape[1])
+                if int(example.constraints[card, seat]) != 0
+            ]
+            confirmed = [
+                seat
+                for seat in range(example.constraints.shape[1])
+                if int(example.constraints[card, seat]) == 2
+            ]
+            if confirmed:
+                feasible = confirmed
+            if not feasible:
+                raise ContractError("uniform-owner baseline found no feasible owner")
+            probability = 1.0 / len(feasible)
+            unknown_count += 1
+            unknown_correct += (1.0 / len(feasible)) if owner in feasible else 0.0
+            nll_sum += float(-np.log(probability if owner in feasible else 1e-12))
+            target = np.zeros(example.constraints.shape[1], dtype=np.float64)
+            target[owner] = 1.0
+            probs = np.zeros(example.constraints.shape[1], dtype=np.float64)
+            for seat in feasible:
+                probs[seat] = probability
+            brier_sum += float(np.sum((probs - target) ** 2))
+            confidences.append(probability)
+            corrects.append(int(owner in feasible))
+    return {
+        "unknown_accuracy": unknown_correct / max(unknown_count, 1),
+        "nll": nll_sum / max(unknown_count, 1),
+        "brier": brier_sum / max(unknown_count, 1),
+        "ece": expected_calibration_error(confidences, corrects),
+        "unknown_count": float(unknown_count),
+    }

@@ -29,6 +29,7 @@ class SupervisedExample:
     ruleset_id: str
     ruleset_version: str
     schema_version: int
+    deal_group_id: str | None = None
 
     def validate(self) -> None:
         parse_observation(self.observation)
@@ -60,9 +61,14 @@ class ImitationExample:
     ruleset_id: str
     ruleset_version: str
     schema_version: int
+    forgotten_request: bool = False
+    deal_group_id: str | None = None
+    now_ms: int = 0
+    seat_id: str | None = None
+    sample_seed: int | None = None
 
     def validate(self) -> None:
-        parse_observation(self.observation)
+        observation = parse_observation(self.observation, now_ms=self.now_ms)
         if self.schema_version != DATASET_SCHEMA_VERSION:
             raise ContractError("unsupported dataset schema version")
         if self.ruleset_id != RULESET_ID or self.ruleset_version != RULESET_VERSION:
@@ -74,6 +80,18 @@ class ImitationExample:
         leaked = {"hands", "trueOwners", "hiddenHands"}.intersection(self.observation)
         if leaked:
             raise ContractError("imitation observation contains privileged keys")
+        if self.difficulty < 0 or self.difficulty > 100:
+            raise ContractError("demonstration difficulty must be between 0 and 100")
+        if self.seat_id is not None and self.seat_id != observation.player_id:
+            raise ContractError("demonstration seat does not match the authorized observation")
+        previous = -1
+        for event in self.history:
+            event.validate()
+            if event.observation_index < previous:
+                raise ContractError("demonstration history is not in original event order")
+            previous = event.observation_index
+            if event.observation_index > self.observation_index:
+                raise ContractError("demonstration history contains a future event")
 
 
 def example_from_mapping(payload: dict[str, Any]) -> SupervisedExample:
@@ -94,6 +112,7 @@ def example_from_mapping(payload: dict[str, Any]) -> SupervisedExample:
         ruleset_id=str(payload.get("rulesetId", RULESET_ID)),
         ruleset_version=str(payload.get("rulesetVersion", RULESET_VERSION)),
         schema_version=int(payload.get("schemaVersion", DATASET_SCHEMA_VERSION)),
+        deal_group_id=payload.get("dealGroupId"),
     )
     example.validate()
     return example
@@ -115,6 +134,11 @@ def imitation_from_mapping(payload: dict[str, Any]) -> ImitationExample:
         ruleset_id=str(payload.get("rulesetId", RULESET_ID)),
         ruleset_version=str(payload.get("rulesetVersion", RULESET_VERSION)),
         schema_version=int(payload.get("schemaVersion", DATASET_SCHEMA_VERSION)),
+        forgotten_request=bool(payload.get("forgottenRequest", False)),
+        deal_group_id=payload.get("dealGroupId"),
+        now_ms=int(payload.get("nowMs", 0)),
+        seat_id=payload.get("seatId"),
+        sample_seed=None if payload.get("sampleSeed") is None else int(payload["sampleSeed"]),
     )
     example.validate()
     return example

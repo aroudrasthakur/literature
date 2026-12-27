@@ -62,6 +62,9 @@ class DecisionRecord:
     sample_seed: int = 0
     now_ms: int = 0
     behavior_log_prob: float | None = None
+    controller_type: str = "current"
+    policy_id: str = "current"
+    log_prob_available: bool = True
 
 
 class RolloutBuffer:
@@ -75,6 +78,15 @@ class RolloutBuffer:
         self.boundary_reason: str | None = None
         self.bootstrap_values: dict[str, float] = {}
         self.bootstrap_critic_inputs: dict[str, dict[str, Any]] = {}
+        self.transition_log: list[dict[str, Any]] = []
+        self.winning_team_id: str | None = None
+        self.final_scores: dict[str, int] = {"A": 0, "B": 0}
+        self.timeout_count: int = 0
+        self.illegal_action_count: int = 0
+        self.match_difficulties: dict[str, int] = {}
+        self.public_log: list[dict[str, Any]] = []
+        self.retained_memory_sizes: dict[str, int] = {}
+        self.forgetting_passes: dict[str, int] = {}
 
     @property
     def transition_count(self) -> int:
