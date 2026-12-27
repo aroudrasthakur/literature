@@ -55,6 +55,7 @@ ml/.pytest_cache/
 ml/.ruff_cache/
 ml/**/*.pyc
 ml/checkpoints/
+ml/runs/
 ml/**/*.pt
 evals/models/.pytest_cache/
 evals/models/**/__pycache__/

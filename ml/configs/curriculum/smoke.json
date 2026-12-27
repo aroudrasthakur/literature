@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "smoke",
+  "normalSelfPlayFraction": 0.95,
+  "curriculumFraction": 0.05,
+  "scenarios": [
+    "strategic_sacrifice",
+    "forced_endgame_win",
+    "selective_forgetting"
+  ]
+}

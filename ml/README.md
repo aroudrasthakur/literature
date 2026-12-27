@@ -1,8 +1,8 @@
-# Literature AI model architecture
+# Literature AI model architecture and training infrastructure
 
-Untrained, testable model architecture for Literature. This package implements authorized observations, per-seat memory, symbolic deduction, belief reconstruction, strategic features, a small Transformer ownership head, a candidate-conditioned actor, and a separate centralized critic.
+Untrained, testable model architecture and bounded training infrastructure for Literature. This package implements authorized observations, per-seat memory, symbolic deduction, belief reconstruction, strategic features, a small Transformer ownership head, a candidate-conditioned actor, a separate centralized critic, and the training modules needed for later supervised learning, optional behavior cloning, MAPPO, and self-play.
 
-It does not generate training datasets, train a policy, or integrate with Convex. Random initialization does not play Literature strategically.
+It does not generate bulk training datasets, run full training experiments, or integrate with Convex. Random initialization and smoke-test updates do not play Literature strategically.
 
 ## Setup
 
@@ -14,7 +14,7 @@ uv python pin 3.12
 uv sync
 ```
 
-`uv sync` installs the CPU build of PyTorch from the configured PyTorch CPU index.
+`uv sync` installs the CPU build of PyTorch from the configured PyTorch CPU index, plus PettingZoo and Gymnasium for the training environment adapter.
 
 ## Tests
 
@@ -45,14 +45,32 @@ agent.save("checkpoints/untrained.pt")
 
 `observe` accepts an engine `PlayerObservation` dictionary. The actor is invoked only when the seat is eligible to act. Rating 100 retains every authorized historical event.
 
+## Training runner
+
+The runner requires an explicit stage. Supervised training fails if `datasetPath` is missing. It never generates a dataset.
+
+```bash
+cd ml
+uv run python -m literature_ai.training.runner --help
+uv run python -m literature_ai.training.runner --stage supervised --config configs/training/smoke.json
+uv run python -m literature_ai.training.runner --stage mappo --config configs/training/smoke.json
+uv run python -m literature_ai.training.runner --resume runs/smoke/mappo.pt
+```
+
+CPU smoke defaults live in `configs/training/smoke.json`. Resume restores weights and optimizer state at a clean rollout boundary.
+
 ## Layout
 
 - `literature_ai/contracts/` typed observation, action, memory, belief, and critic contracts
 - `literature_ai/memory/` independent seat memory and forgetting
 - `literature_ai/reasoning/` symbolic constraints and belief reconstruction
 - `literature_ai/features/` deterministic strategic features
-- `literature_ai/models/` Transformer, actor, critic, and checkpoints
+- `literature_ai/models/` Transformer, actor, critic, checkpoints, and the differentiable training interface
 - `literature_ai/inference/` integrated agent pipeline
+- `literature_ai/environments/` Node engine bridge and PettingZoo adapter
+- `literature_ai/data/` dataset contracts, loaders, and collation
+- `literature_ai/training/` configs, supervised learning, rewards, rollouts, MAPPO, self-play, and the runner
+- `bridge/engine_server.ts` persistent TypeScript engine process
 - `configs/` experimental starting configurations
 
 See [docs/AI_IMPLEMENTATION.md](../docs/AI_IMPLEMENTATION.md) for interfaces, tensor shapes, measurements, and remaining limits.

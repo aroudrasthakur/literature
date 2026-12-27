@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "r0",
+  "terminalWin": 100.0,
+  "terminalLoss": -100.0,
+  "ownSetAward": 0.0,
+  "opponentSetAward": 0.0,
+  "shapingEnabled": false
+}

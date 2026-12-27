@@ -80,14 +80,18 @@ class LiteratureAgent:
         config: ModelConfig | None = None,
     ) -> LiteratureAgent:
         model_config = config or ModelConfig()
-        torch.manual_seed(seed)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(seed)
+            transformer = OwnershipTransformer(model_config)
+            actor = ActorNetwork(model_config)
+            critic = CriticNetwork(model_config)
         return cls(
             seat_id=seat_id,
             difficulty=difficulty,
             seed=seed,
-            transformer=OwnershipTransformer(model_config),
-            actor=ActorNetwork(model_config),
-            critic=CriticNetwork(model_config),
+            transformer=transformer,
+            actor=actor,
+            critic=critic,
             config=model_config,
         )
 

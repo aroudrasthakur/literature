@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "fixtures": [
+    {
+      "scenarioId": "strategic_sacrifice",
+      "description": "A later match reward decides whether losing a set was useful."
+    },
+    {
+      "scenarioId": "forced_endgame_win",
+      "description": "The acting team can finish the match with a correct remaining claim."
+    },
+    {
+      "scenarioId": "selective_forgetting",
+      "description": "Difficulty below 100 may evict older authorized evidence."
+    }
+  ]
+}

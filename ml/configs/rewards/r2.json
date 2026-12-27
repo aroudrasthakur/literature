@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "name": "r2",
+  "terminalWin": 100.0,
+  "terminalLoss": -100.0,
+  "ownSetAward": 5.0,
+  "opponentSetAward": -5.0,
+  "shapingEnabled": false,
+  "note": "R2 shaping remains disabled until validated."
+}
