@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "reward-ablation",
+  "rewardConfigs": ["r0", "r1"],
+  "note": "R2 shaping remains disabled. This file only records the approved comparison set."
+}

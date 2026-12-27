@@ -1,0 +1,10 @@
+{
+  "name": "extended",
+  "seed": 11,
+  "maxGames": 4,
+  "maxDecisions": 12,
+  "maxTransitionsPerGame": 24,
+  "difficulty": 100,
+  "includeRandom": true,
+  "rewardConfig": "r1"
+}

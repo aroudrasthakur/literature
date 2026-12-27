@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "joint-finetuning",
+  "stage": "joint_finetuning",
+  "device": "cpu",
+  "seed": 7,
+  "learningRate": 0.0001,
+  "encoderLearningRate": 0.00005,
+  "freezeBeliefEncoder": false,
+  "jointEncoderTraining": true,
+  "initializationMode": "stage_init",
+  "allowRandomInit": false,
+  "allowOverwrite": false,
+  "checkpointDir": "runs/joint_finetuning",
+  "logDir": "runs/joint_finetuning/logs",
+  "maxUpdates": 2,
+  "maxGames": 2,
+  "maxDecisions": 8,
+  "maxTransitionsPerGame": 16
+}

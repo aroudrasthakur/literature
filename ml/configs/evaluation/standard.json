@@ -1,0 +1,10 @@
+{
+  "name": "standard",
+  "seed": 11,
+  "maxGames": 2,
+  "maxDecisions": 8,
+  "maxTransitionsPerGame": 16,
+  "difficulty": 100,
+  "includeRandom": true,
+  "rewardConfig": "r1"
+}

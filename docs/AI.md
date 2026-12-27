@@ -74,14 +74,14 @@ Train a **Memory-Augmented Neuro-Symbolic Transformer Actor-Critic Network with 
 
 Training is centralized; execution is decentralized (CTDE). All six seats can share the actor weights but must have independent authorized observations, memories, and reconstructed beliefs.
 
-| Candidate | Role |
-| --- | --- |
-| MLP actor-critic | Required inexpensive baseline using the same structured features |
-| GRU actor-critic | Recurrent experimental baseline |
-| LSTM actor-critic | Recurrent experimental baseline |
+| Candidate                | Role                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| MLP actor-critic         | Required inexpensive baseline using the same structured features                           |
+| GRU actor-critic         | Recurrent experimental baseline                                                            |
+| LSTM actor-critic        | Recurrent experimental baseline                                                            |
 | Encoder-only Transformer | Selected neural architecture; attends directly over retained history and card query tokens |
-| Qwen or another LLM | Not the primary policy; optional vetted demonstration agent only |
-| Graph neural network | Deferred research extension, not required |
+| Qwen or another LLM      | Not the primary policy; optional vetted demonstration agent only                           |
+| Graph neural network     | Deferred research extension, not required                                                  |
 
 The initial target is a model under approximately one million trainable parameters, to be verified after implementation. Start with a small policy and benchmark before widening it.
 
@@ -268,20 +268,20 @@ This is a proposed AI-side schema, not a new authoritative game-engine type. Eve
 
 ### 5.3 Forgetting mechanisms
 
-| Mechanism                  | Behaviour                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Temporal decay             | Older events are increasingly likely to be forgotten                                                                            |
-| Set inactivity             | Observations belonging to an isolated set become less memorable when that set is not discussed again                            |
-| Repetition                 | Multiple related requests strengthen retained memories                                                                          |
-| Personal relevance         | Evidence involving one's own cards or current sets is prioritized                                                               |
-| Information gain           | Surprising or informative evidence receives higher importance                                                                   |
-| Selective forgetting       | A low-rated agent may retain some cards in a set but forget other cards                                                         |
-| Negative information decay | Failed requests, which establish who did not hold a card at that moment, can decay at a different rate from successful requests |
-| Capacity pressure          | Lower-rated agents can retain fewer historical events                                                                           |
-| Confidence decay           | Older retained evidence may influence decisions less strongly                                                                   |
-| Consolidation              | Related retained entries reinforce one another; discarded details cannot be recovered from a hidden summary                     |
-| Set resolution | Deprioritize historical details of resolved sets at finite difficulty. |
-| Opponent set saturation | Deprioritize memories for an unresolved set only if the joint evidence supports all six cards belonging to opponents. See Section 5.7. |
+| Mechanism                  | Behaviour                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Temporal decay             | Older events are increasingly likely to be forgotten                                                                                   |
+| Set inactivity             | Observations belonging to an isolated set become less memorable when that set is not discussed again                                   |
+| Repetition                 | Multiple related requests strengthen retained memories                                                                                 |
+| Personal relevance         | Evidence involving one's own cards or current sets is prioritized                                                                      |
+| Information gain           | Surprising or informative evidence receives higher importance                                                                          |
+| Selective forgetting       | A low-rated agent may retain some cards in a set but forget other cards                                                                |
+| Negative information decay | Failed requests, which establish who did not hold a card at that moment, can decay at a different rate from successful requests        |
+| Capacity pressure          | Lower-rated agents can retain fewer historical events                                                                                  |
+| Confidence decay           | Older retained evidence may influence decisions less strongly                                                                          |
+| Consolidation              | Related retained entries reinforce one another; discarded details cannot be recovered from a hidden summary                            |
+| Set resolution             | Deprioritize historical details of resolved sets at finite difficulty.                                                                 |
+| Opponent set saturation    | Deprioritize memories for an unresolved set only if the joint evidence supports all six cards belonging to opponents. See Section 5.7. |
 
 Example: early in a match, a player unsuccessfully requests `S:3` from an opponent. No one discusses low spades for the next 15 public events. A low-rated agent may forget the event entirely, while a stronger agent may preserve it, particularly if low spades are relevant to its hand.
 
@@ -330,15 +330,15 @@ Requirements:
 
 Relationship strengths are proposed starting values, not logical certainty:
 
-| Relationship | Initial strength |
-| --- | ---: |
-| Same card or direct observed ownership transfer chain | 1.00 |
-| Same turn, consecutive requests, same set and same target | 0.90 |
-| Same turn, consecutive requests, same set, different target | 0.80 |
-| Same set across turns | 0.60 |
-| Same requester-target pair across sets | 0.30 |
-| Shared player only | 0.10 |
-| Unrelated | 0.00 |
+| Relationship                                                | Initial strength |
+| ----------------------------------------------------------- | ---------------: |
+| Same card or direct observed ownership transfer chain       |             1.00 |
+| Same turn, consecutive requests, same set and same target   |             0.90 |
+| Same turn, consecutive requests, same set, different target |             0.80 |
+| Same set across turns                                       |             0.60 |
+| Same requester-target pair across sets                      |             0.30 |
+| Shared player only                                          |             0.10 |
+| Unrelated                                                   |             0.00 |
 
 A continuation requires an observed successful prior request, retained turn control and a request in the same set. Unobserved or forgotten intervening events cannot establish continuity. Cap reinforcement so long chains do not make observations immortal. Recompute relation metadata using retained evidence; a relationship is not proof of ownership.
 
@@ -384,13 +384,13 @@ If all six cards in an unresolved set are demonstrably held by the opposing team
 
 Classify ownership using logical proof or a calibrated joint probability over all six cards, not six independent marginal thresholds. An average per-card probability is insufficient. Treat joint probabilities as unknown when a feasible estimate is unavailable.
 
-| Evidence | Proposed additional forgetting-hazard multiplier |
-| --- | ---: |
-| Unknown or joint confidence below 95% | 1.0 |
-| Joint confidence 95% to below 99% | 2.0 |
-| Joint confidence at least 99% | 3.0 |
-| Logically proven complete opposing-team ownership | 5.0 |
-| Difficulty 100 | No forgetting, regardless of classification |
+| Evidence                                          | Proposed additional forgetting-hazard multiplier |
+| ------------------------------------------------- | -----------------------------------------------: |
+| Unknown or joint confidence below 95%             |                                              1.0 |
+| Joint confidence 95% to below 99%                 |                                              2.0 |
+| Joint confidence at least 99%                     |                                              3.0 |
+| Logically proven complete opposing-team ownership |                                              5.0 |
+| Difficulty 100                                    |      No forgetting, regardless of classification |
 
 These are candidate thresholds and multipliers, not approved values. Test both false-positive rates and gameplay impact. Escalated eviction is a preference, not automatic deletion of the entire set. Reevaluate classification after new authorized evidence, especially contradictions. Never restore discarded details. A compressed set-level summary is deferred unless explicitly approved as a capacity-accounted memory entry; the initial design reconstructs set beliefs from retained events each time.
 
@@ -440,26 +440,26 @@ The figure shows a single reconstruction pass. The preliminary beliefs feed the 
 
 ### 6.2 Initial model configuration
 
-| Component | Initial candidate |
-| --- | --- |
-| Card embedding | 32 dimensions |
-| Seat embedding | 16 dimensions |
-| Event embedding | 64 dimensions, projected to 128 |
-| Current observation encoder | Two-layer MLP, width 128 |
-| History encoder | Encoder-only Transformer, 2 layers |
-| Model dimension | 128 |
-| Self-attention heads | 4 |
-| Feedforward dimension | 256 |
-| Card query tokens | 54 learnable tokens with card identity |
-| Position/time encoding | Observable chronology, age and gaps between retained observations |
-| Belief head | 6 logits per card query |
-| Actor | Shared candidate-scoring MLP, width 128 |
-| Critic | Separate centralized MLP, initially width 128 or profile alternative |
-| Activation | ReLU or GELU |
-| Optimizer | Adam |
-| Precision | FP32 baseline |
-| Parameter target | Under roughly 1 million trainable parameters initially; measure actor and critic separately and together |
-| Weight sharing | One actor across all six seats; independent seat memory |
+| Component                   | Initial candidate                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Card embedding              | 32 dimensions                                                                                            |
+| Seat embedding              | 16 dimensions                                                                                            |
+| Event embedding             | 64 dimensions, projected to 128                                                                          |
+| Current observation encoder | Two-layer MLP, width 128                                                                                 |
+| History encoder             | Encoder-only Transformer, 2 layers                                                                       |
+| Model dimension             | 128                                                                                                      |
+| Self-attention heads        | 4                                                                                                        |
+| Feedforward dimension       | 256                                                                                                      |
+| Card query tokens           | 54 learnable tokens with card identity                                                                   |
+| Position/time encoding      | Observable chronology, age and gaps between retained observations                                        |
+| Belief head                 | 6 logits per card query                                                                                  |
+| Actor                       | Shared candidate-scoring MLP, width 128                                                                  |
+| Critic                      | Separate centralized MLP, initially width 128 or profile alternative                                     |
+| Activation                  | ReLU or GELU                                                                                             |
+| Optimizer                   | Adam                                                                                                     |
+| Precision                   | FP32 baseline                                                                                            |
+| Parameter target            | Under roughly 1 million trainable parameters initially; measure actor and critic separately and together |
+| Weight sharing              | One actor across all six seats; independent seat memory                                                  |
 
 Input tokens encode events, not natural-language text. Use attention padding masks for variable-length retained sequences, and card query tokens that attend to retained evidence and an encoded current observation. Bidirectional attention over the already observed information set is allowed; no future information is present. Provide explicit empty-history handling. At expert difficulty do not lose earlier authorized events because of position-embedding length limits.
 
@@ -540,20 +540,20 @@ For each unresolved set, estimate the probabilities that all six cards lie with 
 
 Use an initial 6 x 9 x 12 tensor (648 scalars, plus availability masks). Each player-set entry has the same feature schema, ego-relative team identity, and explicit treatment of unknown estimates. It is a transient input, not an independent trained prediction network or long-term memory.
 
-| Feature | Derivation from authorized observations and reconstructed beliefs |
-| --- | --- |
-| Expected cards held | Sum of per-card ownership marginals over the set |
-| Set-possession probability | Probability of at least one card in the set |
-| Near-completion probability | Probability player owns at least five of its cards |
-| Expected teammate cards | Sum of marginals for that player's teammates |
-| Expected opposing-team cards | Sum of marginals for that player's opponents (relative to that player) |
-| Recent request frequency | Normalized retained requests for player and set |
-| Consecutive acquisition progress | Observed successful same-turn, same-set chain; gaps break certainty |
-| Set inactivity | Age of latest surviving related observation |
-| Ownership uncertainty | Calibrated entropy or uncertainty summary |
-| Acquisition potential | Expected missing cards accessible from opposing seats, accounting for set eligibility |
-| Team completion probability | Joint probability the player's team holds all six |
-| Declaration feasibility | Possession, team completeness and assignment-evidence features; uncertainty about that player's knowledge is explicit |
+| Feature                          | Derivation from authorized observations and reconstructed beliefs                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Expected cards held              | Sum of per-card ownership marginals over the set                                                                      |
+| Set-possession probability       | Probability of at least one card in the set                                                                           |
+| Near-completion probability      | Probability player owns at least five of its cards                                                                    |
+| Expected teammate cards          | Sum of marginals for that player's teammates                                                                          |
+| Expected opposing-team cards     | Sum of marginals for that player's opponents (relative to that player)                                                |
+| Recent request frequency         | Normalized retained requests for player and set                                                                       |
+| Consecutive acquisition progress | Observed successful same-turn, same-set chain; gaps break certainty                                                   |
+| Set inactivity                   | Age of latest surviving related observation                                                                           |
+| Ownership uncertainty            | Calibrated entropy or uncertainty summary                                                                             |
+| Acquisition potential            | Expected missing cards accessible from opposing seats, accounting for set eligibility                                 |
+| Team completion probability      | Joint probability the player's team holds all six                                                                     |
+| Declaration feasibility          | Possession, team completeness and assignment-evidence features; uncertainty about that player's knowledge is explicit |
 
 Feature definitions, scale, masks and orientation are versioned. Use sound bounds or bounded samples for joint features. Team-relative quantities are computed relative to the player being assessed, not always the AI. No actual teammate memory or private hand is accessible. The actor also receives current scores, phase, hand counts, current hand, and legal options.
 
@@ -784,14 +784,14 @@ For supervised belief learning, the same legitimate history can be augmented int
 
 ### 11.4 Proposed scale
 
-| Stage                              |                          Initial planning target |
-| ---------------------------------- | -----------------------------------------------: |
-| Simulator and pipeline validation  | Start with deterministic fixtures and 100-1,000 games |
-| Heuristic demonstration collection | Start at 1,000 games; grow toward 10,000 only if useful |
-| Belief model training              | Pilot 1,000-10,000 games; expand toward 100,000 if validation improves |
+| Stage                              |                                                                     Initial planning target |
+| ---------------------------------- | ------------------------------------------------------------------------------------------: |
+| Simulator and pipeline validation  |                                       Start with deterministic fixtures and 100-1,000 games |
+| Heuristic demonstration collection |                                     Start at 1,000 games; grow toward 10,000 only if useful |
+| Belief model training              |                      Pilot 1,000-10,000 games; expand toward 100,000 if validation improves |
 | Initial RL                         | CPU smoke, then budget in actual agent decisions; pilot before scaling toward 500,000 games |
-| Expanded self-play                 | 1-5 million games if justified by scaling curves |
-| Held-out evaluation                |      Up to 10,000 games across selected matchups |
+| Expanded self-play                 |                                            1-5 million games if justified by scaling curves |
+| Held-out evaluation                |                                                 Up to 10,000 games across selected matchups |
 
 These are experimental budgets, not guaranteed convergence requirements. Start smaller, measure simulator throughput, game length, model quality and compute usage, then scale. Use learning curves and held-out performance to determine whether additional data is useful.
 
@@ -854,16 +854,16 @@ flowchart TD
 
 Winning the match is the dominant training objective. Use shared terminal rewards plus small intermediate set rewards and optionally bounded individual shaping.
 
-| Event | Initial candidate reward |
-| --- | ---: |
-| Team wins match | +100 |
-| Team loses match | -100 |
-| Set awarded to own team | +5 |
-| Set awarded to opposing team | -5 |
-| Correct or incorrect declaration | No additional unconditional reward/penalty beyond set and match outcomes |
-| Individual strategic improvements | Optional small bounded shaping; experimental |
-| Legal action | 0 by default |
-| Invalid action | Prevent with legality mask and engine validation |
+| Event                             |                                                 Initial candidate reward |
+| --------------------------------- | -----------------------------------------------------------------------: |
+| Team wins match                   |                                                                     +100 |
+| Team loses match                  |                                                                     -100 |
+| Set awarded to own team           |                                                                       +5 |
+| Set awarded to opposing team      |                                                                       -5 |
+| Correct or incorrect declaration  | No additional unconditional reward/penalty beyond set and match outcomes |
+| Individual strategic improvements |                             Optional small bounded shaping; experimental |
+| Legal action                      |                                                             0 by default |
+| Invalid action                    |                         Prevent with legality mask and engine validation |
 
 All teammates, including empty-handed seats, receive their team's terminal and set rewards. A terminal set award and match outcome may be added once each on the same transition. Scale rewards uniformly if necessary for training stability. Do not count the same award per polling or action retry. Avoid absolute penalties for failed requests or incorrect declarations; a legal sacrifice may increase the probability of winning.
 
@@ -892,17 +892,17 @@ Use Generalized Advantage Estimation (GAE) with an explicit decision/transition 
 
 Use a mix of natural self-play and bounded, versioned tactical scenarios. Prefer legally reachable replay states; label constructed invariant-valid states explicitly. Do not oversample rare sacrifices to the point of changing ordinary play.
 
-| Scenario | Expected learning/evaluation behavior |
-| --- | --- |
-| Opponent progressively collects a set | Increase risk sensitivity as their actual inferred threat increases |
-| High-threat opponent with strong request evidence | Recognize a justified request instead of unconditional avoidance |
-| High-threat opponent with weak ownership evidence | Consider safer targets, cards or declarations |
-| Forced endgame sacrifice with a verified eligible teammate | Recognize legal winning sequence |
-| Multi-set opportunity after teammate gains turn | Evaluate delayed team benefit relative to sacrifice cost |
-| Sacrifice would immediately give opponent fifth point | Reject the losing tactic in win-focused evaluation |
-| Teammate opportunity uncertain or teammate has forgotten key observations | Avoid unsupported certainty |
-| Ordinary declaration wins immediately | Prefer winning over needless sacrifice |
-| Incorrect sacrifice leads to later defeat | Learn negative examples, not a universal sacrifice rule |
+| Scenario                                                                  | Expected learning/evaluation behavior                               |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Opponent progressively collects a set                                     | Increase risk sensitivity as their actual inferred threat increases |
+| High-threat opponent with strong request evidence                         | Recognize a justified request instead of unconditional avoidance    |
+| High-threat opponent with weak ownership evidence                         | Consider safer targets, cards or declarations                       |
+| Forced endgame sacrifice with a verified eligible teammate                | Recognize legal winning sequence                                    |
+| Multi-set opportunity after teammate gains turn                           | Evaluate delayed team benefit relative to sacrifice cost            |
+| Sacrifice would immediately give opponent fifth point                     | Reject the losing tactic in win-focused evaluation                  |
+| Teammate opportunity uncertain or teammate has forgotten key observations | Avoid unsupported certainty                                         |
+| Ordinary declaration wins immediately                                     | Prefer winning over needless sacrifice                              |
+| Incorrect sacrifice leads to later defeat                                 | Learn negative examples, not a universal sacrifice rule             |
 
 Counterfactual comparisons can be generated offline on a bounded budget from feasible hidden-state hypotheses and seat-specific policies. These are evaluation or optional supervised teacher signals, not a mandatory live search path. Do not use true hidden state to select demonstrations as though the actor knew it. Train/evaluate rare scenarios with positive and negative counterexamples and preserve the final win objective.
 
@@ -928,22 +928,22 @@ The numerical values are starting points, not tuned recommendations. Use paramet
 
 ### 13.1 Benchmark metrics
 
-| Category          | Metrics                                                                                       |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| Gameplay strength | Team win rate, set differential, performance against frozen baselines                         |
-| Card deduction    | Unknown-card top-1 accuracy, negative log-likelihood, Brier score, calibration                |
-| Declarations      | Exact assignment accuracy, declaration success, avoidable incorrect declarations              |
-| Requests          | Success rate, expected value, information usefulness                                          |
-| Memory            | Retention by event age, set inactivity and importance; recall accuracy                        |
-| Coordination      | Mixed-team win rate, coordination consistency, effects of heterogeneous partners              |
-| Difficulty        | Win-rate ordering, retention ordering, variance across opponents and seats                    |
-| Efficiency        | Inference p50/p95/p99 latency, simulator decisions per second, parameter count, artifact size |
-| Reliability       | Invalid-action rate, timeouts, stalled episodes, seed replay fidelity                         |
-| Security          | Hidden-information and memory-leakage regression tests                                        |
-| Risk assessment | High-threat request tradeoffs, confirmed versus uncertain ownership, risk-sensitive wins |
-| Teammate opportunity | Multi-set opportunity recognition, legal turn allocation, mixed-difficulty coordination |
-| Tactical decisions | Forced-win recognition, justified sacrifice rate, unnecessary sacrifice rate, expected win-rate regret on vetted fixtures |
-| Joint belief | Set-level probability calibration, constraint feasibility, confidence on unknown estimates |
+| Category             | Metrics                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Gameplay strength    | Team win rate, set differential, performance against frozen baselines                                                     |
+| Card deduction       | Unknown-card top-1 accuracy, negative log-likelihood, Brier score, calibration                                            |
+| Declarations         | Exact assignment accuracy, declaration success, avoidable incorrect declarations                                          |
+| Requests             | Success rate, expected value, information usefulness                                                                      |
+| Memory               | Retention by event age, set inactivity and importance; recall accuracy                                                    |
+| Coordination         | Mixed-team win rate, coordination consistency, effects of heterogeneous partners                                          |
+| Difficulty           | Win-rate ordering, retention ordering, variance across opponents and seats                                                |
+| Efficiency           | Inference p50/p95/p99 latency, simulator decisions per second, parameter count, artifact size                             |
+| Reliability          | Invalid-action rate, timeouts, stalled episodes, seed replay fidelity                                                     |
+| Security             | Hidden-information and memory-leakage regression tests                                                                    |
+| Risk assessment      | High-threat request tradeoffs, confirmed versus uncertain ownership, risk-sensitive wins                                  |
+| Teammate opportunity | Multi-set opportunity recognition, legal turn allocation, mixed-difficulty coordination                                   |
+| Tactical decisions   | Forced-win recognition, justified sacrifice rate, unnecessary sacrifice rate, expected win-rate regret on vetted fixtures |
+| Joint belief         | Set-level probability calibration, constraint feasibility, confidence on unknown estimates                                |
 
 Report confidence intervals using game-level samples, rotate seats and use paired seeds where possible. Do not interpret strong self-play win rate alone as evidence of progress because an identical policy against itself tends toward balanced outcomes.
 
@@ -952,8 +952,8 @@ Report confidence intervals using game-level samples, rotate seats and use paire
 | Experiment | Comparison                                                                            |
 | ---------- | ------------------------------------------------------------------------------------- |
 | A          | Random and heuristic baselines versus MLP policy                                      |
-| B          | MLP, GRU, LSTM and small Transformer under matched budgets                           |
-| C          | Transformer with and without ownership belief supervision                            |
+| B          | MLP, GRU, LSTM and small Transformer under matched budgets                            |
+| C          | Transformer with and without ownership belief supervision                             |
 | D          | Fixed recent-history window versus stochastic recency decay                           |
 | E          | Recency-only versus relevance-aware forgetting                                        |
 | F          | Relevance-aware forgetting with and without reinforcement                             |
@@ -963,10 +963,10 @@ Report confidence intervals using game-level samples, rotate seats and use paire
 | J          | With and without vetted LLM-generated demonstrations                                  |
 | K          | Independent belief marginals versus feasible joint assignment inference               |
 | L          | Rating-100 policy versus strongest heuristic/reference agents under equal information |
-| M          | Strategic features versus ownership beliefs alone |
-| N          | Terminal-only versus set rewards versus bounded shaping |
-| O          | Opponent-set saturation eviction enabled versus disabled |
-| P          | Natural self-play versus bounded tactical curriculum |
+| M          | Strategic features versus ownership beliefs alone                                     |
+| N          | Terminal-only versus set rewards versus bounded shaping                               |
+| O          | Opponent-set saturation eviction enabled versus disabled                              |
+| P          | Natural self-play versus bounded tactical curriculum                                  |
 
 Hold training budget, seeds and model capacity as consistent as possible when comparing memory mechanisms. Separate memory-restriction effects from randomness, supervised pretraining and search budget. The objective is to study memory-constrained multi-agent decision-making, not just maximize a single win rate.
 
@@ -1236,74 +1236,74 @@ This is a proposed layout, not a request to restructure the repository now. Keep
 
 ## 18. Testing and acceptance criteria
 
-| Area                   | Required tests                                                                                                               |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Simulator              | Same seeds, actions, time and entropy replay the same match; conserve cards and scores                                       |
-| Reconstruction | Same authorized retained evidence produces same constraints, features and policy distribution; exactly one eviction pass per event |
-| Symbolic deduction | Legal success and failure imply requester nonownership and same-set possession; transfer time correctness; forgotten temporal gaps do not become asserted facts |
-| Joint beliefs | Feasible card counts, relational constraints, calibrated set probabilities and explicit missing confidence |
-| Strategic features | Progressive collection and threat, teammate opportunities, team-relative orientation, no private teammate memory |
-| Saturation | Only proven or high joint opponent-control confidence increases eviction; contradictory evidence reevaluates classification; expert bypass |
-| Tactical curriculum | Forced winning trades, multi-set opportunities, losing sacrifices, match-point risks and uncertain teammate knowledge |
-| Reward | Terminal dominance, shared receipts once per award, no unconditional incorrect-declaration penalty, bounded shaping, correct truncation |
-| Observation isolation  | Other hands, hidden eligible holders and private logs never enter actor features                                             |
-| Action masks           | Hidden-card permutations consistent with authorized information do not change legal requests or declaration options          |
-| Memory                 | Same seed gives reproducible retention; inactive sets decay; reinforcement affects recall; expert loses no authorized events |
-| Memory leakage         | Changing a forgotten event while preserving retained inputs produces the same actor distribution                             |
-| Belief                 | Correct output shape and normalization, exact self ownership, removed-card masking, empty-hand constraints                   |
-| Actor heads            | Every emitted action is valid for the current authorized phase, including joint assignment and endgame cases                 |
-| Rollouts               | Exact saved memory inputs/masks reused; rewards assigned correctly; valid PPO log ratios and terminal flags                  |
-| Training               | Small environment overfit/smoke tests, stable losses, checkpoint save/load and reproducible evaluation                       |
-| Difficulty             | Retention and gameplay strength evaluated separately; monotonicity deviations investigated                                   |
-| Export                 | Exported actor matches PyTorch reference within tolerance and has no privileged inputs                                       |
-| Runtime                | Stale results, duplicate observations, deadline races, worker failure and independent seat memories                          |
-| Performance evaluation | No hindsight, ratings within bounds, forced actions excluded, absent categories handled, uncertainty reported                |
-| Full integration       | Six-player AI-only and mixed human/AI games complete under existing rules without hidden information leaks                   |
+| Area                   | Required tests                                                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Simulator              | Same seeds, actions, time and entropy replay the same match; conserve cards and scores                                                                          |
+| Reconstruction         | Same authorized retained evidence produces same constraints, features and policy distribution; exactly one eviction pass per event                              |
+| Symbolic deduction     | Legal success and failure imply requester nonownership and same-set possession; transfer time correctness; forgotten temporal gaps do not become asserted facts |
+| Joint beliefs          | Feasible card counts, relational constraints, calibrated set probabilities and explicit missing confidence                                                      |
+| Strategic features     | Progressive collection and threat, teammate opportunities, team-relative orientation, no private teammate memory                                                |
+| Saturation             | Only proven or high joint opponent-control confidence increases eviction; contradictory evidence reevaluates classification; expert bypass                      |
+| Tactical curriculum    | Forced winning trades, multi-set opportunities, losing sacrifices, match-point risks and uncertain teammate knowledge                                           |
+| Reward                 | Terminal dominance, shared receipts once per award, no unconditional incorrect-declaration penalty, bounded shaping, correct truncation                         |
+| Observation isolation  | Other hands, hidden eligible holders and private logs never enter actor features                                                                                |
+| Action masks           | Hidden-card permutations consistent with authorized information do not change legal requests or declaration options                                             |
+| Memory                 | Same seed gives reproducible retention; inactive sets decay; reinforcement affects recall; expert loses no authorized events                                    |
+| Memory leakage         | Changing a forgotten event while preserving retained inputs produces the same actor distribution                                                                |
+| Belief                 | Correct output shape and normalization, exact self ownership, removed-card masking, empty-hand constraints                                                      |
+| Actor heads            | Every emitted action is valid for the current authorized phase, including joint assignment and endgame cases                                                    |
+| Rollouts               | Exact saved memory inputs/masks reused; rewards assigned correctly; valid PPO log ratios and terminal flags                                                     |
+| Training               | Small environment overfit/smoke tests, stable losses, checkpoint save/load and reproducible evaluation                                                          |
+| Difficulty             | Retention and gameplay strength evaluated separately; monotonicity deviations investigated                                                                      |
+| Export                 | Exported actor matches PyTorch reference within tolerance and has no privileged inputs                                                                          |
+| Runtime                | Stale results, duplicate observations, deadline races, worker failure and independent seat memories                                                             |
+| Performance evaluation | No hindsight, ratings within bounds, forced actions excluded, absent categories handled, uncertainty reported                                                   |
+| Full integration       | Six-player AI-only and mixed human/AI games complete under existing rules without hidden information leaks                                                      |
 
 CI runs fast deterministic fixtures and CPU smoke tests. Long training and tournaments run separately with pinned configurations.
 
 ## 19. Implementation roadmap
 
-| Step | Deliverable                            | Exit criterion                                                                           |
-| ---- | -------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 1    | Verified TypeScript engine             | `@literature/game-engine` exists; confirmed game rules and privacy acceptance tests pass |
-| 2    | Human multiplayer                      | Convex integration and all playable phases validated                                     |
-| 3    | Headless simulator and bridge          | Reproducible full games without production infrastructure                                |
-| 4    | Random and heuristic agents            | Baseline results and complete phase coverage                                             |
-| 5    | Dataset schemas and generation         | Versioned trajectories, labels and held-out groups                                       |
-| 6    | Adaptive memory module                 | Deterministic and statistical retention tests, expert memory intact                      |
-| 7    | Symbolic deduction, belief network and strategic feature extraction | Beats defined ownership prediction baselines; bounded and sound joint inference; no information leakage |
-| 8    | MLP / PPO baseline                     | Establish measurable learning baseline                                                   |
-| 9    | Small Transformer actor and MAPPO      | Stable learning with independent seat memory; compare against MLP, GRU and LSTM baselines as resources justify |
-| 10   | Population training and tactical curriculum | Generalization to frozen and diverse opponents, risk-aware requests and teammate turn allocation |
-| 11   | Difficulty calibration                 | Empirically characterized 0-100 profiles                                                 |
-| 12   | Performance evaluator                  | Validated decision-quality scores and uncertainty reporting                              |
-| 13   | Actor export and inference integration | Runtime parity, latency and security acceptance                                          |
-| 14   | Mixed human/AI evaluation              | Test human cooperation, balance and production robustness                                |
+| Step | Deliverable                                                         | Exit criterion                                                                                                 |
+| ---- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 1    | Verified TypeScript engine                                          | `@literature/game-engine` exists; confirmed game rules and privacy acceptance tests pass                       |
+| 2    | Human multiplayer                                                   | Convex integration and all playable phases validated                                                           |
+| 3    | Headless simulator and bridge                                       | Reproducible full games without production infrastructure                                                      |
+| 4    | Random and heuristic agents                                         | Baseline results and complete phase coverage                                                                   |
+| 5    | Dataset schemas and generation                                      | Versioned trajectories, labels and held-out groups                                                             |
+| 6    | Adaptive memory module                                              | Deterministic and statistical retention tests, expert memory intact                                            |
+| 7    | Symbolic deduction, belief network and strategic feature extraction | Beats defined ownership prediction baselines; bounded and sound joint inference; no information leakage        |
+| 8    | MLP / PPO baseline                                                  | Establish measurable learning baseline                                                                         |
+| 9    | Small Transformer actor and MAPPO                                   | Stable learning with independent seat memory; compare against MLP, GRU and LSTM baselines as resources justify |
+| 10   | Population training and tactical curriculum                         | Generalization to frozen and diverse opponents, risk-aware requests and teammate turn allocation               |
+| 11   | Difficulty calibration                                              | Empirically characterized 0-100 profiles                                                                       |
+| 12   | Performance evaluator                                               | Validated decision-quality scores and uncertainty reporting                                                    |
+| 13   | Actor export and inference integration                              | Runtime parity, latency and security acceptance                                                                |
+| 14   | Mixed human/AI evaluation                                           | Test human cooperation, balance and production robustness                                                      |
 
 Do not implement the full ML stack before the game engine and simulator are verified.
 
 ## 20. Decisions requiring approval
 
-| Decision                | Current proposal                                                                         |
-| ----------------------- | ---------------------------------------------------------------------------------------- |
-| Model family            | Small memory-augmented encoder-only Transformer actor-critic with belief head and MAPPO |
-| Full belief reconstruction | Approved in discussion; no cross-event cache or incremental belief persistence |
-| Strategic intelligence | Deterministic player-set features feeding the shared actor; no dedicated predictive heads initially |
-| Opponent set saturation | Proposed joint-confidence thresholds and multipliers; summary retention deferred |
-| Exceptional tactical search | Deferred; only after measured failure and confidence-gated evaluation |
-| Difficulty semantics    | Single 0-100 configuration, full authorized memory at 100                                |
-| Memory parameters       | Recency, relevance, capacity, reinforcement and stochastic forgetting; calibrate         |
-| Strategic handicaps     | Compare memory-only versus additional difficulty-conditioned policy controls             |
-| Expert inference        | Strongest measured fair policy; optional feasible belief sampling                        |
-| Training demonstrations | Heuristic agents required; LLM agents optional                                           |
-| Reward function         | Dominant terminal team reward, smaller team set rewards, optional bounded shaping; compare baselines |
-| Training scale          | Start small, scale using evaluation and compute measurements                             |
-| Performance ratings     | Reference-policy decision regret with proposed weighted categories                       |
-| Evaluator confidence    | Define minimum evidence and calibration before release                                   |
-| Runtime and deployment  | Select compatible ONNX or isolated Python worker after benchmarking                      |
-| Retention and privacy   | Approve internal logging, human data use, bot memory persistence and deletion separately |
-| Research extension      | Add learned memory selection, specialized heads, graph networks or lookahead only if benchmark weaknesses justify them |
+| Decision                    | Current proposal                                                                                                       |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Model family                | Small memory-augmented encoder-only Transformer actor-critic with belief head and MAPPO                                |
+| Full belief reconstruction  | Approved in discussion; no cross-event cache or incremental belief persistence                                         |
+| Strategic intelligence      | Deterministic player-set features feeding the shared actor; no dedicated predictive heads initially                    |
+| Opponent set saturation     | Proposed joint-confidence thresholds and multipliers; summary retention deferred                                       |
+| Exceptional tactical search | Deferred; only after measured failure and confidence-gated evaluation                                                  |
+| Difficulty semantics        | Single 0-100 configuration, full authorized memory at 100                                                              |
+| Memory parameters           | Recency, relevance, capacity, reinforcement and stochastic forgetting; calibrate                                       |
+| Strategic handicaps         | Compare memory-only versus additional difficulty-conditioned policy controls                                           |
+| Expert inference            | Strongest measured fair policy; optional feasible belief sampling                                                      |
+| Training demonstrations     | Heuristic agents required; LLM agents optional                                                                         |
+| Reward function             | Dominant terminal team reward, smaller team set rewards, optional bounded shaping; compare baselines                   |
+| Training scale              | Start small, scale using evaluation and compute measurements                                                           |
+| Performance ratings         | Reference-policy decision regret with proposed weighted categories                                                     |
+| Evaluator confidence        | Define minimum evidence and calibration before release                                                                 |
+| Runtime and deployment      | Select compatible ONNX or isolated Python worker after benchmarking                                                    |
+| Retention and privacy       | Approve internal logging, human data use, bot memory persistence and deletion separately                               |
+| Research extension          | Add learned memory selection, specialized heads, graph networks or lookahead only if benchmark weaknesses justify them |
 
 ### Final design summary
 

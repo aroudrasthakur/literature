@@ -1,0 +1,127 @@
+# Literature AI: implemented model architecture and training infrastructure
+
+This note records the untrained model architecture and the training infrastructure implemented from the current repository contracts. [AI.md](AI.md) and [TRAINING.md](TRAINING.md) remain unapproved drafts. [RULES.md](RULES.md) and [GAME_ENGINE.md](GAME_ENGINE.md) stay authoritative for gameplay. The engine ruleset is `literature-6p-v1.1` version `1.2`.
+
+The implementation can accept future datasets, run bounded supervised ownership updates, clone demonstrations with fresh forward passes, collect legal engine-backed rollouts, apply MAPPO updates, execute mixed-opponent self-play, and evaluate checkpoints without updating weights. It does not generate bulk datasets, run full training experiments, deploy, or change Convex or frontend code. Production dataset integration remains pending.
+
+## Implemented phases
+
+| Phase                                      | Status                                    |
+| ------------------------------------------ | ----------------------------------------- |
+| 0 Repository audit                         | Complete                                  |
+| 1 Python workspace and contracts           | Complete                                  |
+| 2 External episodic memory                 | Complete                                  |
+| 3 Symbolic deduction                       | Complete                                  |
+| 4 Belief reconstruction                    | Complete                                  |
+| 5 Strategic features                       | Complete                                  |
+| 6 Transformer and ownership head           | Complete                                  |
+| 7 Actor and centralized critic             | Complete                                  |
+| 8 Model integration                        | Complete                                  |
+| 9 Intensive architecture tests             | Complete                                  |
+| Training infrastructure                    | Complete                                  |
+| Differentiable training interfaces         | Complete                                  |
+| Engine-backed PettingZoo environment       | Complete                                  |
+| Dataset contracts and collation            | Complete                                  |
+| Supervised ownership training              | Complete                                  |
+| Optional behavior cloning                  | Complete                                  |
+| Rewards, rollouts, GAE, and MAPPO          | Complete                                  |
+| Self-play, curriculum, checkpoints, runner | Complete                                  |
+| Bounded CPU smoke tests                    | Complete                                  |
+| P0 training correctness                    | Complete and verified on fixtures         |
+| P1 training infrastructure                 | Complete and verified on bounded CPU runs |
+| P2 fixture evaluation readiness            | Complete except production dataset intake |
+
+## Programmatic interface
+
+`LiteratureAgent` remains the inference surface:
+
+- `LiteratureAgent.create(seat_id, difficulty, seed)` initializes independent seat state and randomly initialized weights without resetting the process-wide Torch RNG.
+- `observe(observation)` ingests an authorized observation, reconstructs beliefs, applies at most one forgetting pass, and reconstructs again if evidence was evicted.
+- `select_action(observation)` scores only engine-legal candidates and returns `None` when the seat cannot act.
+- `critic_value(critic_input)` evaluates the separate centralized critic.
+- `reset()` clears seat memory between games.
+- `save()` / `load()` persist model weights and configuration.
+
+`TrainablePolicy` is the gradient-enabled training surface over the same Transformer, actor, and critic. Inference still uses evaluation mode and `torch.no_grad()`. Training uses a separate forward path.
+
+Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `trueOwners` are rejected by the observation parser. Protected critic state is available only through the bridge `critic` operation and `LiteratureAECEnv.critic_state`.
+
+## Training interfaces
+
+- `TrainingConfig` validates typed experiment settings, CPU defaults, resource limits, stage dependencies, and ruleset versions. Unknown fields are rejected.
+- `EngineBridge` keeps a persistent Node process around `@literature/game-engine`.
+- `LiteratureAECEnv` exposes a PettingZoo AEC loop with logical clocks and explicit termination or truncation.
+- `InMemorySupervisedDataset` and JSONL loaders validate future supervised examples without creating them.
+- Supervised training splits by complete `gameId`, or consumes an external validation file. Training data is never reused as validation.
+- `train_behavior_cloning` reconstructs each demonstration and performs a fresh forward pass for every minibatch.
+- `RewardTracker` implements R0 and R1. R2 shaping stays disabled.
+- `collect_policy_rollout` stores the original behavior log probability, value, authorized observation, retained memory, timestamp, legal candidate order, and action mask.
+- Recomputed masked log probabilities must match stored behavior values within `1e-5`. Mismatched rollouts are rejected.
+- `compute_rollout_advantages` builds per-seat GAE on the accepted-transition timebase from [TRAINING.md](TRAINING.md): `k = u - t`, `R_gap = sum gamma^j r[t+j]`, and GAE uses `(gamma * lambda)^k`.
+- Natural termination applies the terminal reward once and bootstraps with value 0. Transition caps, decision caps, and wall-clock caps bootstrap from the actual boundary critic state for every seat.
+- `mappo_optimize` applies clipped PPO updates with a centralized critic. Only current-policy decisions enter the actor loss. The belief encoder stays frozen unless joint training is enabled.
+- Stage order is supervised, imitation, MAPPO, self-play, then optional joint encoder fine-tuning. Later stages load the preceding checkpoint unless random initialization is explicitly allowed for smoke tests.
+- `OpponentPopulation` executes current, random, and frozen checkpoint policies with independent seat memory. Heuristic agents remain unimplemented.
+- `CurriculumScheduler` advances only after the configured evaluation match count is recorded.
+- Training checkpoints are written atomically and include model, optimizer, schema, reward, curriculum, population, and RNG state. Resume restores a clean rollout boundary.
+- Evaluation lives in `literature_ai.training.evaluation_runner` and `evals/ai/`.
+
+## Tensor dimensions
+
+| Tensor                          | Shape                                     |
+| ------------------------------- | ----------------------------------------- |
+| Ownership constraints / beliefs | `[54, 6]`                                 |
+| Set-level beliefs               | `[9, 3]`                                  |
+| Strategic features              | `[6, 9, 12]` in ego-relative player order |
+| Card representations            | `[B, 54, 128]`                            |
+| Ownership logits                | `[B, 54, 6]`                              |
+| Actor candidate scores          | `[B, A]`                                  |
+| Critic value                    | `[B, 1]`                                  |
+
+Set-level categories are own-team controlled, contested, and opponent-team controlled. Joint confidence is marked unavailable when a feasible estimate cannot be produced. The implementation does not treat the mean of six card marginals as a joint probability.
+
+## Measured size and CPU latency
+
+Measured on this Windows CPU environment with the default untrained configuration, rating 100, empty retained history, and one authorized question-phase observation:
+
+| Quantity               | Value                  |
+| ---------------------- | ---------------------- |
+| Transformer parameters | 327,986                |
+| Actor parameters       | 166,273                |
+| Critic parameters      | 68,097                 |
+| Actor-path total       | 494,259                |
+| Training total         | 562,356                |
+| Mean `observe` latency | 77.3 ms over 8 repeats |
+
+These numbers describe an untrained forward pass. They are not gameplay results.
+
+A later bounded benchmark on the same machine measured observation reconstruction at 28.8 ms, actor inference at 13.9 ms, critic inference at 1.8 ms, and a 3-decision rollout at 1.24 decisions/second. Those figures are local smoke measurements only.
+
+## Experimental defaults
+
+Memory capacities, forgetting hazards, and the 12 strategic features follow the draft proposals in `AI.md`. Opponent-set saturation is implemented as a configurable interface and remains disabled. Unknown joint confidence does not increase eviction. Rating 100 retains the complete authorized history and does not truncate it to a fixed context window.
+
+MAPPO smoke defaults are learning rate `3e-4`, gamma `0.99`, GAE lambda `0.95`, clip `0.2`, entropy coefficient `0.01`, value coefficient `0.5`, and gradient clip `0.5`. The supervised belief encoder stays frozen unless joint encoder training is explicitly enabled. Gamma `1.0` remains the episodic reference in the draft training specification; `0.99` is the current smoke default and is not claimed optimal.
+
+Behavior-policy log probabilities are recomputed from the stored observation, retained memory realization, and frozen belief features. The documented absolute tolerance is `1e-5`. Default model dropout is `0.0`, and probability reconstruction runs in evaluation mode.
+
+## Remaining limits
+
+- Production dataset generation and validation are pending the separate dataset pipeline.
+- No production inference worker or Convex integration.
+- Resume restores a clean rollout boundary, not an in-progress engine match.
+- Cross-device bitwise reproducibility is not claimed.
+- PettingZoo observation and action spaces are placeholders; callers use authorized engine dictionaries and legal candidate lists.
+- Heuristic demonstration agents are not implemented.
+- R2 reward shaping remains disabled.
+- Curriculum fixtures describe scenarios and do not prescribe preferred actions. Custom 4-3 tactical starts are not available through the current bridge.
+- Evaluation smoke matches are decision-capped and therefore usually truncated; incomplete matches are reported rather than hidden.
+- Request-success evaluation currently counts attempts from stored actions and does not yet reconstruct engine request outcomes.
+- Joint set estimates use logical proof plus bounded capacity-aware sampling, not a calibrated posterior.
+- Possession and near-completion features use Poisson-binomial estimates from card marginals.
+- Declaration assignments are scored as joint legal mappings; the untrained actor has not learned which mapping is correct.
+- Forgotten request history disables current-owner claims that would require a complete transfer record.
+
+## Setup and tests
+
+See [ml/README.md](../ml/README.md) and [DATASET_CONTRACT.md](DATASET_CONTRACT.md).

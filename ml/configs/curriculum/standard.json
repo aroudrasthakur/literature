@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "standard",
+  "normalSelfPlayFraction": 0.9,
+  "curriculumFraction": 0.1,
+  "minEvaluationMatches": 2,
+  "progressionWinRate": 0.0,
+  "stages": ["random", "mixed", "historical"],
+  "scenarios": [
+    "strategic_sacrifice",
+    "forced_endgame_win",
+    "selective_forgetting",
+    "progressive_opponent_threat",
+    "teammate_opportunity"
+  ]
+}

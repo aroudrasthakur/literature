@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "memory-capacity",
+  "difficultyCandidates": [0, 25, 50, 75, 100],
+  "note": "Reserved comparison grid for difficulty-dependent memory. No search is executed by this file."
+}
