@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.seats import SEAT_IDS
 from literature_ai.training.returns import interval_discounted_reward, seat_decision_windows
 from literature_ai.training.rollout_buffer import DecisionRecord, RolloutBuffer
@@ -67,8 +68,14 @@ def compute_rollout_advantages(
         ]
         values = [record.old_value for record in seat_records]
         steps = [max(end - start, 1) for _record, start, end in windows]
-        last = seat_records[-1]
-        bootstrap = buffer.bootstrap_values.get(seat_id, last.old_value)
+        if buffer.terminated and not buffer.truncated:
+            bootstrap = 0.0
+        else:
+            if seat_id not in buffer.bootstrap_values:
+                raise ContractError(
+                    "nonterminal rollout boundary is missing a seat bootstrap value"
+                )
+            bootstrap = buffer.bootstrap_values[seat_id]
         seat_advantages, seat_returns = generalized_advantage_estimation(
             rewards,
             values,

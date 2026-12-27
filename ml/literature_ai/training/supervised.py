@@ -117,9 +117,16 @@ def train_supervised(
     policy.transformer.train()
     for parameter in policy.transformer.parameters():
         parameter.requires_grad = True
-    optimizer = build_optimizer(policy.transformer.parameters(), config)
+    optimizer = build_optimizer(
+        policy.transformer.parameters(), config, learning_rate=config.encoder_lr()
+    )
+    if train_data is validation_data:
+        raise ContractError("supervised validation cannot reuse the training dataset object")
     best = float("inf")
     stale = 0
+    best_state = {
+        key: value.detach().cpu().clone() for key, value in policy.transformer.state_dict().items()
+    }
     history: list[dict[str, float]] = []
     for epoch in range(config.supervised_epochs):
         epoch_losses = []
@@ -149,12 +156,22 @@ def train_supervised(
         if validation["nll"] < best:
             best = validation["nll"]
             stale = 0
+            best_state = {
+                key: value.detach().cpu().clone()
+                for key, value in policy.transformer.state_dict().items()
+            }
         else:
             stale += 1
             if stale >= config.early_stopping_patience:
                 break
         policy.transformer.train()
-    return {"history": history, "best_validation_nll": best, "optimizer": optimizer}
+    policy.transformer.load_state_dict(best_state)
+    return {
+        "history": history,
+        "best_validation_nll": best,
+        "optimizer": optimizer,
+        "best_state": best_state,
+    }
 
 
 def evaluate_supervised(

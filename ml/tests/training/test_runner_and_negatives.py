@@ -33,23 +33,29 @@ def test_imitation_runner_requires_demonstrations() -> None:
 
 
 def test_supervised_smoke_with_handwritten_fixture(tmp_path) -> None:
-    example = make_supervised_example()
+    examples = [make_supervised_example("g-train"), make_supervised_example("g-val")]
     dataset = tmp_path / "tiny.jsonl"
-    payload = {
-        "gameId": example.game_id,
-        "observationIndex": example.observation_index,
-        "observation": example.observation,
-        "history": [],
-        "difficulty": example.difficulty,
-        "constraints": example.constraints.tolist(),
-        "trueOwners": example.true_owners.tolist(),
-        "unresolvedMask": example.unresolved_mask.tolist(),
-        "unknownOwnerMask": example.unknown_owner_mask.tolist(),
-        "rulesetId": example.ruleset_id,
-        "rulesetVersion": example.ruleset_version,
-        "schemaVersion": example.schema_version,
-    }
-    dataset.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    lines = []
+    for example in examples:
+        lines.append(
+            json.dumps(
+                {
+                    "gameId": example.game_id,
+                    "observationIndex": example.observation_index,
+                    "observation": example.observation,
+                    "history": [],
+                    "difficulty": example.difficulty,
+                    "constraints": example.constraints.tolist(),
+                    "trueOwners": example.true_owners.tolist(),
+                    "unresolvedMask": example.unresolved_mask.tolist(),
+                    "unknownOwnerMask": example.unknown_owner_mask.tolist(),
+                    "rulesetId": example.ruleset_id,
+                    "rulesetVersion": example.ruleset_version,
+                    "schemaVersion": example.schema_version,
+                }
+            )
+        )
+    dataset.write_text("\n".join(lines) + "\n", encoding="utf-8")
     config = {
         "schemaVersion": 1,
         "experimentId": "fixture",

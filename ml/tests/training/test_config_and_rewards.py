@@ -92,3 +92,13 @@ def test_invalid_training_config_is_rejected() -> None:
         TrainingConfig.from_dict({"stage": "unknown"})
     with pytest.raises(ContractError):
         TrainingConfig.from_dict({"jointEncoderTraining": True, "freezeBeliefEncoder": True})
+    with pytest.raises(ContractError):
+        TrainingConfig.from_dict({"learningRate": -0.1})
+    with pytest.raises(ContractError):
+        TrainingConfig.from_dict({"gamma": 1.5})
+    with pytest.raises(ContractError):
+        TrainingConfig.from_dict({"unknownField": 1})
+    with pytest.raises(ContractError):
+        TrainingConfig.from_dict(
+            {"stage": "mappo", "allowRandomInit": False, "initializationMode": "from_scratch"}
+        )

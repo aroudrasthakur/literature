@@ -24,11 +24,12 @@ def _policy() -> TrainablePolicy:
 
 def test_supervised_fixture_overfit_reduces_loss() -> None:
     example = make_supervised_example()
-    dataset = InMemorySupervisedDataset([example, make_supervised_example("g-train-2")])
+    train = InMemorySupervisedDataset([example, make_supervised_example("g-train-2")])
+    validation = InMemorySupervisedDataset([make_supervised_example("g-val")])
     policy = _policy()
     before = policy.transformer.ownership_head.weight.detach().clone()
     config = TrainingConfig(supervised_epochs=6, batch_size=2, early_stopping_patience=6)
-    result = train_supervised(policy, dataset, dataset, config, torch.device("cpu"))
+    result = train_supervised(policy, train, validation, config, torch.device("cpu"))
     after = policy.transformer.ownership_head.weight.detach()
     assert result["history"][-1]["train_loss"] <= result["history"][0]["train_loss"] + 1e-5
     assert "ece" in result["history"][-1]

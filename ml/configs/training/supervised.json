@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "supervised",
+  "stage": "supervised",
+  "device": "cpu",
+  "seed": 7,
+  "batchSize": 8,
+  "learningRate": 0.0003,
+  "encoderLearningRate": 0.0003,
+  "supervisedEpochs": 8,
+  "earlyStoppingPatience": 3,
+  "freezeBeliefEncoder": false,
+  "initializationMode": "from_scratch",
+  "allowRandomInit": true,
+  "allowOverwrite": false,
+  "checkpointDir": "runs/supervised",
+  "logDir": "runs/supervised/logs",
+  "validationFraction": 0.5,
+  "maxUpdates": 1,
+  "maxGames": 1,
+  "maxDecisions": 8
+}

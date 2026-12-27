@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "imitation",
+  "stage": "imitation",
+  "device": "cpu",
+  "seed": 7,
+  "batchSize": 4,
+  "learningRate": 0.0003,
+  "actorLearningRate": 0.0003,
+  "supervisedEpochs": 4,
+  "freezeBeliefEncoder": true,
+  "initializationMode": "stage_init",
+  "allowRandomInit": false,
+  "allowOverwrite": false,
+  "checkpointDir": "runs/imitation",
+  "logDir": "runs/imitation/logs",
+  "maxUpdates": 1,
+  "maxGames": 1,
+  "maxDecisions": 8
+}

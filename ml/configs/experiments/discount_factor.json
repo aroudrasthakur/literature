@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "discount-factor",
+  "candidates": [0.99, 0.995, 0.999, 1.0],
+  "note": "Reserved comparison grid. No hyperparameter search is executed by this file."
+}

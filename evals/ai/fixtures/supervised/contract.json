@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "rulesetId": "literature-6p-v1.1",
+  "rulesetVersion": "1.2",
+  "note": "Contract-compatible handwritten fixture metadata. Observation payloads are constructed in tests from authorized engine-shaped dictionaries."
+}

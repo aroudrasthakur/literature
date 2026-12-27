@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "cardEmbeddingDim": 16,
+  "seatEmbeddingDim": 8,
+  "eventEmbeddingDim": 32,
+  "modelDim": 64,
+  "transformerLayers": 1,
+  "attentionHeads": 4,
+  "feedforwardDim": 128,
+  "actorHiddenDim": 64,
+  "criticHiddenDim": 64,
+  "dropout": 0.0
+}

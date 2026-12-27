@@ -32,5 +32,10 @@
   "demonstrationPath": null,
   "checkpointDir": "runs/smoke",
   "logDir": "runs/smoke/logs",
-  "cpuThreads": 1
+  "cpuThreads": 1,
+  "initializationMode": "from_scratch",
+  "allowRandomInit": true,
+  "allowOverwrite": true,
+  "difficulty": 100,
+  "evaluationConfig": "smoke"
 }

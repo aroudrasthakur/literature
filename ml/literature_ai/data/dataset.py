@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 
 from literature_ai.contracts.errors import ContractError
@@ -71,6 +72,52 @@ def validate_game_split(
     train: InMemorySupervisedDataset,
     validation: InMemorySupervisedDataset,
 ) -> None:
+    if len(train) == 0 or len(validation) == 0:
+        raise ContractError("training and validation splits must both be nonempty")
     overlap = train.game_ids() & validation.game_ids()
     if overlap:
         raise ContractError(f"game-level split leakage: {sorted(overlap)}")
+
+
+def split_supervised_by_game(
+    dataset: InMemorySupervisedDataset,
+    validation_fraction: float,
+    seed: int,
+) -> tuple[InMemorySupervisedDataset, InMemorySupervisedDataset]:
+    if validation_fraction <= 0.0 or validation_fraction >= 1.0:
+        raise ContractError("validation fraction must be between 0 and 1")
+    game_ids = sorted(dataset.game_ids())
+    if len(game_ids) < 2:
+        raise ContractError("game-level split requires at least two distinct games")
+    rng = random.Random(seed)
+    shuffled = list(game_ids)
+    rng.shuffle(shuffled)
+    validation_count = max(1, int(round(len(shuffled) * validation_fraction)))
+    validation_count = min(validation_count, len(shuffled) - 1)
+    validation_ids = set(shuffled[:validation_count])
+    train_examples = [
+        example for example in dataset.examples if example.game_id not in validation_ids
+    ]
+    validation_examples = [
+        example for example in dataset.examples if example.game_id in validation_ids
+    ]
+    train = InMemorySupervisedDataset(train_examples)
+    validation = InMemorySupervisedDataset(validation_examples)
+    validate_game_split(train, validation)
+    return train, validation
+
+
+def validate_split_manifest(
+    manifest: dict[str, object],
+    train: InMemorySupervisedDataset,
+    validation: InMemorySupervisedDataset,
+) -> None:
+    train_ids = set(manifest.get("trainGameIds", []))
+    validation_ids = set(manifest.get("validationGameIds", []))
+    if not train_ids or not validation_ids:
+        raise ContractError("split manifest must list train and validation game IDs")
+    if train_ids & validation_ids:
+        raise ContractError("split manifest leaks games across train and validation")
+    if train.game_ids() != train_ids or validation.game_ids() != validation_ids:
+        raise ContractError("split manifest does not match the loaded datasets")
+    validate_game_split(train, validation)

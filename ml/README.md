@@ -54,10 +54,13 @@ cd ml
 uv run python -m literature_ai.training.runner --help
 uv run python -m literature_ai.training.runner --stage supervised --config configs/training/smoke.json
 uv run python -m literature_ai.training.runner --stage mappo --config configs/training/smoke.json
+uv run python -m literature_ai.training.runner --stage self_play --config configs/training/smoke.json
 uv run python -m literature_ai.training.runner --resume runs/smoke/mappo.pt
+uv run python -m literature_ai.training.evaluation_runner --profile smoke
+uv run python -m literature_ai.training.benchmark
 ```
 
-CPU smoke defaults live in `configs/training/smoke.json`. Resume restores weights and optimizer state at a clean rollout boundary.
+CPU smoke defaults live in `configs/training/smoke.json`. Stage configs live under `configs/training/`. Supervised training requires a dataset with at least two games, or an external validation file. Later stages require the preceding checkpoint unless `allowRandomInit` is true. Resume restores weights and optimizer state at a clean rollout boundary.
 
 ## Layout
 

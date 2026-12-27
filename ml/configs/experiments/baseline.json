@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "baseline",
+  "stage": "mappo",
+  "gamma": 0.99,
+  "gaeLambda": 0.95,
+  "learningRate": 0.0003,
+  "entropyCoef": 0.01,
+  "ppoEpochs": 4,
+  "rewardConfig": "r1",
+  "allowRandomInit": true,
+  "note": "Baseline values copied from the current approved smoke defaults. They are not claimed optimal."
+}

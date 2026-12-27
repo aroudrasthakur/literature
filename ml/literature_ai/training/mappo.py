@@ -60,7 +60,7 @@ def auxiliary_ownership_loss(
 ) -> torch.Tensor:
     losses = []
     for record in records:
-        observation = parse_observation(record.observation)
+        observation = parse_observation(record.observation, now_ms=record.now_ms)
         encoded = policy.ownership_logits(
             [observation],
             [restore_events(record)],
@@ -75,7 +75,9 @@ def auxiliary_ownership_loss(
             dtype=torch.bool,
             device=device,
         ).unsqueeze(0)
+        own_hand = torch.tensor(observation.own_hand_mask(), dtype=torch.bool, device=device)
         unknown = unresolved.clone()
+        unknown[0] = unresolved[0] & ~own_hand
         constraints = torch.tensor(record.constraints, dtype=torch.int8, device=device).unsqueeze(0)
         loss, _metrics = masked_ownership_loss(
             encoded["ownership_logits"],
@@ -115,8 +117,18 @@ def mappo_update(
     actor_params = list(policy.actor.parameters())
     if not config.freeze_belief_encoder:
         actor_params.extend(policy.transformer.parameters())
+    trainable = actor_params + list(policy.critic.parameters())
+    for parameter in trainable:
+        if parameter.grad is not None and not torch.isfinite(parameter.grad).all():
+            actor_optimizer.zero_grad()
+            critic_optimizer.zero_grad()
+            raise ContractError("nonfinite MAPPO gradient")
     actor_norm = nn.utils.clip_grad_norm_(actor_params, config.grad_clip)
     critic_norm = nn.utils.clip_grad_norm_(policy.critic.parameters(), config.grad_clip)
+    if not torch.isfinite(actor_norm) or not torch.isfinite(critic_norm):
+        actor_optimizer.zero_grad()
+        critic_optimizer.zero_grad()
+        raise ContractError("nonfinite MAPPO gradient norm")
     actor_optimizer.step()
     critic_optimizer.step()
     return {
@@ -149,11 +161,15 @@ def mappo_optimize(
         dtype=torch.float32,
         device=device,
     )
+    rng = torch.Generator(device="cpu").manual_seed(config.seed)
     for _epoch in range(config.ppo_epochs):
-        for start in range(0, len(records), config.batch_size):
-            batch_records = records[start : start + config.batch_size]
-            batch_advantages = advantages[start : start + config.batch_size]
-            batch_returns = returns[start : start + config.batch_size]
+        order = torch.randperm(len(records), generator=rng).tolist()
+        for start in range(0, len(order), config.batch_size):
+            batch_indices = order[start : start + config.batch_size]
+            batch_records = [records[index] for index in batch_indices]
+            batch_advantages = advantages[batch_indices]
+            batch_returns = returns[batch_indices]
+            batch_old = old_log_probs[batch_indices]
             new_log_probs, entropy, values = recompute_record_outputs(policy, batch_records, device)
             auxiliary = None
             if config.aux_belief_coef > 0:
@@ -161,7 +177,7 @@ def mappo_optimize(
             last_stats = mappo_update(
                 policy,
                 new_log_probs,
-                old_log_probs[start : start + config.batch_size],
+                batch_old,
                 batch_advantages,
                 values,
                 batch_returns,
@@ -171,4 +187,15 @@ def mappo_optimize(
                 critic_optimizer,
                 auxiliary,
             )
+            explained = _explained_variance(values.detach(), batch_returns.detach())
+            last_stats["explained_variance"] = explained
     return last_stats
+
+
+def _explained_variance(values: torch.Tensor, returns: torch.Tensor) -> float:
+    if returns.numel() < 2:
+        return 0.0
+    variance = torch.var(returns, unbiased=False)
+    if float(variance) < 1e-8:
+        return 0.0
+    return float(1.0 - torch.var(returns - values, unbiased=False) / variance)

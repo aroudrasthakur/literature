@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from literature_ai.contracts.errors import ContractError
@@ -29,6 +29,9 @@ class CurriculumConfig:
     normal_self_play_fraction: float
     curriculum_fraction: float
     scenarios: tuple[str, ...]
+    min_evaluation_matches: int = 2
+    progression_win_rate: float = 0.0
+    stages: tuple[str, ...] = ("random", "mixed", "historical")
 
     def validate(self) -> None:
         if self.curriculum_fraction > 0.2:
@@ -38,6 +41,10 @@ class CurriculumConfig:
         unknown = [name for name in self.scenarios if name not in SUPPORTED_SCENARIOS]
         if unknown:
             raise ContractError(f"unsupported curriculum scenarios: {unknown}")
+        if self.min_evaluation_matches < 1:
+            raise ContractError("curriculum progression requires evaluation matches")
+        if self.progression_win_rate < 0.0 or self.progression_win_rate > 1.0:
+            raise ContractError("curriculum progression win rate must be between 0 and 1")
 
     @classmethod
     def load(cls, name: str, root: Path | None = None) -> CurriculumConfig:
@@ -48,6 +55,9 @@ class CurriculumConfig:
             normal_self_play_fraction=float(payload["normalSelfPlayFraction"]),
             curriculum_fraction=float(payload["curriculumFraction"]),
             scenarios=tuple(payload.get("scenarios", [])),
+            min_evaluation_matches=int(payload.get("minEvaluationMatches", 2)),
+            progression_win_rate=float(payload.get("progressionWinRate", 0.0)),
+            stages=tuple(payload.get("stages", ["random", "mixed", "historical"])),
         )
         config.validate()
         return config
@@ -81,10 +91,14 @@ def load_scenario_fixtures(path: str | Path) -> list[ScenarioFixture]:
     return fixtures
 
 
+@dataclass
 class CurriculumScheduler:
-    def __init__(self, config: CurriculumConfig) -> None:
-        self.config = config
-        self._index = 0
+    config: CurriculumConfig
+    _index: int = 0
+    stage_index: int = 0
+    evaluation_matches: int = 0
+    evaluation_wins: int = 0
+    history: list[dict[str, float | int | str]] = field(default_factory=list)
 
     def next_mode(self, draw: float) -> str:
         if draw < self.config.curriculum_fraction and self.config.scenarios:
@@ -93,5 +107,48 @@ class CurriculumScheduler:
             return scenario
         return "self_play"
 
-    def state(self) -> dict[str, int | str]:
-        return {"index": self._index, "name": self.config.name}
+    def current_stage(self) -> str:
+        return self.config.stages[min(self.stage_index, len(self.config.stages) - 1)]
+
+    def record_evaluation(self, matches: int, wins: int) -> bool:
+        if matches < 1:
+            raise ContractError("curriculum evaluation requires completed matches")
+        self.evaluation_matches += matches
+        self.evaluation_wins += wins
+        self.history.append(
+            {
+                "matches": matches,
+                "wins": wins,
+                "stage": self.current_stage(),
+            }
+        )
+        if self.evaluation_matches < self.config.min_evaluation_matches:
+            return False
+        win_rate = self.evaluation_wins / self.evaluation_matches
+        if win_rate < self.config.progression_win_rate:
+            return False
+        if self.stage_index + 1 >= len(self.config.stages):
+            return False
+        self.stage_index += 1
+        self.evaluation_matches = 0
+        self.evaluation_wins = 0
+        return True
+
+    def state(self) -> dict[str, int | str | list]:
+        return {
+            "index": self._index,
+            "name": self.config.name,
+            "stageIndex": self.stage_index,
+            "evaluationMatches": self.evaluation_matches,
+            "evaluationWins": self.evaluation_wins,
+            "history": list(self.history),
+        }
+
+    def restore(self, payload: dict[str, int | str | list]) -> None:
+        self._index = int(payload.get("index", 0))
+        self.stage_index = int(payload.get("stageIndex", 0))
+        self.evaluation_matches = int(payload.get("evaluationMatches", 0))
+        self.evaluation_wins = int(payload.get("evaluationWins", 0))
+        history = payload.get("history", [])
+        if isinstance(history, list):
+            self.history = list(history)

@@ -59,3 +59,5 @@ ml/runs/
 ml/**/*.pt
 evals/models/.pytest_cache/
 evals/models/**/__pycache__/
+evals/ai/results/*
+!evals/ai/results/README.md

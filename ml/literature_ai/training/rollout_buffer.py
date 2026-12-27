@@ -60,6 +60,8 @@ class DecisionRecord:
     feature_schema_version: int = FEATURE_SCHEMA_VERSION
     memory_schema_version: int = MEMORY_SCHEMA_VERSION
     sample_seed: int = 0
+    now_ms: int = 0
+    behavior_log_prob: float | None = None
 
 
 class RolloutBuffer:
@@ -70,7 +72,9 @@ class RolloutBuffer:
         self.transition_rewards: list[dict[str, float]] = []
         self.terminated = False
         self.truncated = False
+        self.boundary_reason: str | None = None
         self.bootstrap_values: dict[str, float] = {}
+        self.bootstrap_critic_inputs: dict[str, dict[str, Any]] = {}
 
     @property
     def transition_count(self) -> int:

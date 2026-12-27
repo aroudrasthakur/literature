@@ -34,7 +34,7 @@ Convex is the **only** application backend. No separate API server, ORM, or cach
 - **Frontend:** presentation, input, and authorized views of game state only. It may import `@literature/game-engine/client`.
 - **Convex:** authoritative game and room state, authorization, persistence, clocks, and randomness. It will call the host engine entry.
 - **Game engine:** `@literature/game-engine` is a pure, deterministic package. The host export `.` provides `initializeGame`, `applyAction`, `validateAction`, `getLegalActions`, `getPublicState`, `getPlayerObservation`, `validateInvariants`, `getCurrentDeadline`, and `isGameFinished`. The client export `./client` provides observation types and catalog utilities and does not expose `GameState` or transition functions.
-- **ML pipeline:** `ml/` contains the untrained model architecture and bounded training infrastructure. Bulk dataset generation, full training experiments, and production inference remain future work and are not part of the runtime stack above.
+- **ML pipeline:** `ml/` contains the untrained model architecture and bounded training infrastructure. Bulk dataset generation, full training experiments, and production inference remain future work and are not part of the runtime stack above. Dataset intake follows [DATASET_CONTRACT.md](DATASET_CONTRACT.md).
 
 The engine has no runtime dependencies. It does not read the wall clock, perform I/O, or generate its own randomness. Hidden cards stay in host state; clients receive allowlisted public views and each player's own hand.
 
