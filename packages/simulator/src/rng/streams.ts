@@ -22,6 +22,7 @@ export type StreamName =
   | 'timing'
   | 'wait'
   | 'memory'
+  | 'difficulty'
   | 'roster'
   | 'id'
 

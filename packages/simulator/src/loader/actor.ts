@@ -29,14 +29,21 @@ export interface ActorInput {
   readonly history: readonly {
     readonly eventsAgo: number
     readonly msAgo: number
+    readonly missingLater: number
+    readonly requestsAgo?: number
     readonly event: EgoRecord
     readonly cardCountChanges: readonly number[]
   }[]
   /** Remembered private events of this seat, oldest first. */
   readonly privateHistory: readonly {
     readonly eventsAgo: number
+    readonly missingLater: number
+    readonly requestsAgo?: number
     readonly event: EgoRecord
   }[]
+  readonly pacing:
+    | { readonly known: true; readonly events: number }
+    | { readonly known: false }
 }
 
 function fail(detail: string): never {
@@ -117,9 +124,24 @@ export function buildActorInput(
     // which the seat may have forgotten.
     history: remembered(input.retainedEvents, eventCursor).map((index) => {
       const row = eventAt(index)
+      const kept = new Set(remembered(input.retainedEvents, eventCursor))
+      let missingLater = 0
+      for (let later = index + 1; later <= eventCursor; later += 1) {
+        if (!kept.has(later)) missingLater += 1
+      }
+      const requestsAgo =
+        missingLater === 0
+          ? remembered(input.retainedEvents, eventCursor).filter(
+              (later) =>
+                later > index &&
+                eventAt(later).event.kind === 'request_resolved',
+            ).length
+          : undefined
       return {
         eventsAgo: eventCursor - index,
         msAgo: decisionMs - row.atMs,
+        missingLater,
+        ...(requestsAgo === undefined ? {} : { requestsAgo }),
         event: ego.record(row.event),
         cardCountChanges: ego.perSeat(row.cardCountChanges),
       }
@@ -127,11 +149,54 @@ export function buildActorInput(
     privateHistory: remembered(input.retainedSeatEvents, seatEventCursor).map(
       (index) => {
         const row = ownEventAt(index)
+        const kept = new Set(remembered(input.retainedEvents, eventCursor))
+        let missingLater = 0
+        for (
+          let later = row.afterEventIndex + 1;
+          later <= eventCursor;
+          later += 1
+        ) {
+          if (!kept.has(later)) missingLater += 1
+        }
+        const requestsAgo =
+          missingLater === 0
+            ? remembered(input.retainedEvents, eventCursor).filter(
+                (later) =>
+                  later > row.afterEventIndex &&
+                  eventAt(later).event.kind === 'request_resolved',
+              ).length
+            : undefined
         return {
           eventsAgo: eventCursor - row.afterEventIndex,
+          missingLater,
+          ...(requestsAgo === undefined ? {} : { requestsAgo }),
           event: ego.record(row.event),
         }
       },
     ),
+    pacing: pacingOf(
+      view.awardedSets.length,
+      remembered(input.retainedEvents, eventCursor),
+      eventCursor,
+      (index) => eventAt(index).event.kind,
+    ),
   }
+}
+
+function pacingOf(
+  awarded: number,
+  retained: readonly number[],
+  cursor: number,
+  kindOf: (index: number) => string,
+): ActorInput['pacing'] {
+  if (awarded === 0) return { known: true, events: cursor }
+  const kept = new Set(retained)
+  const latest = [...retained]
+    .reverse()
+    .find((index) => kindOf(index) === 'declaration_result')
+  if (latest === undefined) return { known: false }
+  for (let index = latest + 1; index <= cursor; index += 1) {
+    if (!kept.has(index)) return { known: false }
+  }
+  return { known: true, events: cursor - latest }
 }

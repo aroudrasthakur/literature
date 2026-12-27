@@ -170,7 +170,7 @@ export function silentEndgameStats(
   return stats
 }
 
-const INPUT_KEYS = 'memory,observation,random'
+const INPUT_KEYS = 'memory,observation,pacing,random,rating'
 const OBSERVATION_KEYS = 'legalActions,ownHand,playerId,public'
 const keys = (value: object) => Object.keys(value).sort().join()
 
@@ -244,21 +244,40 @@ export function isolationCheck(
         }
         const { input } = call
         const observation = getPlayerObservation(state, seatId, atMs)
+        const publicKept =
+          row.retainedEvents === 'all'
+            ? tables.public_events.slice(0, row.eventCursor + 1)
+            : row.retainedEvents.map((index) => tables.public_events[index])
+        const ownKept =
+          row.retainedSeatEvents === 'all'
+            ? tables.seat_events.filter(
+                (entry) =>
+                  entry.seatId === seatId &&
+                  entry.afterEventIndex <= row.eventCursor,
+              )
+            : row.retainedSeatEvents.map(
+                (index) =>
+                  tables.seat_events.filter((entry) => entry.seatId === seatId)[
+                    index
+                  ],
+              )
         const memory = {
-          publicEvents: tables.public_events
-            .slice(0, row.eventCursor + 1)
-            .map(({ eventIndex, event, cardCountChanges }) => ({
+          publicEvents: publicKept.map(
+            ({ eventIndex, event, cardCountChanges }) => ({
               eventIndex,
               event,
               cardCountChanges,
-            })),
-          ownEvents: tables.seat_events
-            .filter(
-              (entry) =>
-                entry.seatId === seatId &&
-                entry.afterEventIndex <= row.eventCursor,
-            )
-            .map(({ afterEventIndex, event }) => ({ afterEventIndex, event })),
+              eventsAgo: row.eventCursor - eventIndex,
+            }),
+          ),
+          ownEvents: ownKept.map(
+            ({ afterEventIndex, event, seatEventIndex }) => ({
+              afterEventIndex,
+              event,
+              seatEventIndex,
+              eventsAgo: row.eventCursor - afterEventIndex,
+            }),
+          ),
         }
         if (keys(input) !== INPUT_KEYS) fail('unexpected input fields')
         if (keys(input.random) !== 'int') fail('unexpected random fields')

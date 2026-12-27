@@ -1,5 +1,5 @@
 /**
- * Strict row schemas for `literature-dataset/1`. Unknown fields, missing fields
+ * Strict row schemas for `literature-dataset/2`. Unknown fields, missing fields
  * and unknown versions are errors. Rows are checked when written and when read.
  *
  * This file must not import the engine host entry: the actor loader uses it.
@@ -7,7 +7,7 @@
 import { isCardId, isSetId } from '@literature/game-engine/client'
 import type { CardId, SetId } from '@literature/game-engine/client'
 
-export const DATASET_SCHEMA = 'literature-dataset/1'
+export const DATASET_SCHEMA = 'literature-dataset/2'
 
 export const SEAT_IDS = ['A1', 'B1', 'A2', 'B2', 'A3', 'B3'] as const
 export type SeatId = (typeof SEAT_IDS)[number]
@@ -350,6 +350,7 @@ const roster = perSeat(
     informationRegime,
     difficulty: integer(0, 100),
     memoryConfigId: name,
+    capacity: nullable(integer(1, 256)),
   }),
 )
 
@@ -400,6 +401,8 @@ export const replayRow = object({
     generatorSourceHash: hash,
     streamVersion: text(/./),
     nodeVersion: text(/./),
+    memoryVersion: text(/./),
+    beliefProvider: text(/./),
   }),
   seeds: object({
     corpus: name,
@@ -425,12 +428,24 @@ export const replayRow = object({
       randomWords: list(word),
       trigger: literal('player', 'deadline'),
       actionProbability: probability,
+      actorMemory: nullable(
+        object({
+          public: retained,
+          own: retained,
+        }),
+      ),
       turns: list(
         object({
           seatId: seat,
           disposition: waitDisposition,
           atMs: nullable(millis),
           probability,
+          memory: nullable(
+            object({
+              public: retained,
+              own: retained,
+            }),
+          ),
         }),
       ),
       expiryCause: nullable(

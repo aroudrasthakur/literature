@@ -66,7 +66,47 @@ interface Holding {
   cards: number[]
 }
 
+function cursorOf(
+  observation: PlayerObservation,
+  memory: PolicyMemory,
+): number {
+  if (typeof observation.public.revision === 'number') {
+    return observation.public.revision
+  }
+  return memory.publicEvents.reduce(
+    (cursor, entry) =>
+      Math.max(cursor, entry.eventIndex + (entry.eventsAgo ?? 0)),
+    0,
+  )
+}
+
+function memoryIsComplete(
+  observation: PlayerObservation,
+  memory: PolicyMemory,
+): boolean {
+  const cursor = cursorOf(observation, memory)
+  if (memory.publicEvents.length !== cursor + 1) return false
+  if (
+    memory.publicEvents.some(({ eventIndex }, index) => eventIndex !== index)
+  ) {
+    return false
+  }
+  return memory.ownEvents.some(({ event }) => event.kind === 'initial_hand')
+}
+
 export function deduce(
+  observation: PlayerObservation,
+  memory: PolicyMemory,
+  depth: Depth,
+  rating = 100,
+): Beliefs {
+  if (!memoryIsComplete(observation, memory)) {
+    return deducePartial(observation, memory, depth, rating)
+  }
+  return deduceComplete(observation, memory, depth)
+}
+
+function deduceComplete(
   observation: PlayerObservation,
   memory: PolicyMemory,
   depth: Depth,
@@ -81,13 +121,6 @@ export function deduce(
     return seat
   }
   const self = seatOf(observation.playerId)
-  if (
-    memory.publicEvents.length !== observation.public.revision + 1 ||
-    memory.publicEvents.some(({ eventIndex }, index) => eventIndex !== index)
-  ) {
-    // With a gap, a move could have been missed and exclusions would be wrong.
-    throw new Error('This reasoning needs a complete memory')
-  }
 
   const known = Array<number>(54).fill(-1)
   const shown = Array<number>(54).fill(-1)
@@ -251,7 +284,241 @@ export function deduce(
     unknownCount,
     known,
     shown,
-    eventsSinceSettled: observation.public.revision - settledAt,
+    eventsSinceSettled: cursorOf(observation, memory) - settledAt,
+    seatOf,
+  }
+}
+
+function laterMissing(
+  eventIndex: number,
+  retained: ReadonlySet<number>,
+  cursor: number,
+): boolean {
+  for (let index = eventIndex + 1; index <= cursor; index += 1) {
+    if (!retained.has(index)) return true
+  }
+  return false
+}
+
+function deducePartial(
+  observation: PlayerObservation,
+  memory: PolicyMemory,
+  depth: Depth,
+  rating: number,
+): Beliefs {
+  const { players } = observation.public
+  const seats = new Map(
+    players.map((player) => [player.playerId, player.seatIndex as number]),
+  )
+  const seatOf = (playerId: PlayerId) => {
+    const seat = seats.get(playerId)
+    if (seat === undefined) throw new Error('Unknown player')
+    return seat
+  }
+  const self = seatOf(observation.playerId)
+  const cursor = cursorOf(observation, memory)
+  const retained = new Set(
+    memory.publicEvents.map(({ eventIndex }) => eventIndex),
+  )
+  const live = CARDS.map(() => true)
+  for (const { setId } of observation.public.awardedSets) {
+    for (const card of cardsOfSet(setId)) live[card] = false
+  }
+
+  const allowed = CARDS.map((_, card) =>
+    SEATS.map((seat) => {
+      if (!live[card]) return false
+      if (players[seat].cardCount === 0) return false
+      const held = observation.ownHand.includes(CARDS[card])
+      if (seat === self) return held
+      if (held) return false
+      return true
+    }),
+  )
+  const known = Array<number>(54).fill(-1)
+  const shown = Array<number>(54).fill(-1)
+  const hardExcluded = CARDS.map(() => SEATS.map(() => false))
+
+  const place = (card: number, seat: number) => {
+    if (!allowed[card][seat]) return
+    known[card] = seat
+    shown[card] = seat
+    for (const other of SEATS) allowed[card][other] = other === seat
+  }
+
+  for (const cardId of observation.ownHand) {
+    place(cardIndex(cardId), self)
+  }
+
+  const applyRequest = (
+    event: {
+      readonly requesterId: PlayerId
+      readonly targetId: PlayerId
+      readonly cardId: CardId
+      readonly outcome: 'success' | 'failure'
+    },
+    hard: boolean,
+  ) => {
+    if (!hard) return
+    const card = cardIndex(event.cardId)
+    if (!live[card]) return
+    const requester = seatOf(event.requesterId)
+    const target = seatOf(event.targetId)
+    if (event.outcome === 'failure') {
+      hardExcluded[card][requester] = true
+      hardExcluded[card][target] = true
+      allowed[card][requester] = false
+      allowed[card][target] = false
+      return
+    }
+    // A historical transfer stays a past fact. Present ownership follows the
+    // current mask: if that seat cannot hold the card now, do not place it.
+    if (allowed[card][requester] || known[card] === requester) {
+      place(card, requester)
+    }
+  }
+
+  for (const { eventIndex, event } of memory.publicEvents) {
+    if (event.kind !== 'request_resolved') continue
+    applyRequest(event, !laterMissing(eventIndex, retained, cursor))
+  }
+  const latest = observation.public.latestRequest
+  if (latest) applyRequest(latest, true)
+
+  const unknownCount = players.map((player) => player.cardCount)
+  known.forEach((seat) => {
+    if (seat >= 0) unknownCount[seat] -= 1
+  })
+  unknownCount[self] = 0
+
+  const canHold = (card: number, seat: number) =>
+    live[card] &&
+    known[card] < 0 &&
+    allowed[card][seat] &&
+    unknownCount[seat] > 0
+
+  if (depth === 'full') {
+    for (let changed = true; changed;) {
+      changed = false
+      for (let card = 0; card < 54; card += 1) {
+        const options = SEATS.filter((seat) => canHold(card, seat))
+        if (options.length === 1) {
+          place(card, options[0])
+          changed = true
+        } else if (options.length === 0 && live[card] && known[card] < 0) {
+          throw new Error('A card has no remaining candidate')
+        }
+      }
+      for (const seat of SEATS) {
+        const options = CARDS.flatMap((_, card) =>
+          canHold(card, seat) ? [card] : [],
+        )
+        if (options.length > 0 && options.length === unknownCount[seat]) {
+          options.forEach((card) => place(card, seat))
+          changed = true
+        }
+      }
+    }
+  }
+
+  const chance = CARDS.map((_, card) =>
+    SEATS.map((seat) => {
+      if (!live[card]) return 0
+      if (known[card] >= 0) return known[card] === seat ? 1 : 0
+      return canHold(card, seat) ? unknownCount[seat] : 0
+    }),
+  )
+  const unknown = CARDS.flatMap((_, card) =>
+    live[card] && known[card] < 0 ? [card] : [],
+  )
+  const fitCards = () => {
+    for (const card of unknown) {
+      for (const seat of SEATS) {
+        if (!allowed[card][seat]) chance[card][seat] = 0
+      }
+      const total = chance[card].reduce((sum, value) => sum + value, 0)
+      if (total <= 0) throw new Error('A live card has no allowed seat')
+      chance[card] = chance[card].map((value) => value / total)
+    }
+  }
+  fitCards()
+
+  const confidence = (eventsAgo: number) =>
+    Math.min(0.98, 2 ** ((-(1 - rating / 100) * eventsAgo) / 24))
+
+  const softPlace = (card: number, seat: number, c: number) => {
+    if (!allowed[card][seat] || known[card] >= 0) return
+    chance[card] = chance[card].map((value, other) =>
+      allowed[card][other] ? (1 - c) * value : 0,
+    )
+    chance[card][seat] += c
+    const total = chance[card].reduce((sum, value) => sum + value, 0)
+    if (total <= 0) throw new Error('Soft placement left no support')
+    chance[card] = chance[card].map((value) => value / total)
+  }
+  const softExclude = (card: number, seat: number, c: number) => {
+    if (!allowed[card][seat] || known[card] >= 0) return
+    chance[card][seat] *= 1 - c
+    const total = chance[card].reduce((sum, value) => sum + value, 0)
+    if (total <= 0) return
+    chance[card] = chance[card].map((value) => value / total)
+  }
+
+  for (const { eventIndex, event } of memory.publicEvents) {
+    if (event.kind !== 'request_resolved') continue
+    if (!laterMissing(eventIndex, retained, cursor)) continue
+    const card = cardIndex(event.cardId)
+    if (!live[card] || known[card] >= 0) continue
+    const c = confidence(cursor - eventIndex)
+    if (event.outcome === 'success') {
+      softPlace(card, seatOf(event.requesterId), c)
+    } else {
+      softExclude(card, seatOf(event.requesterId), c)
+      softExclude(card, seatOf(event.targetId), c)
+    }
+  }
+
+  for (let round = 0; depth === 'full' && round < FITTING_ROUNDS; round += 1) {
+    for (const seat of SEATS) {
+      let total = 0
+      for (const card of unknown) total += chance[card][seat]
+      if (total <= 0) continue
+      for (const card of unknown) {
+        if (!allowed[card][seat]) {
+          chance[card][seat] = 0
+          continue
+        }
+        chance[card][seat] *= unknownCount[seat] / total
+      }
+    }
+    fitCards()
+  }
+
+  for (const card of unknown) {
+    for (const seat of SEATS) {
+      const value = chance[card][seat]
+      if (!Number.isFinite(value) || value < 0) {
+        throw new Error('Belief reconstruction produced a non-finite chance')
+      }
+      if (!allowed[card][seat] && value !== 0) {
+        throw new Error('A masked seat kept a positive chance')
+      }
+    }
+  }
+
+  let settledAt = 0
+  for (const { eventIndex, event } of memory.publicEvents) {
+    if (event.kind === 'declaration_result') settledAt = eventIndex
+  }
+
+  return {
+    self,
+    players,
+    chance,
+    unknownCount,
+    known,
+    shown,
+    eventsSinceSettled: cursor - settledAt,
     seatOf,
   }
 }

@@ -21,6 +21,7 @@ import type {
   AgentAction,
   Policy,
   PolicyDecision,
+  PolicyInput,
   PolicyRandom,
 } from './types.ts'
 
@@ -107,12 +108,15 @@ function declarationBar(
   settings: HeuristicSettings,
   observation: PlayerObservation,
   beliefs: Beliefs,
+  pacing?: PolicyInput['pacing'],
 ): number {
   const { declareAt, declareFloor, patience } = settings
+  if (pacing && !pacing.known) return declareAt
   const opponent = teamOf(beliefs, beliefs.self) === 'A' ? 'B' : 'A'
   // At four points a wrong declaration loses the game, so wait longer.
   const pace = observation.public.scores[opponent] >= 4 ? 2 : 1
-  const waited = beliefs.eventsSinceSettled / pace - patience[0]
+  const waitedCount = pacing?.known ? pacing.events : beliefs.eventsSinceSettled
+  const waited = waitedCount / pace - patience[0]
   const share = Math.min(1, Math.max(0, waited / (patience[1] - patience[0])))
   return declareAt - (declareAt - declareFloor) * share
 }
@@ -197,12 +201,13 @@ function question(
   legal: Extract<LegalActionsView, { kind: 'question' }>,
   beliefs: Beliefs,
   random: PolicyRandom,
+  pacing?: PolicyInput['pacing'],
 ): PolicyDecision {
   if (legal.canStartDeclaration) {
     const sure = bestSets(beliefs, heldSets(observation, beliefs)).chance
     if (
       legal.requests.length === 0 ||
-      sure >= declarationBar(settings, observation, beliefs)
+      sure >= declarationBar(settings, observation, beliefs, pacing)
     ) {
       return { action: { type: 'START_DECLARATION' }, probability: 1 }
     }
@@ -368,15 +373,15 @@ export function heuristicPolicy(
 ): Policy {
   return Object.freeze({
     id,
-    decide: ({ observation, memory, random }) => {
+    decide: ({ observation, memory, random, pacing, rating }) => {
       const legal = observation.legalActions
       if (!hasLegalAction(legal)) return null
-      const beliefs = deduce(observation, memory, settings.depth)
+      const beliefs = deduce(observation, memory, settings.depth, rating ?? 100)
       switch (legal.kind) {
         case 'none':
           return null
         case 'question':
-          return question(settings, observation, legal, beliefs, random)
+          return question(settings, observation, legal, beliefs, random, pacing)
         case 'set_selection':
           return oneOf(
             bestSets(beliefs, legal.eligibleSetIds).setIds.map((setId) => ({

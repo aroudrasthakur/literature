@@ -54,9 +54,19 @@ describe('actor input', () => {
   it('leaves out forgotten events but keeps the present table', () => {
     const kept = build({ retainedEvents: [0, 5], retainedSeatEvents: [] })
     const full = build()
-    assert.deepEqual(kept.history, [full.history[0], full.history[5]])
+    assert.deepEqual(
+      kept.history.map(({ event, cardCountChanges }) => ({
+        event,
+        cardCountChanges,
+      })),
+      [full.history[0], full.history[5]].map(({ event, cardCountChanges }) => ({
+        event,
+        cardCountChanges,
+      })),
+    )
     assert.deepEqual(kept.privateHistory, [])
     assert.deepEqual(kept.table, full.table)
+    assert.equal(kept.history[0].missingLater > 0, true)
   })
 
   it('rejects future, repeated, missing and foreign events', () => {
@@ -276,6 +286,6 @@ describe('stored dataset', () => {
     const manifest = readFileSync(join(good, 'manifest.json'), 'utf8')
     assert.doesNotMatch(manifest, /splitSalt|masterSeed/)
     const { schemaVersion } = JSON.parse(manifest)
-    assert.equal(schemaVersion, 'literature-dataset/1')
+    assert.equal(schemaVersion, 'literature-dataset/2')
   })
 })

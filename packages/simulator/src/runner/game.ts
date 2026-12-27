@@ -20,16 +20,21 @@ import type {
 import type { PlayerId } from '@literature/game-engine/client'
 import { hasLegalAction } from '../agents/legal.ts'
 import type { AgentAction, Policy, PolicyMemory } from '../agents/types.ts'
+import { capacityFor } from '../memory/config.ts'
+import { privateEvidence, publicEvidence } from '../memory/evidence.ts'
+import { applyBatch, emptyMemory, snapshotOf } from '../memory/store.ts'
+import type { ObservationFacts, SeatMemoryState } from '../memory/types.ts'
+import { buildMemoryView } from '../memory/view.ts'
 import { automaticResultOf, expiryCauseOf } from '../record/actors.ts'
 import type { OtherTurn } from '../record/actors.ts'
 import { projectPrivate, projectPublic } from '../record/project.ts'
 import { stateHash } from '../record/replay.ts'
 import type { ReplayRow, ReplayStep, Versions } from '../record/replay.ts'
 import { createStream } from '../rng/streams.ts'
-import type { StreamName, StreamScope } from '../rng/streams.ts'
+import type { RandomStream, StreamName, StreamScope } from '../rng/streams.ts'
 import { DATASET_SCHEMA, SEAT_IDS } from '../record/schema.ts'
 import { scheduleSeats } from './clock.ts'
-import type { GenerationConfig } from './config.ts'
+import type { DifficultyRule, GenerationConfig } from './config.ts'
 import { drawRoster } from './policies.ts'
 
 // Compile-time check: the policy-side action type matches the engine's.
@@ -50,9 +55,6 @@ export const SEATS: readonly Seat[] = Object.freeze(
     }),
   ),
 )
-
-/** Every event is kept. Adaptive memory arrives in Phase 4. */
-const FULL_HISTORY = { difficulty: 100, memoryConfigId: 'full-history/1' }
 
 /** Far more than rejection sampling can use for one deal or one transition. */
 const DEAL_WORDS = 96
@@ -137,6 +139,100 @@ export function opaqueId(
     .join('')
 }
 
+function drawRating(rule: DifficultyRule, stream: RandomStream): number {
+  if (rule.kind === 'fixed') return rule.rating
+  const random = stream.source()
+  const total = rule.ratings.reduce((sum, entry) => sum + entry.weight, 0)
+  let left = random.int(total)
+  const chosen = rule.ratings.find(({ weight }) => {
+    left -= weight
+    return left < 0
+  })
+  return (chosen ?? rule.ratings[0]).rating
+}
+
+function ratingsFor(config: GenerationConfig, stream: RandomStream): number[] {
+  const rule = config.difficulty
+  if (rule.kind === 'fixed') return [0, 1, 2, 3, 4, 5].map(() => rule.rating)
+  if (rule.kind === 'per_seat') {
+    return [0, 1, 2, 3, 4, 5].map(() => drawRating(rule, stream))
+  }
+  if (rule.kind === 'per_team') {
+    const first = drawRating(rule, stream)
+    const second = drawRating(rule, stream)
+    return [first, second, first, second, first, second]
+  }
+  const rating = drawRating(rule, stream)
+  return [0, 1, 2, 3, 4, 5].map(() => rating)
+}
+
+function factsFrom(
+  observation: ReturnType<typeof getPlayerObservation>,
+  seatIndex: number,
+): ObservationFacts {
+  const { phase } = observation.public
+  const lockedSet =
+    phase.kind === 'assignment' || phase.kind === 'endgame_vote'
+      ? phase.setId
+      : null
+  return {
+    self: seatIndex,
+    hand: observation.ownHand,
+    cardCounts: observation.public.players.map((player) => player.cardCount),
+    awardedSets: observation.public.awardedSets.map(({ setId }) => setId),
+    scores: observation.public.scores,
+    lockedSet,
+  }
+}
+
+function memoryDraw(stream: RandomStream, revision: number) {
+  return (_revision: number, code: number) => {
+    const sub = Math.floor(code / 8)
+    const word = code % 8
+    return stream.words(word + 1, revision, sub)[word]
+  }
+}
+
+function policyMemoryOf(
+  state: SeatMemoryState,
+  cursor: number,
+  awarded: number,
+): {
+  memory: PolicyMemory
+  pacing: ReturnType<typeof buildMemoryView>['pacing']
+} {
+  const view = buildMemoryView(state.entries, cursor, awarded)
+  return {
+    pacing: view.pacing,
+    memory: {
+      publicEvents: state.entries.flatMap((entry) =>
+        entry.channel === 'public'
+          ? [
+              {
+                eventIndex: entry.eventIndex,
+                event: entry.event,
+                cardCountChanges: entry.cardCountChanges,
+                eventsAgo: cursor - entry.eventIndex,
+              },
+            ]
+          : [],
+      ),
+      ownEvents: state.entries.flatMap((entry) =>
+        entry.channel === 'private'
+          ? [
+              {
+                afterEventIndex: entry.afterEventIndex,
+                event: entry.event,
+                seatEventIndex: entry.seatEventIndex,
+                eventsAgo: cursor - entry.afterEventIndex,
+              },
+            ]
+          : [],
+      ),
+    },
+  }
+}
+
 export function playGame(
   request: GameRequest,
   options: PlayOptions = {},
@@ -158,6 +254,7 @@ export function playGame(
   const roster = options.policyFor
     ? null
     : drawRoster(config.rosterMix, stream('roster'))
+  const ratings = ratingsFor(config, stream('difficulty'))
   const seats = SEATS.map((seat) => ({
     ...seat,
     policy:
@@ -165,8 +262,11 @@ export function playGame(
       (options.policyFor as (playerId: PlayerId) => Policy)(seat.playerId),
     policyStream: stream('policy', seat.seatIndex),
     waitStream: stream('wait', seat.seatIndex),
+    memoryStream: stream('memory', seat.seatIndex),
+    rating: ratings[seat.seatIndex],
     decisions: 0,
     ownEvents: [] as PolicyMemory['ownEvents'][number][],
+    memory: emptyMemory(config.memoryConfigId, ratings[seat.seatIndex]),
   }))
   const timing = SEATS.map((seat) => stream('timing', seat.seatIndex))
 
@@ -215,6 +315,32 @@ export function playGame(
         deepFreeze(structuredClone({ afterEventIndex: 0, event })),
       )
   }
+  const opening = publicEvents[0]
+  for (const seat of seats) {
+    const observation = getPlayerObservation(state, seat.playerId, now)
+    const own = seat.ownEvents[0]
+    seat.memory = applyBatch(
+      seat.memory,
+      {
+        revision: 0,
+        publicEvent: publicEvidence(
+          0,
+          opening.event as never,
+          opening.cardCountChanges,
+          0,
+        ),
+        privateEvents: own
+          ? [privateEvidence(0, 0, own.event as never, 0)]
+          : [],
+      },
+      factsFrom(observation, seat.seatIndex),
+      memoryDraw(seat.memoryStream, 0),
+      config.memory,
+      seat.playerId,
+    )
+  }
+
+  let pendingActorMemory: ReplayStep['actorMemory'] = null
 
   function apply(
     command: Command,
@@ -243,6 +369,7 @@ export function playGame(
       randomWords: words.slice(0, result.randomWordsConsumed),
       trigger: deadline ? 'deadline' : 'player',
       actionProbability,
+      actorMemory: pendingActorMemory,
       turns,
       expiryCause,
       automaticResult,
@@ -268,6 +395,45 @@ export function playGame(
           ),
         )
     }
+    const latest = publicEvents[publicEvents.length - 1]
+    for (const seat of seats) {
+      const observation = getPlayerObservation(state, seat.playerId, now)
+      const privateIndex = seat.memory.nextPrivateIndex
+      seat.memory = applyBatch(
+        seat.memory,
+        {
+          revision: state.revision,
+          publicEvent: publicEvidence(
+            latest.eventIndex,
+            latest.event as never,
+            latest.cardCountChanges,
+            seat.memory.requestCount +
+              (latest.event.kind === 'request_resolved' ? 1 : 0),
+          ),
+          privateEvents:
+            known && actor.kind === 'player' && actor.playerId === seat.playerId
+              ? [
+                  privateEvidence(
+                    privateIndex,
+                    state.revision,
+                    known as never,
+                    seat.memory.requestCount +
+                      (latest.event.kind === 'request_resolved' ? 1 : 0),
+                  ),
+                ]
+              : [],
+        },
+        factsFrom(
+          observation.public.phase.kind === 'finished'
+            ? { ...observation, ownHand: observation.ownHand }
+            : observation,
+          seat.seatIndex,
+        ),
+        memoryDraw(seat.memoryStream, state.revision),
+        config.memory,
+        seat.playerId,
+      )
+    }
   }
 
   while (!isGameFinished(state) && steps.length < config.transitionLimit) {
@@ -288,6 +454,7 @@ export function playGame(
     })
     const waits: OtherTurn[] = []
     const waitChance = config.waitPerMille[kind]
+    pendingActorMemory = null
     let acted: {
       readonly playerId: PlayerId
       readonly atMs: number
@@ -302,16 +469,21 @@ export function playGame(
       const decision = seat.decisions
       seat.decisions += 1
       // The policy gets a private copy, what it remembers and its own stream.
+      const seen = policyMemoryOf(
+        seat.memory,
+        view.revision,
+        view.awardedSets.length,
+      )
       const chosen = seat.policy.decide(
         Object.freeze({
           observation: deepFreeze(structuredClone(observation)),
-          memory: Object.freeze({
-            publicEvents: Object.freeze(publicEvents.slice()),
-            ownEvents: Object.freeze(seat.ownEvents.slice()),
-          }),
+          memory: deepFreeze(seen.memory),
           random: seat.policyStream.source(decision),
+          rating: seat.rating,
+          pacing: seen.pacing,
         }),
       )
+      const snapshot = snapshotOf(seat.memory)
       const held = seat.waitStream.source(decision).int(1000) < waitChance
       if (chosen === null || held) {
         waits.push({
@@ -319,9 +491,11 @@ export function playGame(
           disposition: 'WAIT',
           atMs,
           probability: chosen === null ? 1 : waitChance / 1000,
+          memory: snapshot,
         })
         continue
       }
+      pendingActorMemory = snapshot
       acted = {
         playerId,
         atMs,
@@ -353,6 +527,7 @@ export function playGame(
               : 'OVERRUN',
           atMs: null,
           probability: null,
+          memory: null,
         }
       })
     const envelope = {
@@ -401,7 +576,9 @@ export function playGame(
         seatId: SEAT_IDS[index],
         policyId: seat.policy.id,
         informationRegime: 'authorized',
-        ...FULL_HISTORY,
+        difficulty: seat.rating,
+        memoryConfigId: config.memoryConfigId,
+        capacity: capacityFor(seat.rating),
       })),
       init: {
         seats: SEATS,

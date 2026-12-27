@@ -77,7 +77,7 @@ An action chosen with full memory is not a demonstration for a low-memory agent.
 
 ## 5. Memory and difficulty
 
-**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it.
+**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. Training code is unchanged until the dataset and training owners agree the `/2` contract.
 
 - V1 uses symbolic beliefs to bootstrap generation. V2 will use neural beliefs, as AI.md intends. V1 does not limit the final design.
 - Record the memory configuration and provider version for every dataset and checkpoint.

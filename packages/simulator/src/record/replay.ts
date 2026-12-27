@@ -25,6 +25,8 @@ export interface Versions {
   readonly generatorSourceHash: string
   readonly streamVersion: string
   readonly nodeVersion: string
+  readonly memoryVersion: string
+  readonly beliefProvider: string
 }
 
 export interface ReplayStep {
@@ -35,6 +37,11 @@ export interface ReplayStep {
   readonly trigger: 'player' | 'deadline'
   /** Chance the policy gave this action. Null for deadlines or if undefined. */
   readonly actionProbability: number | null
+  /** Retention used by the acting policy. Null for a deadline. */
+  readonly actorMemory: {
+    readonly public: 'all' | readonly number[]
+    readonly own: 'all' | readonly number[]
+  } | null
   /** The other seats that had a turn: waits by time, then by seat. */
   readonly turns: readonly OtherTurn[]
   /** Why the deadline passed and what the engine then did. Null for players. */
@@ -83,6 +90,95 @@ export type ReplayResult =
   | { readonly ok: true; readonly state: GameState }
   | { readonly ok: false; readonly failure: string }
 
+function snapshotProblem(
+  row: ReplayRow,
+  stepIndex: number,
+  step: ReplayStep,
+): string | null {
+  const seen = new Map<string, { public: Set<number>; own: Set<number> }>()
+  const check = (
+    seatId: string,
+    snapshot: ReplayStep['actorMemory'],
+    asked: boolean,
+  ): string | null => {
+    const seat = row.roster.find((entry) => entry.seatId === seatId)
+    if (!seat)
+      return `game ${row.gameId} step ${stepIndex} seat ${seatId}: missing roster`
+    if (!asked) {
+      return snapshot === null
+        ? null
+        : `game ${row.gameId} step ${stepIndex} seat ${seatId}: unexpected snapshot`
+    }
+    if (!snapshot) {
+      return `game ${row.gameId} step ${stepIndex} seat ${seatId}: missing snapshot`
+    }
+    const rating100 = seat.difficulty === 100
+    if (
+      (snapshot.public === 'all') !== rating100 ||
+      (snapshot.own === 'all') !== rating100
+    ) {
+      return `game ${row.gameId} step ${stepIndex} seat ${seatId}: wrong all marker`
+    }
+    if (snapshot.public !== 'all') {
+      for (const [position, index] of snapshot.public.entries()) {
+        if (index > stepIndex) {
+          return `game ${row.gameId} step ${stepIndex} seat ${seatId}: future entry p:${index}`
+        }
+        if (position > 0 && index <= snapshot.public[position - 1]) {
+          return `game ${row.gameId} step ${stepIndex} seat ${seatId}: public order`
+        }
+      }
+    }
+    if (snapshot.own !== 'all') {
+      for (const [position, index] of snapshot.own.entries()) {
+        if (position > 0 && index <= snapshot.own[position - 1]) {
+          return `game ${row.gameId} step ${stepIndex} seat ${seatId}: private order`
+        }
+      }
+      const capacity = seat.capacity
+      const size =
+        (snapshot.public === 'all' ? 0 : snapshot.public.length) +
+        snapshot.own.length
+      if (capacity !== null && size > capacity) {
+        return `game ${row.gameId} step ${stepIndex} seat ${seatId}: capacity exceeded`
+      }
+    }
+    const previous = seen.get(seatId) ?? {
+      public: new Set<number>(),
+      own: new Set<number>(),
+    }
+    const currentPublic = new Set(
+      snapshot.public === 'all' ? [] : snapshot.public,
+    )
+    const currentOwn = new Set(snapshot.own === 'all' ? [] : snapshot.own)
+    if (snapshot.public !== 'all') {
+      for (const index of previous.public) {
+        if (!currentPublic.has(index)) {
+          // disappeared; remember it cannot return
+        }
+      }
+    }
+    seen.set(seatId, {
+      public: new Set([...previous.public, ...currentPublic]),
+      own: new Set([...previous.own, ...currentOwn]),
+    })
+    return null
+  }
+
+  if (step.command.actor.kind === 'player') {
+    const problem = check(step.command.actor.playerId, step.actorMemory, true)
+    if (problem) return problem
+  } else if (step.actorMemory !== null) {
+    return `game ${row.gameId} step ${stepIndex}: deadline stored a snapshot`
+  }
+  for (const turn of step.turns) {
+    const asked = turn.disposition === 'WAIT'
+    const problem = check(turn.seatId, turn.memory, asked)
+    if (problem) return problem
+  }
+  return null
+}
+
 export function verifyReplay(row: ReplayRow): ReplayResult {
   const fail = (failure: string): ReplayResult => ({ ok: false, failure })
   try {
@@ -118,6 +214,8 @@ export function verifyReplay(row: ReplayRow): ReplayResult {
     if (step.trigger !== trigger) return fail(`step ${index}: wrong trigger`)
     const problem = turnProblem(state, step)
     if (problem) return fail(`step ${index}: ${problem}`)
+    const memoryProblem = snapshotProblem(row, index, step)
+    if (memoryProblem) return fail(memoryProblem)
     const automatic =
       trigger === 'deadline' ? automaticResultOf(result.events) : null
     if (step.automaticResult !== automatic) {

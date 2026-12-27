@@ -2,7 +2,7 @@
 
 Offline, deterministic Literature games for the synthetic dataset. The game engine is the only authority on rules. Design: [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md).
 
-Phases 1 to 3 cover random and heuristic agents, simulated thinking times, all seven dataset tables, and the actor loader. The tables are defined in [DATASET.md](../../docs/DATASET.md).
+Phases 1 to 4 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, and the actor loader. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100.
 
 ## Commands
 
@@ -21,6 +21,9 @@ npm run simulate -- replay --in datasets/dev --game <gameId>
 
 # One policy in every seat, instead of the default mix.
 npm run simulate -- generate --out datasets/random --games 100 --policy random-legal
+
+# A fixed memory rating. The default is 100, which keeps every authorized event.
+npm run simulate -- generate --out datasets/forgetful --games 100 --difficulty 40
 
 # Reach more deadlines: a seat waits 100 times in 1,000 decisions.
 npm run simulate -- generate --out datasets/slow --games 100 --wait-per-mille 100

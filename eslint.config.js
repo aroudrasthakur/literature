@@ -135,7 +135,7 @@ export default tseslint.config(
           patterns: [
             {
               regex:
-                '^(?!\\./(actor|ego)\\.ts$|\\.\\./record/schema\\.ts$|@literature/game-engine/client$)',
+                '^(?!\\./(actor|ego)\\.ts$|\\.\\./record/schema\\.ts$|\\.\\./memory/view\\.ts$|@literature/game-engine/client$)',
               message:
                 'Only the row schemas and @literature/game-engine/client are allowed here.',
             },

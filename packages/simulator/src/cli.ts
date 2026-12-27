@@ -15,6 +15,7 @@ const HELP = `Literature synthetic game generator
   generate --out <dir> [--games N] [--workers N] [--corpus name]
            [--seed <64 hex>] [--config <file.json>] [--transition-limit N]
            [--policy name] [--wait-per-mille N] [--shards N]
+           [--difficulty N]
   replay   --in <dir> [--game <gameId>] [--workers N]
   stats    --in <dir>
 
@@ -59,6 +60,7 @@ async function main(): Promise<number> {
       'wait-per-mille': { type: 'string' },
       'transition-limit': { type: 'string' },
       shards: { type: 'string' },
+      difficulty: { type: 'string' },
       help: { type: 'boolean' },
     },
   })
@@ -77,6 +79,10 @@ async function main(): Promise<number> {
       rosterMix: values.policy && [{ weight: 1, seats: [values.policy] }],
       transitionLimit: number(values['transition-limit']),
       shards: number(values.shards),
+      difficulty:
+        values.difficulty === undefined
+          ? undefined
+          : { kind: 'fixed', rating: number(values.difficulty) },
     }
     const config = resolveConfig({
       ...fromFile,

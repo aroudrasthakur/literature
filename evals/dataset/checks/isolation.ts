@@ -63,6 +63,7 @@ const ALLOWED_FIELDS = new Set([
   ...['difficulty', 'remainingMs', 'ownHand', 'legalActions', 'table'],
   ...['history', 'privateHistory', 'phase', 'cardCounts', 'scores'],
   ...['awardedSets', 'latestRequest', 'own', 'opponent', 'eventsAgo', 'msAgo'],
+  ...['missingLater', 'requestsAgo', 'pacing', 'known', 'events'],
   ...['event', 'cardCountChanges', 'kind', 'cardId', 'cards', 'setId'],
   ...['eligibleSetIds', 'fixedSelfCards', 'outcome', 'mode', 'method'],
   ...['purpose', 'round', 'votes', 'remainingQuestionMs', 'canVote'],

@@ -1,8 +1,8 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.5 (Phase 3)  
+**Version:** 0.6 (Phase 4)  
 **Date:** 2026-12-27  
-**Status:** Phases 1 to 3 implemented: streams, runner, all seven tables, the actor loader, simulated timing, dispositions, and random and heuristic policies. Later phases are design only.  
+**Status:** Phases 1 to 4 implemented: streams, runner, tables, loader, timing, dispositions, policies, and adaptive memory. Scenario generation remains later work.  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -154,7 +154,7 @@ In probe runs, prompt heuristic agents never reached a question timeout or turn 
 
 Policies receive a `PlayerObservation`, their own memory and their own random stream. They get no seed, provenance, tag, opponent identity or engine state.
 
-The memory holds the public events and the seat's own private events, in the form that `public_events` and `seat_events` store them, without times. Until Phase 4 it is complete. The heuristics refuse a memory with gaps, because their exclusions are only sound without them.
+The memory holds the public events and the seat's own private events, in the form that `public_events` and `seat_events` store them, without times. Rating 100 keeps every authorized event. Lower ratings forget by the versioned hazard and capacity rules. Heuristics rebuild beliefs from whatever remains, using the current hand and the visible latest request first.
 
 ### 7.1 Heuristics
 
@@ -197,10 +197,10 @@ Each deal is played twice with the two teams' policies exchanged. With one polic
 
 This implements the memory architecture in AI.md in stages. It does not replace it.
 
-| Version | Belief provider                                                          | Status                                                    |
-| ------- | ------------------------------------------------------------------------ | --------------------------------------------------------- |
-| V1      | Deterministic symbolic deduction with heuristic confidence and relevance | Approved as a bootstrap. Formulas in 8.4 are **Proposed** |
-| V2      | Neural ownership beliefs and confidence-aware memory                     | **Deferred**. The V1 interface must accept it unchanged   |
+| Version | Belief provider                                                          | Status                                                  |
+| ------- | ------------------------------------------------------------------------ | ------------------------------------------------------- |
+| V1      | Deterministic symbolic deduction with heuristic confidence and relevance | Implemented as the Phase 4 experimental defaults        |
+| V2      | Neural ownership beliefs and confidence-aware memory                     | **Deferred**. The V1 interface must accept it unchanged |
 
 ### 8.2 Interface
 

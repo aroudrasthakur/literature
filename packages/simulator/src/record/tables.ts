@@ -110,6 +110,10 @@ export function deriveTables(
     seatId: string,
     eventCursor: number,
     atMs: number,
+    retainedMemory: {
+      readonly public: 'all' | readonly number[]
+      readonly own: 'all' | readonly number[]
+    },
   ): string {
     const seat = seatEntry(seatId)
     if (view.phase.kind === 'finished') throw new Error('game is over')
@@ -128,9 +132,8 @@ export function deriveTables(
           remainingMs: view.phase.deadline.expiresAtMs - atMs,
           difficulty: seat.difficulty,
           memoryConfigId: seat.memoryConfigId,
-          // Adaptive memory (Phase 4) will list retained indices here.
-          retainedEvents: 'all',
-          retainedSeatEvents: 'all',
+          retainedEvents: retainedMemory.public,
+          retainedSeatEvents: retainedMemory.own,
         },
         'actor_inputs',
       ),
@@ -167,13 +170,20 @@ export function deriveTables(
       return { ...base, seatId, policyId, informationRegime }
     }
 
-    for (const { seatId, disposition, atMs, probability } of step.turns) {
+    for (const {
+      seatId,
+      disposition,
+      atMs,
+      probability,
+      memory,
+    } of step.turns) {
       if (atMs === null) continue
+      if (!memory) throw new Error('a wait is missing its memory snapshot')
       behavior.push(
         behaviorRow(
           {
             ...turnBase(seatId),
-            decisionId: addDecision(seatId, eventCursor, atMs),
+            decisionId: addDecision(seatId, eventCursor, atMs, memory),
             disposition,
             action: null,
             actionProbability: probability,
@@ -188,7 +198,15 @@ export function deriveTables(
         behaviorRow(
           {
             ...turnBase(actor.playerId),
-            decisionId: addDecision(actor.playerId, eventCursor, step.nowMs),
+            decisionId: addDecision(
+              actor.playerId,
+              eventCursor,
+              step.nowMs,
+              step.actorMemory ??
+                (() => {
+                  throw new Error('an action is missing its memory snapshot')
+                })(),
+            ),
             disposition: 'ACT',
             action,
             actionProbability: step.actionProbability,

@@ -118,7 +118,11 @@ export async function verifyDataset(
   ) as { config: { splitSalt: string } }
 
   const failures: string[] = []
-  if (manifest.schemaVersion !== DATASET_SCHEMA) {
+  if (manifest.schemaVersion === 'literature-dataset/1') {
+    failures.push(
+      'manifest is literature-dataset/1; this reader expects literature-dataset/2',
+    )
+  } else if (manifest.schemaVersion !== DATASET_SCHEMA) {
     failures.push(`manifest is not ${DATASET_SCHEMA}`)
   }
   const shards = shardCountOf(directory)

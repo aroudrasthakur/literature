@@ -7,7 +7,9 @@ import { sha256Hex } from './record/canonical.ts'
 import type { Versions } from './record/replay.ts'
 import { STREAM_VERSION } from './rng/streams.ts'
 
-export const GENERATOR_VERSION = '0.3.0'
+export const GENERATOR_VERSION = '0.4.0'
+export const MEMORY_VERSION = 'symbolic-v1'
+export const BELIEF_PROVIDER = 'symbolic/1'
 
 /** Hash of the TypeScript sources, independent of checkout line endings. */
 function sourceHash(directory: string): string {
@@ -53,5 +55,7 @@ export function collectVersions(): Versions {
     generatorSourceHash: sourceHash(generator),
     streamVersion: STREAM_VERSION,
     nodeVersion: process.versions.node,
+    memoryVersion: MEMORY_VERSION,
+    beliefProvider: BELIEF_PROVIDER,
   }
 }

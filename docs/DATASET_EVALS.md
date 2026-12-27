@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.4 (Phase 3)  
+**Version:** 0.5 (Phase 4)  
 **Date:** 2026-12-27  
-**Status:** Phase 1 to 3 checks are implemented. Later checks are design only and report as not run.  
+**Status:** Phase 1 to 4 checks are implemented. Scenario checks remain later work and report as not run.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.

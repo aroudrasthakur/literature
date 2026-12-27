@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.4 (Phase 3)  
+**Version:** 0.5 (Phase 4)  
 **Date:** 2026-12-27  
-**Status:** All seven tables, the actor loader and every disposition are implemented (Phases 2 and 3). Adaptive memory is design only.  
+**Status:** All seven tables, the actor loader, dispositions and adaptive memory snapshots are implemented. Production generation still needs an agreed training contract.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -77,7 +77,7 @@ Shards are assigned by a hash of the game ID. File names, shard numbers and row 
 
 ## 4. Table definitions
 
-Every row has `schemaVersion`, which is `literature-dataset/1`, and `gameId`. **Approved.** Seats are named A1, B1, A2, B2, A3 and B3, in table order; the letter is the team. **Approved.** Card IDs, set IDs and seat order follow the engine's canonical catalog. Times are integer milliseconds on the logical clock.
+Every row has `schemaVersion`, which is `literature-dataset/2`, and `gameId`. **Approved.** Seats are named A1, B1, A2, B2, A3 and B3, in table order; the letter is the team. **Approved.** Card IDs, set IDs and seat order follow the engine's canonical catalog. Times are integer milliseconds on the logical clock.
 
 ### 4.1 `public_events`
 
@@ -133,7 +133,7 @@ History is stored by reference. Embedding it in every decision cost 4.9 MB per g
 
 The current public view stays available whatever is retained. A remembered event gives its content and its card count changes, not its old view, because an old view repeats the request before it.
 
-Until Phase 4 every decision keeps all events: difficulty 100 and `full-history/1`.
+Rating 100 keeps every authorized event and stores `'all'`. Lower ratings store the exact retained indices used for that decision. `full-history/1` remains a Phase 3 identifier only.
 
 ### 4.4 `behavior`
 

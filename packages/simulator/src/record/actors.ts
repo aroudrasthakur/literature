@@ -44,6 +44,11 @@ export interface OtherTurn {
   readonly atMs: number | null
   /** Chance of waiting, or null when the policy was not asked. */
   readonly probability: number | null
+  /** Decision-time retention. Null when the policy was not asked. */
+  readonly memory: {
+    readonly public: 'all' | readonly number[]
+    readonly own: 'all' | readonly number[]
+  } | null
 }
 
 export type ExpiryCause = 'wait' | 'overrun' | 'no_legal_action' | 'mixed'

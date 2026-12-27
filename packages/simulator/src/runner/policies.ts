@@ -23,8 +23,14 @@ export type RosterRule =
   | {
       readonly weight: number
       readonly teams: readonly [string, string]
+      readonly difficulty?: unknown
+      readonly teamRatings?: readonly [number, number]
     }
-  | { readonly weight: number; readonly seats: readonly string[] }
+  | {
+      readonly weight: number
+      readonly seats: readonly string[]
+      readonly difficulty?: unknown
+    }
 
 export function policyNames(rule: RosterRule): readonly string[] {
   return 'teams' in rule ? rule.teams : rule.seats

@@ -163,14 +163,12 @@ describe('ownership reasoning', () => {
     CARDS.forEach((_, card) => assert.equal(chance[card][2], 0))
   })
 
-  it('refuses a memory with gaps', () => {
+  it('rebuilds beliefs from a memory with gaps', () => {
     const { calls } = recorded(POLICIES['heuristic-balanced'], 0)
     const { observation, memory } = calls[5].input
     const publicEvents = memory.publicEvents.filter((_, index) => index !== 2)
-    assert.throws(
-      () => deduce(observation, { ...memory, publicEvents }, 'full'),
-      /complete memory/,
-    )
+    const beliefs = deduce(observation, { ...memory, publicEvents }, 'full')
+    assert.equal(beliefs.chance.length, 54)
   })
 })
 

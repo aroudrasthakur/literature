@@ -62,7 +62,7 @@ export function schemaFailures({ replay, tables }: Game) {
         faults += 1
         if (accepts(candidate)) failures.push(`${table}: accepts ${name}`)
       }
-      for (const version of ['literature-dataset/2', 1, undefined]) {
+      for (const version of ['literature-dataset/1', 1, undefined]) {
         reject(
           `version ${version}`,
           changedAt(row, [], (target) => (target.schemaVersion = version)),

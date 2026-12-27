@@ -33,6 +33,7 @@ import {
 import { auditInParallel } from './checks/audit.ts'
 import { sampleGames } from './checks/isolation.ts'
 import { missedLeaks, PLANTED_LEAKS } from './checks/leaks.ts'
+import { memoryFailures } from './checks/memory.ts'
 import { playMatch } from './checks/strength.ts'
 import type { MatchReport } from './checks/strength.ts'
 import { schemaFailures, splitFailures } from './checks/tables.ts'
@@ -80,10 +81,7 @@ interface CheckResult {
 const TRUNCATION_LIMIT = 0.01
 
 /** Checks that belong to later phases. Listed so they never look passed. */
-const LATER = [
-  ['Memory behaviour', 4],
-  ['Scenario reachability and estimates', 5],
-] as const
+const LATER = [['Scenario reachability and estimates', 5]] as const
 
 async function main(): Promise<number> {
   const { values } = parseArgs({
@@ -355,6 +353,7 @@ async function main(): Promise<number> {
       }
       return { failures, detail }
     })
+    await check('Memory behaviour', async () => memoryFailures(TEST_SEED))
   } finally {
     rmSync(work, { recursive: true, force: true })
   }

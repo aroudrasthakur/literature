@@ -3,10 +3,22 @@
  * directory are passed separately and are not part of the configuration hash.
  */
 import type { PublicPhaseView } from '@literature/game-engine/client'
+import { DEFAULT_MEMORY, resolveMemory } from '../memory/config.ts'
+import type { MemoryCoefficients } from '../memory/config.ts'
 import { canonicalJson, sha256Hex } from '../record/canonical.ts'
 import { parseCorpus } from '../rng/streams.ts'
 import { POLICIES, policyNames } from './policies.ts'
 import type { RosterRule } from './policies.ts'
+
+export type DifficultyRule =
+  | { readonly kind: 'fixed'; readonly rating: number }
+  | {
+      readonly kind: 'per_game' | 'per_team' | 'per_seat'
+      readonly ratings: readonly {
+        readonly rating: number
+        readonly weight: number
+      }[]
+    }
 
 export type ActivePhaseKind = Exclude<PublicPhaseView['kind'], 'finished'>
 
@@ -35,6 +47,12 @@ export interface GenerationConfig {
   readonly shards: number
   /** Fixes which split a deal group belongs to. Restricted. */
   readonly splitSalt: string
+  /** Global memory-rating rule. Default is fixed 100. */
+  readonly difficulty: DifficultyRule
+  /** Every forgetting coefficient. Hashed into memoryConfigId. */
+  readonly memory: MemoryCoefficients
+  /** `symbolic-v1/<hash>`. Derived; not an independent setting. */
+  readonly memoryConfigId: string
 }
 
 /** The same value for every phase. */
@@ -90,6 +108,9 @@ export const DEFAULT_CONFIG: GenerationConfig = {
   },
   shards: 1,
   splitSalt: 'literature',
+  difficulty: { kind: 'fixed', rating: 100 },
+  memory: DEFAULT_MEMORY,
+  memoryConfigId: `symbolic-v1/${sha256Hex(canonicalJson(DEFAULT_MEMORY)).slice(0, 16)}`,
 }
 
 function integer(name: string, value: unknown, min: number, max: number) {
@@ -116,8 +137,20 @@ function checkRosterMix(mix: readonly RosterRule[]): void {
   for (const rule of mix as readonly RosterRule[]) {
     integer('rosterMix weight', rule.weight, 1, 1_000_000)
     const names = policyNames(rule)
-    if (Object.keys(rule).length !== 2 || !Array.isArray(names)) {
+    const keys = Object.keys(rule)
+    if (
+      !keys.includes('weight') ||
+      (!keys.includes('teams') && !keys.includes('seats')) ||
+      !Array.isArray(names)
+    ) {
       throw new Error('A rosterMix entry needs a weight and teams or seats')
+    }
+    for (const key of keys) {
+      if (
+        !['weight', 'teams', 'seats', 'difficulty', 'teamRatings'].includes(key)
+      ) {
+        throw new Error(`Unknown rosterMix setting: ${key}`)
+      }
     }
     if ('teams' in rule ? names.length !== 2 : names.length === 0) {
       throw new Error('teams needs two policies, seats at least one')
@@ -131,10 +164,46 @@ function checkRosterMix(mix: readonly RosterRule[]): void {
 }
 
 export type ConfigOverrides = Partial<
-  Omit<GenerationConfig, 'waitPerMille' | 'thinkingTimeMs'>
+  Omit<
+    GenerationConfig,
+    'waitPerMille' | 'thinkingTimeMs' | 'memory' | 'memoryConfigId'
+  >
 > & {
   readonly waitPerMille?: Partial<GenerationConfig['waitPerMille']>
   readonly thinkingTimeMs?: Partial<GenerationConfig['thinkingTimeMs']>
+  readonly memory?: Partial<MemoryCoefficients>
+}
+
+function checkRating(name: string, rating: unknown): void {
+  integer(name, rating, 0, 100)
+}
+
+function checkDifficulty(rule: DifficultyRule): void {
+  if (rule.kind === 'fixed') {
+    checkRating('difficulty rating', rule.rating)
+    return
+  }
+  if (
+    rule.kind !== 'per_game' &&
+    rule.kind !== 'per_team' &&
+    rule.kind !== 'per_seat'
+  ) {
+    throw new Error('Unknown difficulty rule')
+  }
+  if (!Array.isArray(rule.ratings) || rule.ratings.length === 0) {
+    throw new Error('difficulty ratings must be a non-empty list')
+  }
+  const seen = new Set<number>()
+  for (const entry of rule.ratings) {
+    checkRating('difficulty rating', entry.rating)
+    integer('difficulty weight', entry.weight, 1, 1_000_000)
+    if (seen.has(entry.rating)) throw new Error('duplicate difficulty rating')
+    seen.add(entry.rating)
+  }
+}
+
+export function memoryConfigIdOf(memory: MemoryCoefficients): string {
+  return `symbolic-v1/${sha256Hex(canonicalJson(memory)).slice(0, 16)}`
 }
 
 export function resolveConfig(
@@ -147,6 +216,7 @@ export function resolveConfig(
     DEFAULT_CONFIG.thinkingTimeMs,
   )
   knownKeys('wait', overrides.waitPerMille ?? {}, DEFAULT_CONFIG.waitPerMille)
+  const memory = resolveMemory(overrides.memory)
   const config: GenerationConfig = {
     ...DEFAULT_CONFIG,
     ...overrides,
@@ -158,6 +228,8 @@ export function resolveConfig(
       ...DEFAULT_CONFIG.thinkingTimeMs,
       ...overrides.thinkingTimeMs,
     },
+    memory,
+    memoryConfigId: memoryConfigIdOf(memory),
   }
   parseCorpus(config.corpus)
   integer('games', config.games, 1, 10_000_000)
@@ -165,6 +237,7 @@ export function resolveConfig(
   integer('startTimeMs', config.startTimeMs, 0, 2 ** 40)
   integer('overrunPerMille', config.overrunPerMille, 0, 1000)
   checkRosterMix(config.rosterMix)
+  checkDifficulty(config.difficulty)
   integer('shards', config.shards, 1, 1024)
   if (typeof config.splitSalt !== 'string' || !config.splitSalt.length) {
     throw new Error('splitSalt must be text')

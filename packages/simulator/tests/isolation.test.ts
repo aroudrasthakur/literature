@@ -37,7 +37,9 @@ describe('what a policy receives', () => {
       assert.deepEqual(Object.keys(input).sort(), [
         'memory',
         'observation',
+        'pacing',
         'random',
+        'rating',
       ])
       const row = tables.actor_inputs[next]
       assert.deepEqual(Object.keys(input.random), ['int'])
@@ -59,6 +61,7 @@ describe('what a policy receives', () => {
               eventIndex,
               event,
               cardCountChanges,
+              eventsAgo: row.eventCursor - eventIndex,
             })),
         ),
       )
@@ -70,7 +73,12 @@ describe('what a policy receives', () => {
               ({ seatId, afterEventIndex }) =>
                 seatId === row.seatId && afterEventIndex <= row.eventCursor,
             )
-            .map(({ afterEventIndex, event }) => ({ afterEventIndex, event })),
+            .map(({ afterEventIndex, event, seatEventIndex }) => ({
+              afterEventIndex,
+              event,
+              seatEventIndex,
+              eventsAgo: row.eventCursor - afterEventIndex,
+            })),
         ),
       )
       next += 1
