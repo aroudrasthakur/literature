@@ -1,0 +1,425 @@
+# Literature — Synthetic Data Generator
+
+**Version:** 0.2 (Phase 0)  
+**Date:** 2026-12-26  
+**Status:** Design approved for documentation. No generator code exists yet.  
+**Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING.md](TRAINING.md), [AI.md](AI.md) (unapproved draft)
+
+The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
+
+## 1. Objective and limits
+
+Produce synthetic Literature games offline by driving the existing `@literature/game-engine` package.
+
+- Do not write a second rules implementation or change the engine.
+- Do not use Convex, external language models or neural networks in the initial generator.
+- Do not wait in real time.
+
+## 2. Location
+
+**Approved.** `packages/simulator` holds the generator and `evals/dataset` holds its evaluations. Both match the existing npm workspace patterns.
+
+```text
+packages/simulator/src/
+  rng/         named random streams
+  runner/      game loop, logical clock, worker pool
+  agents/      random, heuristic, scripted
+  memory/      evidence store, belief providers, forgetting
+  scenarios/   detectors, authored deals, branching, estimates
+  record/      public projection, seat events, labels, writers
+  loader/      allowlisted actor loader (reference implementation)
+  cli.ts
+evals/dataset/
+  configurations/  fixtures/  tests/  results/
+```
+
+`agents/` and `memory/` may import only `@literature/game-engine/client`, enforced by lint. That entry has no `GameState` or transition functions. Scenario code that needs hidden state stays in `scenarios/`.
+
+## 3. Game loop
+
+1. Create the initial state with `initializeGame`.
+2. Find the seats that may act from the public phase.
+3. Give each a thinking time from its timing stream.
+4. At the earliest time, build that seat's observation with `getPlayerObservation` and invoke its policy.
+5. Apply the action with `applyAction`, record the transition and update every seat's memory.
+6. If no seat acts before `getCurrentDeadline`, advance the clock to it and submit `TIMER_EXPIRED`.
+7. Stop at `isGameFinished`, or mark the game truncated at the transition limit.
+
+A policy's action is checked by the engine. A rejected action from a policy that chose from `legalActions` is a generator fault: discard the game and fail the run.
+
+Existing simulators always ask seats in the same order, so the lowest seat always acts first in votes and in the endgame. The generator must not repeat that.
+
+## 4. Randomness
+
+### 4.1 Finding: existing simulator tapes are biased
+
+`tapeFromSeed` in `packages/game-engine/sim/prng.ts` and `evals/game-engine/helpers/tape.ts` use the same 32-bit linear congruential generator. Results over 20,000 deals, all dealt by the real `initializeGame`:
+
+| Tape source                        | Mean chi-squared per card (about 5 expected) | Cards over limit (of 54) | Distinct low-bit draw tuples (about 14,970 expected) |
+| ---------------------------------- | -------------------------------------------- | ------------------------ | ---------------------------------------------------- |
+| Existing simulator tape            | 732.99                                       | 42                       | 32                                                   |
+| Existing eval tape                 | 732.99                                       | 42                       | 32                                                   |
+| Same generator, well-mixed seeds   | 739.04                                       | 44                       | 32                                                   |
+| Proposed streams (two seed ranges) | 4.90 and 5.02                                | 0                        | 14,938 and 15,010                                    |
+| Operating-system entropy (control) | 4.83                                         | 0                        | 15,048                                               |
+
+**Cause.** The engine maps a word to a bound with a remainder. For bounds of 2, 4, 8, 16 and 32 that uses only the word's lowest bits, and in this generator the lowest five bits depend only on the lowest five bits of the seed. Those five shuffle draws therefore take 32 joint values instead of 32,768.
+
+**What this means.**
+
+- The engine is not at fault. Its rejection sampling gives uniform deals from uniform words.
+- Choosing seeds differently does not help, as the third row shows.
+- Engine correctness results from these simulators still stand, but the variety of deals they covered is narrower than their game counts suggest.
+- The existing utilities are unchanged. Fixing them needs separate approval.
+
+The test is reproducible: see [DATASET_EVALS.md](DATASET_EVALS.md) section 5 and its appendix.
+
+### 4.2 Named streams
+
+**Approved:** a statistically validated, seeded generator with independent streams. **Proposed construction:** SHA-256 in counter mode, using `node:crypto`. It adds no dependency and Python can reproduce it with `hashlib`; one block was checked in both.
+
+```text
+key      = SHA-256("literature-rng/v1|<masterSeedHex>|<scope>|<index>|<stream>|<seat or ->")
+block(i) = SHA-256(key || uint64_be(i))        -> eight big-endian uint32 words
+```
+
+| Stream     | Scope      | Block position                         | Used for                            |
+| ---------- | ---------- | -------------------------------------- | ----------------------------------- |
+| `deal`     | Deal       | Sequential                             | Shuffle and starting player         |
+| `fallback` | Game       | Engine revision                        | Words passed to `applyAction`       |
+| `policy`   | Game, seat | Decision number                        | Policy choices                      |
+| `order`    | Game       | Engine revision                        | Ties between equal submission times |
+| `timing`   | Game, seat | Engine revision                        | Thinking times, overruns            |
+| `wait`     | Game, seat | Decision number                        | Configured waiting                  |
+| `memory`   | Game, seat | Event index, then retained event index | Forgetting                          |
+| `roster`   | Game       | Sequential                             | Policy and difficulty assignment    |
+| `id`       | Game       | Block 0, first 128 bits                | Opaque IDs                          |
+
+- The master seed is 256 random bits written as hex. A short number would let anyone recover the seed from an ID by guessing.
+- Positions are tied to events, not to how many draws came before. One extra draw in one place cannot shift another, and branches of a game stay comparable.
+- Bounded integers use the same rejection sampling as the engine.
+- Results must not depend on worker count or scheduling.
+
+## 5. Logical time
+
+**Approved:** seeded thinking times on a deterministic logical clock. The existing simulators advance time only at deadlines, so remaining time never varies when a seat acts.
+
+Thinking time is drawn **before** the observation is built, and the policy sees the observation at its submission time. After any accepted action, every seat that can still act draws a new thinking time from that moment.
+
+To keep time from carrying private information, the distribution:
+
+- Depends only on the public phase kind and the public time remaining.
+- Is the same for every policy, difficulty, seat and scenario. Different speeds would identify a policy.
+- Never depends on the hand, the number of legal actions, the chosen action, confidence, compute time or hidden state.
+
+Sampling uses integer lookup tables. `Math.exp` and `Math.log` may differ between JavaScript versions.
+
+| Phase                | Median | Range within the phase limit |
+| -------------------- | ------ | ---------------------------- |
+| `question`           | 6,000  | 500 to 27,000 ms             |
+| `set_selection`      | 3,000  | 500 to 9,000 ms              |
+| `assignment`         | 15,000 | 1,000 to 54,000 ms           |
+| `teammate_selection` | 5,000  | 500 to 27,000 ms             |
+| Voting               | 8,000  | 500 to 54,000 ms             |
+| `endgame_idle`       | 6,000  | 500 to 27,000 ms             |
+
+These values are a **Default**. When less time remains than the range allows, scale the range to the remaining time. Overruns are drawn separately at 1% (**Default**).
+
+A later human-like model in which hard decisions take longer would be a real signal at the table. It is **Deferred** and would need its own dataset version.
+
+## 6. Waiting
+
+`WAIT` and the other dispositions are defined in [DATASET.md](DATASET.md) section 6.
+
+- In phases with one actor, `WAIT` holds until the deadline.
+- In voting and endgame phases, `WAIT` holds until the next public event, when the seat may reconsider.
+- Initial policies wait at a configured rate: 1% in single-actor phases and 5% in voting (**Default**). The draw does not look at the hand.
+- A learned policy may later wait for strategic reasons, as a human could.
+
+In probe runs, prompt heuristic agents never reached a question timeout or turn vote. Configured waits and overruns are how natural games reach those phases.
+
+## 7. Policies
+
+| Policy    | Information         | Purpose                                                             |
+| --------- | ------------------- | ------------------------------------------------------------------- |
+| Random    | Authorized          | Diversity and baseline. Never an imitation target                   |
+| Heuristic | Authorized + memory | Competent play at several skill settings                            |
+| Scripted  | Declared per script | Scenario construction. Marked `privileged` if it reads hidden state |
+| Trained   | Authorized + memory | **Deferred**                                                        |
+
+Policies receive a `PlayerObservation`, their own memory and their own random stream. They get no seed, provenance, tag, opponent identity or engine state.
+
+**Heuristics must make progress.** The rules allow endless requesting. In probe runs, a policy that declared only at 95% confidence hit an 800-transition limit in 14% of games; at 60% it was under 1%. Policies must lower their declaration threshold using observable progress, such as events since the last settled set. Do not add a rule to end games.
+
+## 8. Memory
+
+### 8.1 Approach
+
+**Approved.** One TypeScript implementation serves the generator, evaluation and later inference. Python reads its output and does not reimplement it.
+
+This implements the memory architecture in AI.md in stages. It does not replace it.
+
+| Version | Belief provider                                                          | Status                                                    |
+| ------- | ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| V1      | Deterministic symbolic deduction with heuristic confidence and relevance | Approved as a bootstrap. Formulas in 8.4 are **Proposed** |
+| V2      | Neural ownership beliefs and confidence-aware memory                     | **Deferred**. The V1 interface must accept it unchanged   |
+
+### 8.2 Interface
+
+**Proposed.** The store never calls a provider. It receives a finished snapshot, so a V2 provider can run in another process without changing the store.
+
+```ts
+interface RetainedEntry {
+  readonly eventIndex: number
+  readonly evidence: AuthorizedEvidence // from public_events or own seat_events
+}
+
+interface SeatMemoryState {
+  readonly configId: string
+  readonly lastEventIndex: number
+  readonly entries: readonly RetainedEntry[]
+}
+
+interface BeliefSnapshot {
+  readonly providerId: string
+  readonly providerVersion: string
+  readonly constraints: OwnershipConstraints // 54 x 6: confirmed, possible, impossible
+  readonly ownership: OwnershipEstimate | null // 54 x 6, with a calibrated flag
+  readonly setControl: readonly SetControl[] // status, plus joint probability or null
+  readonly entryConfidence: readonly EntryConfidence[]
+}
+
+interface BeliefProvider {
+  readonly id: string
+  readonly version: string
+  reconstruct(input: {
+    readonly observation: PlayerObservation
+    readonly retained: readonly RetainedEntry[]
+  }): Promise<BeliefSnapshot>
+}
+
+function recordEvidence(
+  state: SeatMemoryState,
+  evidence: AuthorizedEvidence,
+): SeatMemoryState
+
+function forget(
+  state: SeatMemoryState,
+  observation: PlayerObservation,
+  preliminary: BeliefSnapshot,
+  config: MemoryConfig,
+  draws: MemoryDraws,
+): SeatMemoryState
+```
+
+For each authorized event, per seat:
+
+1. `recordEvidence` adds the event once.
+2. The provider reconstructs beliefs from the observation and retained entries.
+3. `forget` runs one eviction pass.
+4. If anything was evicted, the provider reconstructs from the survivors. Otherwise the first snapshot is used.
+5. The snapshot is discarded after use.
+
+### 8.3 Guarantees
+
+**Approved.**
+
+- Each seat's memory is independent.
+- `SeatMemoryState` is the only thing that persists between events. Beliefs, confidence, relationship strengths, reinforcement counts and set summaries are recomputed from retained entries every time.
+- `lastEventIndex` is a plain position used to skip duplicates. It says nothing about forgotten content.
+- Difficulty 100 keeps every authorized event and skips hazard, capacity and confidence decay.
+- Policies receive the snapshot and current observation only. Diagnostics about evictions go to restricted output.
+- Own hand, public view and legal actions are always available, whatever has been forgotten. That includes `latestRequest` while it remains on the table.
+
+**Gaps weaken conclusions.** With complete memory, a failed request proves that both players lacked the card until a later public transfer. With a forgotten event in between, a transfer may have been missed. Below difficulty 100, an old exclusion or transfer is a hard constraint only if no later event is missing. Otherwise it is evidence with reduced confidence.
+
+### 8.4 V1 formulas
+
+**Proposed. Approve before Phase 4.** AI.md section 5.4 names several functions without defining them. These definitions complete it for V1. All inputs are retained evidence and the current observation.
+
+For retained entry `i`, with `d = rating / 100`, `a` = events since it was observed, and `u` = events since the newest retained evidence in the same set:
+
+| Term                  | Definition                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Intensity             | `lambda(d) = 0.08 * (1 - d)^1.5`, so `lambda(1) = 0`                                                             |
+| Age factor            | `a / (a + 16)`                                                                                                   |
+| Set inactivity factor | `u / (u + 12)`                                                                                                   |
+| Personal relevance    | 0.5 if the seat was requester or target, plus 0.5 if it holds a card in the set                                  |
+| Set activity          | `min(1, n / 3)`, where `n` counts other retained same-set events from the last 12                                |
+| Information gain      | `(without - with) / (without - 1)`: seats possible for the card without and with this entry. 0 if `without` is 1 |
+| Reinforcement         | `1 - exp(-sum over other entries j of relationship(i, j) * 2^(-age(j) / 16))`                                    |
+| Event salience        | 1.0 for a transfer or settled set, 0.5 for a failed request, 0.3 otherwise                                       |
+| Event type factor     | 1.5 for a failed request, 1.0 otherwise                                                                          |
+| Epsilon               | 0.05                                                                                                             |
+| Strategic multiplier  | 4 for a settled set, 5 for a proven opponent-controlled set, 2 for a suspected one, otherwise 1                  |
+| Confidence            | `2^(-(1 - d) * a / 24)`                                                                                          |
+| Capacity              | Interpolated on a log scale through AI.md's values: 8, 16, 32, 64 and 256 at 0, 25, 50, 75 and 99                |
+
+Importance uses the AI.md weights (0.30, 0.25, 0.20, 0.15, 0.10), and `relationship` uses the AI.md strength table. The hazard is:
+
+```text
+hazard = lambda(d) * (1 - importance + epsilon) * (1 + age) * (1 + inactivity)
+       * eventTypeFactor * strategicMultiplier
+P(forget) = 1 - exp(-hazard)
+```
+
+After the random pass, evict the entries with the highest `hazard / lambda(d)` until within capacity, oldest first on ties.
+
+**Suspected control.** Proof needs an unbroken history, so below difficulty 100 it is rare. If only proof counted, V1 would almost never apply the opponent-controlled rule. V1 therefore calls a set suspected when its retained evidence, taken at face value, places all six cards with opponents. This is a heuristic, not a probability. The AI.md thresholds of 95% and 99% apply only to V2 with a calibrated joint estimate.
+
+Trial of the hazard and capacity rules on request events from 40 heuristic games, for one seat. The trial left out suspected control and confidence:
+
+| Rating | Capacity | Average held | Kept after 5 events | After 15 | After 30 | After 60 |
+| ------ | -------- | ------------ | ------------------- | -------- | -------- | -------- |
+| 0      | 8        | 7.4          | 49%                 | 15%      | 3%       | 0%       |
+| 25     | 16       | 13.6         | 74%                 | 37%      | 12%      | 2%       |
+| 50     | 32       | 22.1         | 88%                 | 64%      | 33%      | 7%       |
+| 75     | 64       | 34.2         | 96%                 | 85%      | 62%      | 26%      |
+| 90     | 152      | 50.1         | 99%                 | 95%      | 87%      | 63%      |
+| 99     | 256      | 66.6         | 100%                | 100%     | 99%      | 98%      |
+| 100    | None     | 67.8         | 100%                | 100%     | 100%     | 100%     |
+
+The order is sensible, but nothing here shows that it feels human or that strength follows rating. Halving or doubling 0.08 moved retention at age 15 for rating 50 to 73% or 44%.
+
+### 8.5 Python and V2
+
+- Supervised training reads `retainedEvents` and rebuilds inputs from `public_events` and `seat_events`.
+- V1 and V2 forget different things. A game played by a memory-limited V1 agent cannot be relabelled as V2 behaviour. Its actions belong to the V1 memory that produced them.
+- The full history is always stored, so belief training data can be produced for a new memory version without replaying policies.
+
+## 9. Tactical scenarios
+
+### 9.1 Reachable by construction
+
+**Approved.** Every training scenario starts at `initializeGame` and includes its full command history. Hand-built states, such as those in `evals/game-engine/helpers/states.ts`, are not used: they are not proven reachable and have no history.
+
+1. **Mining.** Run detectors over natural games. In 2,000 probe games, 60% contained a structurally possible sacrifice and 7% contained the 4–3 case described in AI.md.
+2. **Authored deals.** Choose the random words so that `initializeGame` produces a wanted deal. This reproduced 500 of 500 random target deals exactly.
+3. **Branching.** Replay a recorded game to a decision, then continue with a different legal action.
+
+A scenario is accepted only if its command history replays from initialization, its deal group is recorded, and the acting seat's authorized history is complete. Scripts that read hidden state are marked `privileged`.
+
+### 9.2 Possible is not beneficial
+
+| Tag                   | Requirement                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `possible_sacrifice`  | A legal incorrect declaration would hand the turn to a teammate without giving opponents a fifth point                |
+| `supported_sacrifice` | The information-set estimate favours it over the best tested alternative, with a confidence interval above the margin |
+| `harmful_sacrifice`   | The information-set estimate is against it, with an interval below the margin                                         |
+| `ambiguous_sacrifice` | The interval overlaps the margin                                                                                      |
+
+Default margin: 2 percentage points of win rate, with a 95% interval on paired rollouts.
+
+### 9.3 Two kinds of estimate
+
+| `conditioning`    | Method                                                                                   | May support                             |
+| ----------------- | ---------------------------------------------------------------------------------------- | --------------------------------------- |
+| `actual_state`    | Continue from the true hidden cards                                                      | Debugging and variance checks only      |
+| `information_set` | Sample other deals consistent with everything the seat has seen, then continue from each | Positive, negative and ambiguous labels |
+
+A sampled deal is consistent only if replaying the public transcript from it reproduces the same public events and the same observations for that seat. Continuations use policies that see only their own seat's information, with common random numbers across alternatives.
+
+Limits to record with every estimate:
+
+- Uniformly sampled consistent deals ignore that some hands make the observed actions more likely. The estimate is approximate.
+- Results depend on the continuation policies. Record them.
+- An action that succeeds in the actual hidden state is not thereby a good decision, and no action is labelled optimal.
+
+## 10. Configuration and commands
+
+Configuration covers: master seed, corpus name, game count, roster mix, difficulty distribution, provenance mix, transition limit, timing and waiting settings, memory configuration, worker count, output directory, split salt and schema version. Worker count and output directory must not affect the data.
+
+The simulator CLI provides `generate`, `scenarios`, `replay` and `stats`. Validation and evaluation have one entry point, in `evals/dataset`.
+
+## 11. Implementation plan
+
+Every phase includes its own validation. Each needs approval to start.
+
+| Phase | Scope                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------ |
+| 0     | These four documents                                                                       |
+| 1     | Workspace setup, random streams, runner, random policy, `replays`, replay check            |
+| 2     | Public projection, seat events, remaining tables, actor loader, isolation and split checks |
+| 3     | Logical time, waiting, dispositions, full-memory heuristic policies                        |
+| 4     | Memory V1 and mixed-strength games                                                         |
+| 5     | Scenarios: mining, authored deals, branching and estimates                                 |
+| 6     | Export, full eval profiles and a 1,000-game pilot                                          |
+
+Memory now comes before scenarios, because some scenarios depend on forgetting.
+
+**Phase 1 is accepted when:**
+
+- Existing engine tests and evals pass on Node 24, recorded before any change.
+- Stream test vectors match in TypeScript and Python, and deals pass the uniformity tests.
+- One and eight workers produce identical bytes.
+- Every game replays to the same final hash, with no invariant violations.
+- Lint blocks host engine imports from `agents/`.
+
+**Phase 2 is accepted when:**
+
+- Every table is rebuilt byte-for-byte from `replays`.
+- Swapping hidden cards consistently with a seat's history leaves its actor inputs byte-identical.
+- Each planted leak in the eval suite is caught.
+- Initial hand plus public events reproduces every recorded hand.
+- No deal group or fingerprint crosses a split.
+
+**Phase 3 is accepted when:**
+
+- Thinking times show no dependence on hidden or private information.
+- Every phase and every disposition occurs, and each expiry has a cause.
+- The heuristic beats random play with a 95% interval, over paired deals and rotated seats.
+- Truncation is reported by policy and is within the provisional limit.
+
+**Phase 4 is accepted when:**
+
+- The section 8.4 formulas have been approved.
+- Difficulty 100 retains every authorized event.
+- Changing a forgotten event leaves the snapshot and chosen action unchanged.
+- Retention matches the configured hazard within statistical limits, and each named behaviour has a test.
+- A stub external provider works without changes to the store.
+
+**Phase 5 is accepted when:**
+
+- Every scenario replays from initialization with complete authorized history.
+- Every tactical concept has positive, negative and ambiguous examples, or the gap is reported.
+- Tags match their definitions, and estimates record conditioning, policies, sample size and interval.
+- The tactical holdout shares no deal with training data.
+
+**Phase 6 is accepted when:**
+
+- All release gates pass on the pilot.
+- Size, speed and truncation are measured, and limits are proposed from those measurements.
+- The owner reviews the pilot before any larger run.
+
+## 12. Environment
+
+The repository requires Node 24 or later and pins 24.11.1 in `.nvmrc` and `.node-version`. From the repository root:
+
+```bash
+nvm install 24.11.1     # or: fnm install 24.11.1
+nvm use 24.11.1         # or: fnm use 24.11.1
+node --version
+npm ci
+```
+
+Baseline checks to run before Phase 1 changes anything:
+
+```bash
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npm run test -w @literature/game-engine-evals
+npm run eval:game-engine -- --profile smoke
+npm run eval:game-engine -- --profile standard
+npm run test:extended
+npm run build
+```
+
+The suites have not been run as part of Phase 0. Probe figures in this document came from Node 22.14.0 and must be repeated on Node 24.
+
+Phase 1 also needs approval to change shared files: root `package.json` scripts, `package-lock.json`, `eslint.config.js`, `.gitignore` and the CI workflow. `.gitignore` does not currently cover `evals/dataset/results` or a dataset output folder.
+
+## 13. Deferred
+
+Trained policies, the V2 belief provider, a Python bridge for reinforcement learning, Parquet, human gameplay, language-model players, and production difficulty calibration.
