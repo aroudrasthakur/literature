@@ -75,6 +75,8 @@ export default defineSchema({
     eventSequence: v.number(),
     createdAt: v.number(),
     finishedAt: v.union(v.number(), v.null()),
+    initialRandomWords: v.optional(v.array(v.number())),
+    engineCommit: v.optional(v.string()),
   })
     .index('by_room', ['roomId'])
     .index('by_run_state', ['runState']),
@@ -95,6 +97,7 @@ export default defineSchema({
     ),
     activeConnectionEpoch: v.number(),
     acknowledgedSequence: v.optional(v.number()),
+    deliveryTail: v.optional(v.number()),
     catchupSessionEpoch: v.optional(v.union(v.number(), v.null())),
     botDifficulty: v.union(v.number(), v.null()),
   })
@@ -124,8 +127,13 @@ export default defineSchema({
     payloadDigest: v.string(),
     acceptedRevision: v.number(),
     receivedAt: v.number(),
-    controllerKind: v.optional(v.union(v.literal('human'), v.literal('bot'))),
+    controllerKind: v.optional(
+      v.union(v.literal('human'), v.literal('bot'), v.literal('system')),
+    ),
     controllerEpoch: v.optional(v.number()),
+    logicalTimeMs: v.optional(v.number()),
+    randomWords: v.optional(v.array(v.number())),
+    command: v.optional(v.any()),
   })
     .index('by_game_actor_action', ['gameId', 'actorKey', 'actionId'])
     .index('by_game_revision', ['gameId', 'acceptedRevision']),
@@ -158,6 +166,28 @@ export default defineSchema({
     authorizedPayload: v.object({
       publicEvent: v.union(publicEventValidator, v.null()),
       ownHand: v.array(v.string()),
+      latestRequest: v.optional(
+        v.union(
+          v.object({
+            requesterId: v.string(),
+            targetId: v.string(),
+            cardId: v.string(),
+            outcome: v.union(v.literal('success'), v.literal('failure')),
+          }),
+          v.null(),
+        ),
+      ),
+      ownHandChanged: v.optional(v.boolean()),
+      projectionKind: v.optional(v.string()),
+      scores: v.optional(
+        v.union(
+          v.object({
+            A: v.number(),
+            B: v.number(),
+          }),
+          v.null(),
+        ),
+      ),
     }),
   }).index('by_game_seat_sequence', ['gameId', 'seatId', 'deliverySequence']),
 
@@ -173,6 +203,10 @@ export default defineSchema({
       v.literal('running'),
       v.literal('completed'),
       v.literal('failed'),
+      v.literal('suspended'),
+      v.literal('retryable_failure'),
+      v.literal('stale'),
+      v.literal('terminal_failure'),
     ),
     attempts: v.number(),
     expiresAt: v.number(),

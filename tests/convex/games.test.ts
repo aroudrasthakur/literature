@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { api } from '../../convex/_generated/api'
 import {
+  connectSeat,
   createBackendTest,
   expectAppError,
   signInTestUser,
@@ -36,6 +37,7 @@ describe('games', () => {
     const t = createBackendTest()
     const host = await signInTestUser(t, 'Host')
     const match = await startMatchUntilHostTurn(t, host)
+    const sessionEpoch = await connectSeat(host, match.gameId)
     const view = await host.asUser.query(api.games.getView, {
       gameId: match.gameId,
     })
@@ -54,6 +56,7 @@ describe('games', () => {
       expectedPhaseId: view.observation.public.phaseId,
       expectedRevision: view.observation.public.revision,
       controllerEpoch: view.controllerEpoch,
+      sessionEpoch,
       action: {
         type: 'REQUEST_CARD' as const,
         cardId: first.cardId,
@@ -87,6 +90,7 @@ describe('games', () => {
     const match = await startMatchUntilHostTurn(t, host)
     await submitFirstLegalAction(t, host, match.gameId, 'host-request-1')
 
+    const sessionEpoch = await connectSeat(host, match.gameId)
     const view = await host.asUser.query(api.games.getView, {
       gameId: match.gameId,
     })
@@ -97,6 +101,7 @@ describe('games', () => {
         expectedPhaseId: view.observation.public.phaseId,
         expectedRevision: 0,
         controllerEpoch: view.controllerEpoch,
+        sessionEpoch,
         action: { type: 'START_DECLARATION' },
       }),
       'STALE_REVISION',

@@ -14,6 +14,7 @@ export function HomeScreen({
   onSignOut: () => void
 }): ReactNode {
   const user = useQuery(api.users.me)
+  const activeMatch = useQuery(api.games.activeMine)
   const createRoom = useMutation(api.rooms.create)
   const joinRoom = useMutation(api.rooms.joinByCode)
   const [code, setCode] = useState('')
@@ -68,6 +69,18 @@ export function HomeScreen({
           </p>
         )}
         <div className="home-actions">
+          {activeMatch !== null && activeMatch !== undefined && (
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => {
+                storeRoomId(activeMatch.roomId)
+                onEnterRoom(activeMatch.roomId)
+              }}
+            >
+              Return to your match
+            </button>
+          )}
           <button
             type="button"
             className="primary-button"

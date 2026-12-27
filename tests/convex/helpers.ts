@@ -164,6 +164,14 @@ export async function startMatchUntilHostTurn(
   throw new Error('The host never received a question turn.')
 }
 
+export async function connectSeat(
+  user: SignedInUser,
+  gameId: Id<'games'>,
+): Promise<number> {
+  const session = await user.asUser.mutation(api.presence.connect, { gameId })
+  return session.sessionEpoch
+}
+
 export async function waitForQuestionTurn(
   t: BackendTest,
   user: SignedInUser,
@@ -206,6 +214,7 @@ export async function submitFirstLegalAction(
   actionId: string,
 ): Promise<void> {
   await waitForQuestionTurn(t, user, gameId)
+  const sessionEpoch = await connectSeat(user, gameId)
   const view = await user.asUser.query(api.games.getView, { gameId })
   if (view.observation.legalActions.kind !== 'question') {
     throw new Error('The signed-in player cannot act in the current phase.')
@@ -220,6 +229,7 @@ export async function submitFirstLegalAction(
     expectedPhaseId: view.observation.public.phaseId,
     expectedRevision: view.observation.public.revision,
     controllerEpoch: view.controllerEpoch,
+    sessionEpoch,
     action: {
       type: 'REQUEST_CARD',
       cardId: request.cardId,

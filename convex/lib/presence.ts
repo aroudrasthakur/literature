@@ -1,7 +1,7 @@
 import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { planBotJobs } from './bots'
+import { planBotJobs, resumeSuspendedBotJobs, suspendBotJobs } from './bots'
 import { pauseClock, resumeClock } from './clock'
 import { processDueDeadline, scheduleGameDeadline } from './commands'
 import { appError } from './errors'
@@ -111,6 +111,7 @@ async function cancelGame(
     status: 'closed',
     updatedAt: now,
   })
+  await suspendBotJobs(ctx, game._id)
 }
 
 async function pauseForGrace(
@@ -128,6 +129,9 @@ async function pauseForGrace(
       pauseGeneration,
     },
   )
+  if (game.timerJobId !== null) {
+    await ctx.scheduler.cancel(game.timerJobId)
+  }
   await ctx.db.patch('games', game._id, {
     runState: 'paused',
     clock: pauseClock(game.clock, now),
@@ -137,6 +141,7 @@ async function pauseForGrace(
     graceExpiresAt,
     graceJobId,
   })
+  await suspendBotJobs(ctx, game._id)
 }
 
 async function resumeGame(
@@ -155,6 +160,7 @@ async function resumeGame(
     return
   }
   await scheduleGameDeadline(ctx, updated)
+  await resumeSuspendedBotJobs(ctx, game._id)
   await planBotJobs(ctx, game._id)
 }
 
@@ -355,22 +361,9 @@ async function handleDisconnect(
     return
   }
 
-  const disconnectPatch: {
-    connectionState: 'disconnected'
-    acknowledgedSequence?: number
-  } = { connectionState: 'disconnected' }
-  if (seat.controllerKind === 'human') {
-    const latestEvent = await ctx.db
-      .query('seatEvents')
-      .withIndex('by_game_seat_sequence', (q) =>
-        q.eq('gameId', gameId).eq('seatId', seat._id),
-      )
-      .order('desc')
-      .first()
-    disconnectPatch.acknowledgedSequence =
-      latestEvent?.deliverySequence ?? seat.acknowledgedSequence ?? 0
-  }
-  await ctx.db.patch('gameSeats', seat._id, disconnectPatch)
+  await ctx.db.patch('gameSeats', seat._id, {
+    connectionState: 'disconnected',
+  })
 
   const now = Date.now()
   const seats = await listGameSeats(ctx, gameId)

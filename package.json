@@ -22,7 +22,8 @@
     "test:stress": "npm run test:stress -w @literature/game-engine",
     "test:mutation": "npm run test:mutation -w @literature/game-engine",
     "bench": "npm run bench -w @literature/game-engine",
-    "eval:game-engine": "npm run eval -w @literature/game-engine-evals --"
+    "eval:game-engine": "npm run eval -w @literature/game-engine-evals --",
+    "eval:convex": "npm run eval -w @literature/convex-evals --"
   },
   "engines": {
     "node": ">=24.0.0"

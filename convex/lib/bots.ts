@@ -7,6 +7,7 @@ import { executeSeatAction } from './commands'
 import { chooseHeuristicAction } from './heuristic'
 
 const MAX_BOT_ATTEMPTS = 3
+const JOB_TTL_MS = 60_000
 
 function decisionKey(
   gameId: Id<'games'>,
@@ -15,6 +16,68 @@ function decisionKey(
   revision: number,
 ): string {
   return `${gameId}:${seat._id}:${seat.controllerEpoch}:${phaseId}:${revision}`
+}
+
+function isActiveStatus(status: Doc<'botJobs'>['status']): boolean {
+  return (
+    status === 'pending' ||
+    status === 'running' ||
+    status === 'suspended' ||
+    status === 'completed'
+  )
+}
+
+export async function suspendBotJobs(
+  ctx: MutationCtx,
+  gameId: Id<'games'>,
+): Promise<void> {
+  const jobs = await ctx.db
+    .query('botJobs')
+    .withIndex('by_game_status', (q) => q.eq('gameId', gameId))
+    .take(24)
+  for (const job of jobs) {
+    if (job.status === 'pending' || job.status === 'running') {
+      await ctx.db.patch('botJobs', job._id, { status: 'suspended' })
+    }
+  }
+}
+
+export async function resumeSuspendedBotJobs(
+  ctx: MutationCtx,
+  gameId: Id<'games'>,
+): Promise<void> {
+  const game = await ctx.db.get('games', gameId)
+  if (game === null || game.runState !== 'running' || !game.clock.running) {
+    return
+  }
+  const state = game.engineState as GameState
+  const jobs = await ctx.db
+    .query('botJobs')
+    .withIndex('by_game_status', (q) =>
+      q.eq('gameId', gameId).eq('status', 'suspended'),
+    )
+    .take(12)
+  for (const job of jobs) {
+    const seat = await ctx.db.get('gameSeats', job.seatId)
+    const stillValid =
+      seat !== null &&
+      seat.controllerKind === 'bot' &&
+      seat.controllerEpoch === job.controllerEpoch &&
+      state.phase.phaseId === job.phaseId &&
+      state.revision === job.revision &&
+      job.expiresAt > Date.now()
+    if (!stillValid) {
+      await ctx.db.patch('botJobs', job._id, { status: 'stale' })
+      continue
+    }
+    await ctx.db.patch('botJobs', job._id, {
+      status: 'pending',
+      expiresAt: Date.now() + JOB_TTL_MS,
+    })
+    await ctx.scheduler.runAfter(0, internal.bots.commitAction, {
+      jobId: job._id,
+    })
+  }
 }
 
 export async function planBotJobs(
@@ -47,7 +110,21 @@ export async function planBotJobs(
       .query('botJobs')
       .withIndex('by_decision_key', (q) => q.eq('decisionKey', key))
       .unique()
+    if (existing !== null && isActiveStatus(existing.status)) {
+      continue
+    }
+    if (existing !== null && existing.status === 'terminal_failure') {
+      continue
+    }
     if (existing !== null) {
+      await ctx.db.patch('botJobs', existing._id, {
+        status: 'pending',
+        attempts: 0,
+        expiresAt: Date.now() + JOB_TTL_MS,
+      })
+      await ctx.scheduler.runAfter(0, internal.bots.commitAction, {
+        jobId: existing._id,
+      })
       continue
     }
 
@@ -60,7 +137,7 @@ export async function planBotJobs(
       decisionKey: key,
       status: 'pending',
       attempts: 0,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: Date.now() + JOB_TTL_MS,
     })
     await ctx.scheduler.runAfter(0, internal.bots.commitAction, { jobId })
   }
@@ -75,6 +152,11 @@ export async function commitBotJob(
     return
   }
 
+  if (job.expiresAt <= Date.now()) {
+    await ctx.db.patch('botJobs', job._id, { status: 'stale' })
+    return
+  }
+
   await ctx.db.patch('botJobs', job._id, {
     status: 'running',
     attempts: job.attempts + 1,
@@ -82,21 +164,26 @@ export async function commitBotJob(
 
   const game = await ctx.db.get('games', job.gameId)
   const seat = await ctx.db.get('gameSeats', job.seatId)
+  if (game === null || seat === null) {
+    await ctx.db.patch('botJobs', job._id, { status: 'stale' })
+    return
+  }
+  if (game.runState === 'paused' || !game.clock.running) {
+    await ctx.db.patch('botJobs', job._id, { status: 'suspended' })
+    return
+  }
   if (
-    game === null ||
-    seat === null ||
     game.runState !== 'running' ||
-    !game.clock.running ||
     seat.controllerKind !== 'bot' ||
     seat.controllerEpoch !== job.controllerEpoch
   ) {
-    await ctx.db.patch('botJobs', job._id, { status: 'failed' })
+    await ctx.db.patch('botJobs', job._id, { status: 'stale' })
     return
   }
 
   const state = game.engineState as GameState
   if (state.phase.phaseId !== job.phaseId || state.revision !== job.revision) {
-    await ctx.db.patch('botJobs', job._id, { status: 'failed' })
+    await ctx.db.patch('botJobs', job._id, { status: 'stale' })
     await planBotJobs(ctx, game._id)
     return
   }
@@ -112,23 +199,16 @@ export async function commitBotJob(
     return
   }
 
-  let result: { status: 'accepted' | 'rejected'; code?: string }
-  try {
-    result = await executeSeatAction(ctx, {
-      game,
-      seat,
-      actionId: `bot:${job.decisionKey}`,
-      expectedPhaseId: job.phaseId,
-      expectedRevision: job.revision,
-      controllerEpoch: job.controllerEpoch,
-      expectedController: 'bot',
-      action,
-    })
-  } catch {
-    await ctx.db.patch('botJobs', job._id, { status: 'failed' })
-    await planBotJobs(ctx, game._id)
-    return
-  }
+  const result = await executeSeatAction(ctx, {
+    game,
+    seat,
+    actionId: `bot:${job.decisionKey}`,
+    expectedPhaseId: job.phaseId,
+    expectedRevision: job.revision,
+    controllerEpoch: job.controllerEpoch,
+    expectedController: 'bot',
+    action,
+  })
 
   if (result.status === 'accepted') {
     await ctx.db.patch('botJobs', job._id, { status: 'completed' })
@@ -137,12 +217,12 @@ export async function commitBotJob(
   }
 
   const attempts = job.attempts + 1
-  await ctx.db.patch('botJobs', job._id, {
-    status: attempts >= MAX_BOT_ATTEMPTS ? 'failed' : 'pending',
-  })
-  if (attempts < MAX_BOT_ATTEMPTS) {
-    await ctx.scheduler.runAfter(0, internal.bots.commitAction, {
-      jobId: job._id,
-    })
+  if (attempts >= MAX_BOT_ATTEMPTS) {
+    await ctx.db.patch('botJobs', job._id, { status: 'terminal_failure' })
+    return
   }
+  await ctx.db.patch('botJobs', job._id, { status: 'pending' })
+  await ctx.scheduler.runAfter(0, internal.bots.commitAction, {
+    jobId: job._id,
+  })
 }

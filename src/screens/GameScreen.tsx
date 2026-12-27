@@ -3,7 +3,7 @@ import {
   type PublicPhaseView,
 } from '@literature/game-engine/client'
 import { useMutation, useQuery } from 'convex/react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
 import { CardBack, PlayingCard } from '../components/PlayingCard'
@@ -36,10 +36,32 @@ export function GameScreen({
     gameId === null ? 'skip' : { gameId },
   )
   const submitAction = useMutation(api.games.submitAction)
-  const presence = useGamePresence(gameId)
+  const acknowledgeLive = useMutation(api.catchup.acknowledgeLive)
+  const presence = useGamePresence(
+    gameId,
+    view?.runState === 'running' || view?.runState === 'paused',
+  )
   const now = useNow()
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const pendingActionId = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (
+      gameId === null ||
+      view === undefined ||
+      presence.sessionEpoch === null ||
+      view.catchupRequired ||
+      view.deliveryTail <= view.acknowledgedSequence
+    ) {
+      return
+    }
+    void acknowledgeLive({
+      gameId,
+      sessionEpoch: presence.sessionEpoch,
+      sequence: view.deliveryTail,
+    }).catch(() => undefined)
+  }, [acknowledgeLive, gameId, presence.sessionEpoch, view])
 
   const names = useMemo(() => {
     const map = new Map<string, string>()
@@ -75,20 +97,30 @@ export function GameScreen({
   const canAct =
     activeView.runState === 'running' &&
     !activeView.catchupRequired &&
+    presence.sessionEpoch !== null &&
+    presence.error === null &&
     observation.legalActions.kind !== 'none'
 
   async function onSubmit(action: UiPlayerAction): Promise<void> {
+    if (presence.sessionEpoch === null) {
+      setError('This connection is no longer active.')
+      return
+    }
     setPending(true)
     setError(null)
+    const actionId = pendingActionId.current ?? crypto.randomUUID()
+    pendingActionId.current = actionId
     try {
       const outcome = await submitAction({
         gameId: activeGameId,
-        actionId: crypto.randomUUID(),
+        actionId,
         expectedPhaseId: publicView.phaseId,
         expectedRevision: publicView.revision,
         controllerEpoch: activeView.controllerEpoch,
+        sessionEpoch: presence.sessionEpoch,
         action,
       })
+      pendingActionId.current = null
       if (outcome.status === 'rejected') {
         setError(`That play was not accepted (${outcome.code}).`)
       }

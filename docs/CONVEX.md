@@ -285,6 +285,7 @@ type SubmitActionInput = {
   expectedPhaseId: number
   expectedRevision: number
   controllerEpoch: number
+  sessionEpoch: number
   action: PlayerAction
 }
 ```
@@ -790,7 +791,25 @@ A2, the immediate split-vote round resolution, was approved on 2026-12-25 and is
 
 No new gameplay behavior should be silently inferred from these proposals. Resolve any conflict with RULES.md or GAME_ENGINE.md before implementing the affected feature.
 
-## 19. Reference documentation
+## 19. Hardening notes
+
+Human gameplay submissions require the active `sessionEpoch`, a matching connected seat, and an unexpired presence lease. A second device that connects increments the connection epoch and invalidates the earlier session. Stale sessions cannot submit actions, renew the lease, acknowledge events, or reclaim a seat. Idempotent retries are accepted only from the still-authorized session.
+
+Catch-up rows are produced by an authorized projector. Each visible row corresponds to a domain event the seat was allowed to observe. Request rows include requester, target, card, and outcome. Private ballots are not projected to other seats. Delivery sequence is per seat and independent of the private domain sequence. Acknowledgments advance only when the client confirms delivery. Commit and disconnect do not advance `acknowledgedSequence`.
+
+Bot jobs use `pending`, `running`, `suspended`, `completed`, `stale`, and `terminal_failure`. Pause suspends eligible jobs. Resume requeues a suspended job only when the controller epoch, phase, and revision are unchanged. Unexpected mutation failures are rethrown so Convex can roll back the transaction.
+
+Finished and cancelled matches stop gameplay, timers, and bot scheduling. Catch-up is not required after termination, and a finished seat is not transferred back to a human merely to dismiss the overlay.
+
+The current heuristic bot is fixed-strength. Stored `botDifficulty` is reserved for the future neural policy. Neural inference must not run inside a Convex mutation.
+
+New matches store the initial random tape and accepted command records for future replay. Matches created before those fields existed are legacy non-replayable records. Human gameplay records are not automatically training data.
+
+One-active-match-per-account is not an approved product rule. Active-match discovery is available through `games.activeMine` for the signed-in user only.
+
+Development deployment uses the configured development deployment and `npx convex dev --once`. Production deployment is out of scope for this hardening pass. Cloud smoke tests must stay within three matches and 50,000 function calls, use dedicated test accounts, and must not delete unrelated development data.
+
+## 20. Reference documentation
 
 Vendor references consulted for the architecture (verify again against the installed versions during implementation):
 

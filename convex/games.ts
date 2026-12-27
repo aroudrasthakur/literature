@@ -42,7 +42,12 @@ export const getView = query({
       graceUsed: seat.graceUsed,
       graceExpiresAt: game.graceExpiresAt,
       catchupRequired:
-        seat.controllerKind === 'bot' && seat.originalUserId !== null,
+        seat.controllerKind === 'bot' &&
+        seat.originalUserId !== null &&
+        game.runState !== 'finished' &&
+        game.runState !== 'cancelled',
+      deliveryTail: seat.deliveryTail ?? 0,
+      acknowledgedSequence: seat.acknowledgedSequence ?? 0,
       observation,
     }
   },
@@ -55,6 +60,7 @@ export const submitAction = mutation({
     expectedPhaseId: v.number(),
     expectedRevision: v.number(),
     controllerEpoch: v.number(),
+    sessionEpoch: v.number(),
     action: playerActionValidator,
   },
   handler: async (ctx, args) => {
@@ -85,11 +91,37 @@ export const submitAction = mutation({
       expectedRevision: args.expectedRevision,
       controllerEpoch: args.controllerEpoch,
       expectedController: 'human',
+      sessionEpoch: args.sessionEpoch,
       action: args.action,
     })
     if (result.status === 'accepted') {
       await planBotJobs(ctx, game._id)
     }
     return result
+  },
+})
+
+export const activeMine = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx)
+    const seats = await ctx.db
+      .query('gameSeats')
+      .withIndex('by_user', (q) => q.eq('originalUserId', user._id))
+      .take(8)
+    for (const seat of seats) {
+      const game = await ctx.db.get('games', seat.gameId)
+      if (
+        game !== null &&
+        (game.runState === 'running' || game.runState === 'paused')
+      ) {
+        return {
+          gameId: game._id,
+          roomId: game.roomId,
+          runState: game.runState,
+        }
+      }
+    }
+    return null
   },
 })

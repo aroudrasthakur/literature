@@ -61,10 +61,16 @@ export function CatchupOverlay({
         ) : next.status === 'event' ? (
           <>
             <p>
-              {describePublicEvent(
-                next.payload.publicEvent as PublicEvent | null,
-                nameFor,
-              )}
+              {next.payload.latestRequest
+                ? `${nameFor(next.payload.latestRequest.requesterId)} asked ${nameFor(next.payload.latestRequest.targetId)} for ${next.payload.latestRequest.cardId}${
+                    next.payload.latestRequest.outcome === 'success'
+                      ? ' and received it'
+                      : ' and did not receive it'
+                  }.`
+                : describePublicEvent(
+                    next.payload.publicEvent as PublicEvent | null,
+                    nameFor,
+                  )}
             </p>
             <div className="hand-row">
               {next.payload.ownHand.filter(isCardId).map((cardId: CardId) => (
@@ -87,7 +93,9 @@ export function CatchupOverlay({
             disabled={pending}
             onClick={() => void onComplete()}
           >
-            Return to the table
+            {next.status === 'finished'
+              ? 'See the result'
+              : 'Return to the table'}
           </button>
         )}
         {error !== null && <p role="alert">{error}</p>}

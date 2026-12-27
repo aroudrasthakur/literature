@@ -10,6 +10,8 @@ function setsHeldByPlayer(ownHand: readonly CardId[]): Set<SetId> {
   return new Set(ownHand.map((cardId) => cardDefinition(cardId).setId))
 }
 
+// Fixed-strength temporary controller. botDifficulty is stored for the future
+// neural policy and is not interpreted by this heuristic.
 export function chooseHeuristicAction(
   observation: PlayerObservation,
 ): PlayerAction | null {

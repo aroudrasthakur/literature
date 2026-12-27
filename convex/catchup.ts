@@ -4,6 +4,7 @@ import { requireUser } from './lib/auth'
 import { enforceRateLimit } from './lib/rateLimits'
 import {
   acknowledgeCatchupEvent,
+  acknowledgeLiveDelivery,
   completeCatchup,
   getNextCatchupEvent,
 } from './lib/catchup'
@@ -34,6 +35,26 @@ export const acknowledge = mutation({
     const user = await requireUser(ctx)
     await enforceRateLimit(ctx, 'catchup', user._id)
     await acknowledgeCatchupEvent(ctx, {
+      gameId: args.gameId,
+      userId: user._id,
+      sessionEpoch: args.sessionEpoch,
+      sequence: args.sequence,
+    })
+    return null
+  },
+})
+
+export const acknowledgeLive = mutation({
+  args: {
+    gameId: v.id('games'),
+    sessionEpoch: v.number(),
+    sequence: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    await enforceRateLimit(ctx, 'catchup', user._id)
+    await acknowledgeLiveDelivery(ctx, {
       gameId: args.gameId,
       userId: user._id,
       sessionEpoch: args.sessionEpoch,

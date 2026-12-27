@@ -437,9 +437,10 @@ export const startGame = mutation({
       finishedAt: null,
     })
 
+    const initialRandomWords = createRandomTape()
     const initialized = initializeGame(
       { gameId, seats },
-      { nowMs: now, randomWords: createRandomTape() },
+      { nowMs: now, randomWords: initialRandomWords },
     )
     if (!initialized.ok) {
       throw new Error(`Game initialization failed: ${initialized.error.code}`)
@@ -450,6 +451,7 @@ export const startGame = mutation({
 
     await ctx.db.patch('games', gameId, {
       engineState: toStoredEngineState(initialized.state),
+      initialRandomWords,
     })
 
     for (const member of members) {
@@ -465,6 +467,7 @@ export const startGame = mutation({
         connectionState: member.kind === 'human' ? 'connected' : 'none',
         activeConnectionEpoch: 0,
         acknowledgedSequence: 0,
+        deliveryTail: 0,
         catchupSessionEpoch: null,
         botDifficulty: member.botDifficulty,
       })

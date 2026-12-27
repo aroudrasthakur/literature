@@ -1,7 +1,6 @@
 import {
   applyAction,
   getCurrentDeadline,
-  getPlayerObservation,
   getPublicState,
   isGameFinished,
   validateInvariants,
@@ -14,8 +13,15 @@ import type { MutationCtx } from '../_generated/server'
 import { buildSeatAttribution } from './attribution'
 import { logicalNow, wallDeadlineMs } from './clock'
 import { appError } from './errors'
+import { projectDomainEventForSeat } from './projection'
 import { createRandomTape, digestPayload } from './random'
 import { toStoredEngineState, toStoredEvent } from './store'
+
+function handOf(state: GameState, playerId: string): string[] {
+  return [
+    ...(state.hands.find((hand) => hand.playerId === playerId)?.cards ?? []),
+  ]
+}
 
 type ControllerKind = 'human' | 'bot' | 'system'
 
@@ -25,6 +31,9 @@ export async function scheduleGameDeadline(
 ): Promise<void> {
   const deadline = getCurrentDeadline(game.engineState as GameState)
   const timerGeneration = game.timerGeneration + 1
+  if (game.timerJobId !== null) {
+    await ctx.scheduler.cancel(game.timerJobId)
+  }
 
   if (deadline === null || !game.clock.running || game.runState !== 'running') {
     await ctx.db.patch('games', game._id, {
@@ -58,6 +67,7 @@ export async function scheduleGameDeadline(
 async function appendEvents(
   ctx: MutationCtx,
   game: Doc<'games'>,
+  previousState: GameState,
   nextState: GameState,
   events: readonly DomainEvent[],
   logicalTimeMs: number,
@@ -87,34 +97,32 @@ async function appendEvents(
       enginePlayerId,
     })
 
-    const publicView = getPublicState(nextState)
     for (const seat of seats) {
       if (seat.originalUserId === null) {
         continue
       }
-      const observation = getPlayerObservation(
-        nextState,
+      const projection = projectDomainEventForSeat(
+        event,
         seat.enginePlayerId,
-        logicalTimeMs,
+        handOf(previousState, seat.enginePlayerId),
+        handOf(nextState, seat.enginePlayerId),
+        nextState,
       )
+      if (projection === null) {
+        continue
+      }
+      const deliverySequence = (seat.deliveryTail ?? 0) + 1
       await ctx.db.insert('seatEvents', {
         gameId: game._id,
         seatId: seat._id,
-        deliverySequence: sequence,
+        deliverySequence,
         sourceEventSequence: sequence,
-        authorizedPayload: {
-          publicEvent: publicView.currentPublicEvent,
-          ownHand: [...observation.ownHand],
-        },
+        authorizedPayload: projection,
       })
-      if (
-        seat.controllerKind === 'human' &&
-        seat.connectionState === 'connected'
-      ) {
-        await ctx.db.patch('gameSeats', seat._id, {
-          acknowledgedSequence: sequence,
-        })
-      }
+      seat.deliveryTail = deliverySequence
+      await ctx.db.patch('gameSeats', seat._id, {
+        deliveryTail: deliverySequence,
+      })
     }
   }
   return sequence
@@ -171,6 +179,9 @@ async function writeResultIfFinished(
   })
 
   for (const seat of seats) {
+    if (seat.catchupSessionEpoch != null) {
+      await ctx.db.patch('gameSeats', seat._id, { catchupSessionEpoch: null })
+    }
     if (seat.originalUserId === null) {
       continue
     }
@@ -197,6 +208,7 @@ export async function recordAcceptedTransition(
   ctx: MutationCtx,
   args: {
     game: Doc<'games'>
+    previousState?: GameState
     nextState: GameState
     events: readonly DomainEvent[]
     logicalTimeMs: number
@@ -209,6 +221,7 @@ export async function recordAcceptedTransition(
   const eventSequence = await appendEvents(
     ctx,
     args.game,
+    args.previousState ?? args.nextState,
     args.nextState,
     args.events,
     args.logicalTimeMs,
@@ -230,9 +243,18 @@ export async function executeSeatAction(
     expectedRevision: number
     controllerEpoch: number
     expectedController: 'human' | 'bot'
+    sessionEpoch?: number
     action: unknown
   },
 ): Promise<{ status: 'accepted' | 'rejected'; code?: string }> {
+  if (args.expectedController === 'human') {
+    await requireActiveHumanSession(
+      ctx,
+      args.game,
+      args.seat,
+      args.sessionEpoch,
+    )
+  }
   const actorKey = `player:${args.seat.enginePlayerId}`
   const payloadDigest = digestPayload(args.action)
   const actionType =
@@ -285,6 +307,7 @@ export async function executeSeatAction(
 
   const wallNow = Date.now()
   const nowMs = logicalNow(args.game.clock, wallNow)
+  const randomWords = createRandomTape()
   const result = applyAction(
     state,
     {
@@ -295,7 +318,7 @@ export async function executeSeatAction(
     },
     {
       nowMs,
-      randomWords: createRandomTape(),
+      randomWords,
     },
   )
   if (!result.ok) {
@@ -317,6 +340,7 @@ export async function executeSeatAction(
   const eventSequence = await appendEvents(
     ctx,
     args.game,
+    state,
     result.state,
     result.events,
     nowMs,
@@ -335,6 +359,9 @@ export async function executeSeatAction(
     receivedAt: wallNow,
     controllerKind: args.seat.controllerKind,
     controllerEpoch: args.seat.controllerEpoch,
+    logicalTimeMs: nowMs,
+    randomWords,
+    command: args.action,
   })
 
   const updated = await ctx.db.get('games', args.game._id)
@@ -370,6 +397,7 @@ export async function executeTimerExpiry(
   }
 
   const actionId = `timer:${game._id}:${expectedPhaseId}:${game.timerGeneration}`
+  const randomWords = createRandomTape()
   const result = applyAction(
     state,
     {
@@ -378,7 +406,7 @@ export async function executeTimerExpiry(
       actor: { kind: 'system' },
       action: { type: 'TIMER_EXPIRED' },
     },
-    { nowMs, randomWords: createRandomTape() },
+    { nowMs, randomWords },
   )
   if (!result.ok) {
     return
@@ -397,6 +425,7 @@ export async function executeTimerExpiry(
   const eventSequence = await appendEvents(
     ctx,
     game,
+    state,
     result.state,
     result.events,
     nowMs,
@@ -406,11 +435,56 @@ export async function executeTimerExpiry(
     null,
   )
   await ctx.db.patch('games', game._id, { eventSequence })
+  await ctx.db.insert('gameActions', {
+    gameId: game._id,
+    actorKey: 'system',
+    actionId,
+    payloadDigest: digestPayload({ type: 'TIMER_EXPIRED' }),
+    acceptedRevision: result.state.revision,
+    receivedAt: wallNow,
+    controllerKind: 'system',
+    logicalTimeMs: nowMs,
+    randomWords,
+    command: { type: 'TIMER_EXPIRED' },
+  })
   const updated = await ctx.db.get('games', game._id)
   if (updated !== null) {
     await scheduleGameDeadline(ctx, updated)
   }
   await writeResultIfFinished(ctx, game._id, result.state, wallNow)
+}
+
+async function requireActiveHumanSession(
+  ctx: MutationCtx,
+  game: Doc<'games'>,
+  seat: Doc<'gameSeats'>,
+  sessionEpoch: number | undefined,
+): Promise<void> {
+  if (sessionEpoch === undefined) {
+    throw appError('STALE_CONNECTION', 'This connection is no longer active.')
+  }
+  if (
+    seat.originalUserId === null ||
+    seat.controllerKind !== 'human' ||
+    seat.connectionState !== 'connected' ||
+    seat.activeConnectionEpoch !== sessionEpoch
+  ) {
+    throw appError('STALE_CONNECTION', 'This connection is no longer active.')
+  }
+  const lease = await ctx.db
+    .query('presenceLeases')
+    .withIndex('by_game_seat', (q) =>
+      q.eq('gameId', game._id).eq('seatId', seat._id),
+    )
+    .unique()
+  if (
+    lease === null ||
+    lease.sessionEpoch !== sessionEpoch ||
+    lease.state !== 'active' ||
+    lease.expiresAt <= Date.now()
+  ) {
+    throw appError('STALE_CONNECTION', 'This connection is no longer active.')
+  }
 }
 
 export async function processDueDeadline(

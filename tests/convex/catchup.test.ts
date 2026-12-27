@@ -101,7 +101,7 @@ describe('catch-up', () => {
       }),
     ).resolves.toEqual({ status: 'behind' })
 
-    for (let step = 0; step < 40; step += 1) {
+    for (let step = 0; step < 200; step += 1) {
       const next = await host.asUser.query(api.catchup.getNext, {
         gameId: match.gameId,
         sessionEpoch: session.sessionEpoch,

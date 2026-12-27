@@ -23,6 +23,7 @@ import type * as lib_engineValidators from "../lib/engineValidators.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_heuristic from "../lib/heuristic.js";
 import type * as lib_presence from "../lib/presence.js";
+import type * as lib_projection from "../lib/projection.js";
 import type * as lib_random from "../lib/random.js";
 import type * as lib_rateLimits from "../lib/rateLimits.js";
 import type * as lib_rooms from "../lib/rooms.js";
@@ -56,6 +57,7 @@ declare const fullApi: ApiFromModules<{
   "lib/errors": typeof lib_errors;
   "lib/heuristic": typeof lib_heuristic;
   "lib/presence": typeof lib_presence;
+  "lib/projection": typeof lib_projection;
   "lib/random": typeof lib_random;
   "lib/rateLimits": typeof lib_rateLimits;
   "lib/rooms": typeof lib_rooms;

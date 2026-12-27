@@ -118,6 +118,59 @@ export async function acknowledgeCatchupEvent(
   })
 }
 
+export async function acknowledgeLiveDelivery(
+  ctx: MutationCtx,
+  args: {
+    gameId: Id<'games'>
+    userId: Id<'users'>
+    sessionEpoch: number
+    sequence: number
+  },
+): Promise<void> {
+  const game = await ctx.db.get('games', args.gameId)
+  if (game === null) {
+    throw appError('GAME_NOT_FOUND', 'Game not found.')
+  }
+  const seat = await ctx.db
+    .query('gameSeats')
+    .withIndex('by_game_user', (q) =>
+      q.eq('gameId', args.gameId).eq('originalUserId', args.userId),
+    )
+    .unique()
+  if (seat === null) {
+    throw appError('FORBIDDEN', 'You are not a participant in this match.')
+  }
+  if (
+    seat.connectionState !== 'connected' ||
+    seat.activeConnectionEpoch !== args.sessionEpoch
+  ) {
+    throw appError('STALE_CONNECTION', 'This connection is no longer active.')
+  }
+  if (seat.catchupSessionEpoch != null) {
+    throw appError(
+      'CATCHUP_SEQUENCE',
+      'Finish catch-up before acknowledging live events.',
+    )
+  }
+  const current = acknowledgedSequence(seat)
+  if (args.sequence === current) {
+    return
+  }
+  if (args.sequence < current) {
+    throw appError('CATCHUP_SEQUENCE', 'Acknowledgments cannot move backward.')
+  }
+  const tail = seat.deliveryTail ?? 0
+  if (args.sequence > tail) {
+    throw appError(
+      'CATCHUP_SEQUENCE',
+      'That event has not been authorized for this seat.',
+    )
+  }
+  await ctx.db.patch('gameSeats', seat._id, {
+    acknowledgedSequence: args.sequence,
+  })
+}
+
 export async function completeCatchup(
   ctx: MutationCtx,
   args: {

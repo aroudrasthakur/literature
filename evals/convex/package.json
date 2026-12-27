@@ -1,0 +1,12 @@
+{
+  "name": "@literature/convex-evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "eval": "node --experimental-strip-types runner.ts"
+  }
+}
