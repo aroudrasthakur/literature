@@ -73,5 +73,53 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Policies and memory must not be able to reach hidden game state.
+    files: [
+      'packages/simulator/src/agents/**/*.ts',
+      'packages/simulator/src/memory/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(?!\\./|@literature/game-engine/client$)',
+              message:
+                'Only sibling files and @literature/game-engine/client are allowed here.',
+            },
+            {
+              regex: '(^|/)\\.\\.(/|$)',
+              message: 'Do not import from outside this folder.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'ImportExpression, TSImportType',
+          message: 'Use a static import so the boundary can be checked.',
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        'process',
+        'globalThis',
+        'require',
+        'fetch',
+        'Date',
+      ],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'Math',
+          property: 'random',
+          message: 'Use the seeded stream passed to the policy.',
+        },
+      ],
+    },
+  },
   eslintConfigPrettier,
 )

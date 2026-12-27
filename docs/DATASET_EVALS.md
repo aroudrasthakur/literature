@@ -2,8 +2,8 @@
 
 **Version:** 0.2 (Phase 0)  
 **Date:** 2026-12-26  
-**Status:** Design approved for documentation. No evaluation code exists yet, except the script in the appendix.  
-**Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING.md](TRAINING.md)
+**Status:** Phase 1 checks are implemented. Later checks are design only and report as not run.  
+**Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
 
@@ -159,7 +159,9 @@ Train the same model with and without the targeted data. Compare log loss, Brier
 | Standard | Before merging generator work | About 1,000 games, full replay, isolation, memory, splits and randomness |
 | Extended | Before a dataset release      | The release itself, full statistics, scenario coverage and performance   |
 
-Game counts are a **Default**.
+Game counts are a **Default**. Smoke and standard exist; their counts are in `evals/dataset/configurations`. Extended arrives in Phase 6.
+
+Two Phase 1 coverage notes. Randomly idle seats almost never leave an endgame untouched, so a targeted pass with a test policy covers that deadline. A high idle rate is used to reach the vote fallbacks, and those games are all truncated by design.
 
 ## 8. Reports
 

@@ -1,0 +1,11 @@
+{
+  "batches": [
+    { "idlePerMille": 0, "games": 1000 },
+    { "idlePerMille": 30, "games": 1000 },
+    { "idlePerMille": 700, "games": 50 }
+  ],
+  "determinismGames": 1000,
+  "coverageGames": 100,
+  "isolationGames": 100,
+  "workers": 8
+}

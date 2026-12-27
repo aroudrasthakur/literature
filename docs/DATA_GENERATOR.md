@@ -1,9 +1,9 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.2 (Phase 0)  
+**Version:** 0.3 (Phase 1)  
 **Date:** 2026-12-26  
-**Status:** Design approved for documentation. No generator code exists yet.  
-**Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING.md](TRAINING.md), [AI.md](AI.md) (unapproved draft)
+**Status:** Phase 1 implemented: streams, runner, random policy and replays. Later phases are design only.  
+**Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
 
@@ -23,14 +23,14 @@ Produce synthetic Literature games offline by driving the existing `@literature/
 packages/simulator/src/
   rng/         named random streams
   runner/      game loop, logical clock, worker pool
-  agents/      random, heuristic, scripted
-  memory/      evidence store, belief providers, forgetting
-  scenarios/   detectors, authored deals, branching, estimates
-  record/      public projection, seat events, labels, writers
-  loader/      allowlisted actor loader (reference implementation)
+  agents/      random; later heuristic and scripted
+  record/      replay record, replay check, writers; later tables and labels
+  memory/      later: evidence store, belief providers, forgetting
+  scenarios/   later: detectors, authored deals, branching, estimates
+  loader/      later: allowlisted actor loader (reference implementation)
   cli.ts
 evals/dataset/
-  configurations/  fixtures/  tests/  results/
+  checks/  configurations/  findings/  fixtures/  tests/  results/
 ```
 
 `agents/` and `memory/` may import only `@literature/game-engine/client`, enforced by lint. That entry has no `GameState` or transition functions. Scenario code that needs hidden state stays in `scenarios/`.
@@ -70,17 +70,18 @@ Existing simulators always ask seats in the same order, so the lowest seat alway
 - The engine is not at fault. Its rejection sampling gives uniform deals from uniform words.
 - Choosing seeds differently does not help, as the third row shows.
 - Engine correctness results from these simulators still stand, but the variety of deals they covered is narrower than their game counts suggest.
-- The existing utilities are unchanged. Fixing them needs separate approval.
+- The existing utilities are unchanged. Fixing them needs separate approval. See [shuffle-bias.md](../evals/dataset/findings/shuffle-bias.md).
 
 The test is reproducible: see [DATASET_EVALS.md](DATASET_EVALS.md) section 5 and its appendix.
 
 ### 4.2 Named streams
 
-**Approved:** a statistically validated, seeded generator with independent streams. **Proposed construction:** SHA-256 in counter mode, using `node:crypto`. It adds no dependency and Python can reproduce it with `hashlib`; one block was checked in both.
+**Approved:** a statistically validated, seeded generator with independent streams, built as SHA-256 in counter mode with `node:crypto`. It adds no dependency. An independent Python implementation produces the test vectors in `evals/dataset/fixtures`.
 
 ```text
-key      = SHA-256("literature-rng/v1|<masterSeedHex>|<scope>|<index>|<stream>|<seat or ->")
-block(i) = SHA-256(key || uint64_be(i))        -> eight big-endian uint32 words
+key      = SHA-256("literature-rng/v1|<masterSeedHex>|<corpus>/<scope>|<index>|<stream>|<seat or ->")
+block(c) = SHA-256(key || uint64_be(c))        -> eight big-endian uint32 words
+c        = position * 2^32 + subPosition * 2^8 + block
 ```
 
 | Stream     | Scope      | Block position                         | Used for                            |
@@ -95,6 +96,7 @@ block(i) = SHA-256(key || uint64_be(i))        -> eight big-endian uint32 words
 | `roster`   | Game       | Sequential                             | Policy and difficulty assignment    |
 | `id`       | Game       | Block 0, first 128 bits                | Opaque IDs                          |
 
+- The corpus name gives each corpus, including the tactical holdout, its own namespace.
 - The master seed is 256 random bits written as hex. A short number would let anyone recover the seed from an ID by guessing.
 - Positions are tied to events, not to how many draws came before. One extra draw in one place cannot shift another, and branches of a game stay comparable.
 - Bounded integers use the same rejection sampling as the engine.
@@ -114,6 +116,8 @@ To keep time from carrying private information, the distribution:
 
 Sampling uses integer lookup tables. `Math.exp` and `Math.log` may differ between JavaScript versions.
 
+Phase 1 has a basic clock: a uniform integer draw over the range in the table below, scaled to the time left. The medians, lookup tables and overruns arrive in Phase 3.
+
 | Phase                | Median | Range within the phase limit |
 | -------------------- | ------ | ---------------------------- |
 | `question`           | 6,000  | 500 to 27,000 ms             |
@@ -130,6 +134,8 @@ A later human-like model in which hard decisions take longer would be a real sig
 ## 6. Waiting
 
 `WAIT` and the other dispositions are defined in [DATASET.md](DATASET.md) section 6.
+
+Phase 1 records no dispositions. Its `idlePerMille` setting (default 0) makes a seat skip a decision without looking at its hand, only so that deadline transitions can be generated and tested. Phase 3 replaces it.
 
 - In phases with one actor, `WAIT` holds until the deadline.
 - In voting and endgame phases, `WAIT` holds until the next public event, when the seat may reconsider.
@@ -327,9 +333,9 @@ Limits to record with every estimate:
 
 ## 10. Configuration and commands
 
-Configuration covers: master seed, corpus name, game count, roster mix, difficulty distribution, provenance mix, transition limit, timing and waiting settings, memory configuration, worker count, output directory, split salt and schema version. Worker count and output directory must not affect the data.
+Configuration will cover: master seed, corpus name, game count, roster mix, difficulty distribution, provenance mix, transition limit, timing and waiting settings, memory configuration, worker count, output directory, split salt and schema version. Worker count and output directory must not affect the data.
 
-The simulator CLI provides `generate`, `scenarios`, `replay` and `stats`. Validation and evaluation have one entry point, in `evals/dataset`.
+Phase 1 implements corpus, games, transition limit, start time, idle rate, thinking-time ranges and shard count, with `generate` and `replay` commands; see the [simulator README](../packages/simulator/README.md). `scenarios` and `stats` arrive with their phases. Validation and evaluation have one entry point, in `evals/dataset`.
 
 ## 11. Implementation plan
 
@@ -347,7 +353,7 @@ Every phase includes its own validation. Each needs approval to start.
 
 Memory now comes before scenarios, because some scenarios depend on forgetting.
 
-**Phase 1 is accepted when:**
+**Phase 1 is accepted when** (all met on 2026-12-26):
 
 - Existing engine tests and evals pass on Node 24, recorded before any change.
 - Stream test vectors match in TypeScript and Python, and deals pass the uniformity tests.
@@ -416,9 +422,9 @@ npm run test:extended
 npm run build
 ```
 
-The suites have not been run as part of Phase 0. Probe figures in this document came from Node 22.14.0 and must be repeated on Node 24.
+All of these passed on Node 24.11.1 before Phase 1 changed anything, except `format:check`, which fails on `docs/AI.md`. On Windows with `core.autocrlf=true` it also flags every checked-out file, because of line endings; `npx prettier --check . --end-of-line auto` shows the real failures.
 
-Phase 1 also needs approval to change shared files: root `package.json` scripts, `package-lock.json`, `eslint.config.js`, `.gitignore` and the CI workflow. `.gitignore` does not currently cover `evals/dataset/results` or a dataset output folder.
+Probe figures in this document came from Node 22.14.0. The shuffle figures are identical on Node 24.11.1; the probe heuristic ran at 30 and 46 games/s there.
 
 ## 13. Deferred
 

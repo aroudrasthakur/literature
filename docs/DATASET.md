@@ -2,8 +2,8 @@
 
 **Version:** 0.2 (Phase 0)  
 **Date:** 2026-12-26  
-**Status:** Design approved for documentation. No generator code exists yet.  
-**Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING.md](TRAINING.md), [AI.md](AI.md) (unapproved draft)
+**Status:** `replays` is implemented (Phase 1). The other tables are design only.  
+**Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
 
@@ -28,7 +28,7 @@ Produce a reproducible synthetic gameplay dataset for:
 - Tactical curricula and held-out tactical evaluation.
 - Value estimation from recorded outcomes.
 
-The dataset does not replace on-policy rollouts. Reinforcement learning collects its own trajectories; see [TRAINING.md](TRAINING.md).
+The dataset does not replace on-policy rollouts. Reinforcement learning collects its own trajectories; see [TRAINING_sam.md](TRAINING_sam.md).
 
 Human gameplay is **Deferred** until consent, retention and deletion policies exist.
 
@@ -172,11 +172,12 @@ Rewards are not stored. Training computes them from `scoreEvents` and `terminati
 
 | Field       | Content                                                                                |
 | ----------- | -------------------------------------------------------------------------------------- |
-| `versions`  | Engine commit, `RULESET.id`, `RULESET.version`, generator, schema and Node versions    |
-| `seeds`     | Deal index, game index and stream version                                              |
+| `versions`  | Engine commit and source hash, ruleset fields, generator, stream and Node versions     |
+| `seeds`     | Corpus, deal index, game index and stream version. Never the master seed               |
 | `init`      | Seats, start time and the random words consumed                                        |
 | `steps`     | Full command, logical time, random words consumed and trigger (`player` or `deadline`) |
 | `finalHash` | SHA-256 of the canonical final engine state                                            |
+| status      | `termination` and `truncation`, as in `games`                                          |
 | `parent`    | For branches: parent game and the step at which it diverges                            |
 
 Record both ruleset fields: the current engine reports ID `literature-6p-v1.1` with version `1.2`.
