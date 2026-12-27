@@ -4,6 +4,8 @@ Independent evaluation and fixture checks for the training infrastructure.
 
 These profiles measure contracts, legality, and bounded match execution. They do not measure production playing strength.
 
+Supported evaluation modes are `vs_random`, `vs_historical`, and `mixed`. Mode `vs_heuristic` is unavailable until heuristic agents exist in this repository. Win rates are attributed to the evaluated policy, and truncated matches are excluded from completed-game win rates.
+
 ## Entry point
 
 From `ml/`:

@@ -30,6 +30,7 @@ The implementation can accept future datasets, run bounded supervised ownership 
 | P0 training correctness                    | Complete and verified on fixtures         |
 | P1 training infrastructure                 | Complete and verified on bounded CPU runs |
 | P2 fixture evaluation readiness            | Complete except production dataset intake |
+| Training correctness and integration fixes | Complete and verified on bounded fixtures |
 
 ## Programmatic interface
 
@@ -53,7 +54,7 @@ Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `
 - `LiteratureAECEnv` exposes a PettingZoo AEC loop with logical clocks and explicit termination or truncation.
 - `InMemorySupervisedDataset` and JSONL loaders validate future supervised examples without creating them.
 - Supervised training splits by complete `gameId`, or consumes an external validation file. Training data is never reused as validation.
-- `train_behavior_cloning` reconstructs each demonstration and performs a fresh forward pass for every minibatch.
+- `train_behavior_cloning` reconstructs each demonstration independently from that demonstration's authorized observation and exact retained history, then performs a fresh forward pass for every minibatch.
 - `RewardTracker` implements R0 and R1. R2 shaping stays disabled.
 - `collect_policy_rollout` stores the original behavior log probability, value, authorized observation, retained memory, timestamp, legal candidate order, and action mask.
 - Recomputed masked log probabilities must match stored behavior values within `1e-5`. Mismatched rollouts are rejected.
@@ -63,8 +64,58 @@ Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `
 - Stage order is supervised, imitation, MAPPO, self-play, then optional joint encoder fine-tuning. Later stages load the preceding checkpoint unless random initialization is explicitly allowed for smoke tests.
 - `OpponentPopulation` executes current, random, and frozen checkpoint policies with independent seat memory. Heuristic agents remain unimplemented.
 - `CurriculumScheduler` advances only after the configured evaluation match count is recorded.
-- Training checkpoints are written atomically and include model, optimizer, schema, reward, curriculum, population, and RNG state. Resume restores a clean rollout boundary.
+- Training checkpoints are written atomically and include model, optimizer, schema, reward, curriculum, population, and RNG state. Resume restores a completed epoch or minibatch for supervised and imitation training, and a clean rollout boundary for MAPPO and self-play.
 - Evaluation lives in `literature_ai.training.evaluation_runner` and `evals/ai/`.
+
+## Correctness contracts
+
+### Stateless imitation reconstruction
+
+Each demonstration is an independent decision-time snapshot. `reconstruct_from_retained` consumes the authorized observation, exact retained events, difficulty, forgotten-request flag, and timing metadata. It does not ingest later observations, rerun stochastic forgetting, or reuse another example's `SeatMemory`. Training and validation both use this path. Future or out-of-order retained events are rejected. Privileged keys never enter actor inputs.
+
+### Evaluation match compositions
+
+- Mode `vs_random`: Team A is three copies of the evaluated policy and Team B is three independent random legal agents. Team assignments are swapped on the paired deal.
+- Mode `vs_historical`: Team B uses a frozen historical checkpoint.
+- Mode `vs_heuristic`: unavailable until a heuristic controller exists in this repository.
+- Mode `mixed`: mixed policy assignments. Mixed-team results are not reported as standalone model-versus-opponent win rates.
+
+Winners and scores come from the engine status payload. Truncated or failed matches are excluded from completed-game win rates. If no games complete, win rate is unavailable rather than `0`. Request, declaration, timeout, and illegal-action metrics are measured from public transitions and stored actions. Metrics that cannot be measured are returned as `null` with an unavailable status.
+
+Belief evaluation aggregates card-level unknown-owner statistics across the full evaluated population. Calibration is computed from the pooled predictions. The feasible uniform-owner baseline assigns equal probability to owners that remain possible under authorized constraints.
+
+Evaluation loads the architecture stored in the checkpoint and does not update model parameters.
+
+### Checkpoint resumption
+
+Fresh training, stage initialization, interrupted-stage resumption, evaluation loading, and historical-opponent loading are separate modes. Stage initialization restores weights only. Interrupted supervised and imitation runs restore optimizer state, epoch or minibatch progress, and sample-order RNG. MAPPO and self-play resume from the next unused rollout seed and the saved update index. Self-play also restores actor and critic optimizers, population, curriculum, snapshot counters, seat RNG streams, opponent sampling, and difficulty sampling. Mid-game and mid-minibatch restoration are not claimed.
+
+Checkpoint loading validates architecture, ruleset, feature schema, memory schema, and required fields. The checkpoint `trusted` field is not treated as proof that deserialization is safe. Only local checkpoint files are loaded.
+
+### Opponent controllers
+
+Every seat controller returns the acting seat, selected candidate, policy identity, policy version, controller type, difficulty, and behavior log probability when defined. `current_policy_seats=None` means the default all-current assignment. An empty collection means zero current-policy seats. Training rollouts reject or resample matches with no current-policy seats. Uniform random legal actions record `P=1/N` and `logP=-log(N)`. Only verified current-policy decisions enter PPO actor optimization. Historical weights stay frozen. The historical model cache is capacity-bounded and does not delete checkpoint files on eviction.
+
+### Difficulty sampling
+
+Difficulty is an external-memory rating from 0 to 100. It is not a measured skill score. Approved documents do not define a precedence order, so training uses and records this explicit order:
+
+1. explicit per-seat overrides
+2. opponent-specific ratings
+3. curriculum overrides, when a stage supplies one
+4. configured weighted distributions
+5. default fixed difficulty
+
+Distribution weights must be finite, nonnegative, and sum to 1. Invalid distributions are rejected rather than normalized. Sampling uses a dedicated RNG stream and is stored in rollout, evaluation, and checkpoint metadata. Rating 100 retains the complete authorized history and still cannot observe hidden opponent cards.
+
+## Documentation conflicts
+
+These conflicts are reported rather than silently resolved:
+
+- Split grouping: [DATASET.md](DATASET.md) approves `dealGroupId`. [DATASET_CONTRACT.md](DATASET_CONTRACT.md) currently isolates splits by `gameId`. Training keeps game-level split validation for schema version 1 fixtures and additionally rejects deal-group leakage when both sides provide `dealGroupId`. Missing deal-group metadata is not fabricated.
+- Unknown ownership: [DATASET.md](DATASET.md) defines `unknownMask` as unresolved cards outside the actor's own hand. [DATASET_CONTRACT.md](DATASET_CONTRACT.md) and the current training schema use `unknownOwnerMask` for cards whose owner is not already known to the observing seat. Supervised loss continues to use the schema version 1 `unknownOwnerMask`.
+- Memory ownership: [TRAINING_sam.md](TRAINING_sam.md) says one TypeScript memory produces retained evidence. The current training fixtures still reconstruct from stored retained events through the existing Python inference path. This task does not add a competing TypeScript memory implementation.
+- Paired deals: the current bridge deals from a seed tape, so the same evaluation seed produces the same deal. [DATA_GENERATOR.md](DATA_GENERATOR.md) documents that tape as biased, and approved generator streams are not yet the deal source.
 
 ## Tensor dimensions
 
@@ -109,14 +160,15 @@ Behavior-policy log probabilities are recomputed from the stored observation, re
 
 - Production dataset generation and validation are pending the separate dataset pipeline.
 - No production inference worker or Convex integration.
-- Resume restores a clean rollout boundary, not an in-progress engine match.
+- Resume restores a completed supervised epoch, a completed imitation minibatch, or a clean rollout boundary. It does not restore an in-progress engine match.
 - Cross-device bitwise reproducibility is not claimed.
 - PettingZoo observation and action spaces are placeholders; callers use authorized engine dictionaries and legal candidate lists.
-- Heuristic demonstration agents are not implemented.
+- Heuristic demonstration agents are not implemented. Evaluation mode `vs_heuristic` is unavailable.
 - R2 reward shaping remains disabled.
-- Curriculum fixtures describe scenarios and do not prescribe preferred actions. Custom 4-3 tactical starts are not available through the current bridge.
+- Curriculum fixtures describe scenarios and do not prescribe preferred actions. Custom 4-3 tactical starts are not available through the current bridge. Curriculum stages do not currently supply difficulty overrides.
 - Evaluation smoke matches are decision-capped and therefore usually truncated; incomplete matches are reported rather than hidden.
-- Request-success evaluation currently counts attempts from stored actions and does not yet reconstruct engine request outcomes.
+- Vote tallies are reported only when public `vote_result` events are observed.
+- Production dataset generation remains owned by the separate dataset pipeline. Training still consumes schema version 1 JSONL fixtures.
 - Joint set estimates use logical proof plus bounded capacity-aware sampling, not a calibrated posterior.
 - Possession and near-completion features use Poisson-binomial estimates from card marginals.
 - Declaration assignments are scored as joint legal mappings; the untrained actor has not learned which mapping is correct.

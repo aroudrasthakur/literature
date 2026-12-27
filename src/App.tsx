@@ -1,122 +1,167 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import {
+  useOauth,
+  useSignInWithGoogle,
+} from '@convex-dev/auth/methods/google/react'
+import { useAuthActions } from '@convex-dev/auth/react'
+import { useConvexAuth, useQuery } from 'convex/react'
+import { type ReactNode, useState } from 'react'
+import { api } from '../convex/_generated/api'
+import type { Id } from '../convex/_generated/dataModel'
+import { EmailAuth } from './auth/EmailAuth'
+import {
+  ConfirmEmailChangePage,
+  ResetPasswordPage,
+  ValidateEmailPage,
+} from './auth/EmailLinkPages'
+import { LivingRoom } from './components/LivingRoom'
+import { RoomErrorBoundary } from './components/RoomErrorBoundary'
+import { clearStoredRoomId, readStoredRoomId, storeRoomId } from './lib/session'
+import { GameScreen } from './screens/GameScreen'
+import { HomeScreen } from './screens/HomeScreen'
+import { LobbyScreen } from './screens/LobbyScreen'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+function SignedOut(): ReactNode {
+  const { signIn } = useSignInWithGoogle(api.auth)
+  const { flowError } = useOauth()
+  const emailDeliveryConfigured = useQuery(api.auth.emailDeliveryConfigured)
+  const [startError, setStartError] = useState<string | null>(null)
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+    <main className="auth-screen">
+      <section className="paper-card auth-card">
+        <p className="eyebrow">College apartment table</p>
+        <h1>Literature</h1>
+        <p>Sign in to pull up a chair and play with friends.</p>
+        {flowError !== null && (
+          <p role="alert">
+            {(() => {
+              switch (flowError.error) {
+                case 'ACCESS_DENIED':
+                  return 'Sign-in was cancelled.'
+                case 'EXPIRED':
+                  return 'That sign-in took too long. Please try again.'
+                case 'INVALID_FLOW':
+                  return "This sign-in can't be completed here. Please try again."
+                case 'OTHER_ERROR':
+                  return 'Something went wrong during sign-in. Please try again.'
+                default:
+                  flowError satisfies never
+                  return 'Something went wrong during sign-in. Please try again.'
+              }
+            })()}
           </p>
-        </div>
+        )}
+        {startError !== null && <p role="alert">{startError}</p>}
         <button
           type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
+          className="primary-button"
+          onClick={async () => {
+            setStartError(null)
+            const result = await signIn()
+            if (result.status === 'redirect') {
+              return
+            }
+            switch (result.userError.error) {
+              case 'OTHER_ERROR':
+                console.error(
+                  'Google sign-in failed to start:',
+                  result.userError.cause,
+                )
+                setStartError(
+                  "Couldn't start Google sign-in. Please try again.",
+                )
+                return
+              default:
+                result.userError.error satisfies never
+                console.error(
+                  'Google sign-in failed to start:',
+                  result.userError,
+                )
+                setStartError(
+                  "Couldn't start Google sign-in. Please try again.",
+                )
+            }
+          }}
         >
-          Count is {count}
+          Continue with Google
         </button>
+        {emailDeliveryConfigured === undefined ? (
+          <p>Checking email sign-in…</p>
+        ) : emailDeliveryConfigured ? (
+          <EmailAuth />
+        ) : (
+          <p>
+            Email sign-in needs a Resend API key on the Convex deployment.
+            Google sign-in still works.
+          </p>
+        )}
       </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 
-export default App
+function SignedIn(): ReactNode {
+  const { signOut } = useAuthActions()
+  const [roomId, setRoomId] = useState<string | null>(() => readStoredRoomId())
+  const room = useQuery(
+    api.rooms.get,
+    roomId === null ? 'skip' : { roomId: roomId as Id<'rooms'> },
+  )
+
+  function enterRoom(nextRoomId: Id<'rooms'>): void {
+    storeRoomId(nextRoomId)
+    setRoomId(nextRoomId)
+  }
+
+  function leaveToHome(): void {
+    clearStoredRoomId()
+    setRoomId(null)
+  }
+
+  if (roomId === null) {
+    return (
+      <HomeScreen onEnterRoom={enterRoom} onSignOut={() => void signOut()} />
+    )
+  }
+
+  return (
+    <RoomErrorBoundary onReset={leaveToHome}>
+      {room === undefined ? (
+        <main className="home-screen">
+          <p className="paper-card">Finding your seat…</p>
+        </main>
+      ) : room.status === 'lobby' ? (
+        <LobbyScreen roomId={room.roomId} onLeave={leaveToHome} />
+      ) : room.activeGameId !== null ? (
+        <GameScreen roomId={room.roomId} onLeaveHome={leaveToHome} />
+      ) : (
+        <HomeScreen onEnterRoom={enterRoom} onSignOut={() => void signOut()} />
+      )}
+    </RoomErrorBoundary>
+  )
+}
+
+export default function App(): ReactNode {
+  const { isLoading, isAuthenticated } = useConvexAuth()
+  const path = window.location.pathname
+
+  let content: ReactNode
+  if (path === '/validate-email') {
+    content = <ValidateEmailPage />
+  } else if (path === '/confirm-email-change') {
+    content = <ConfirmEmailChangePage />
+  } else if (path === '/reset-password') {
+    content = <ResetPasswordPage />
+  } else if (isLoading) {
+    content = (
+      <main className="auth-screen">
+        <p className="paper-card">Lighting the lamps…</p>
+      </main>
+    )
+  } else {
+    content = isAuthenticated ? <SignedIn /> : <SignedOut />
+  }
+
+  return <LivingRoom>{content}</LivingRoom>
+}

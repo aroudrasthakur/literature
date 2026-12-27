@@ -69,8 +69,10 @@ def save_training_checkpoint(
     actor_optimizer: torch.optim.Optimizer | None = None,
     critic_optimizer: torch.optim.Optimizer | None = None,
     supervised_optimizer: torch.optim.Optimizer | None = None,
+    imitation_optimizer: torch.optim.Optimizer | None = None,
     extras: dict[str, Any] | None = None,
     rng_state: dict[str, Any] | None = None,
+    resume_boundary: str | None = None,
 ) -> None:
     destination = Path(path)
     if destination.exists() and not config.allow_overwrite:
@@ -113,8 +115,10 @@ def save_training_checkpoint(
             "seed": config.seed,
         },
         "extras": extras,
-        "resumeBoundary": "clean_rollout",
-        "trusted": True,
+        "resumeBoundary": resume_boundary
+        or ("completed_epoch" if config.stage in {"supervised", "imitation"} else "clean_rollout"),
+        "freezeBeliefEncoder": config.freeze_belief_encoder,
+        "jointEncoderTraining": config.joint_encoder_training,
     }
     if actor_optimizer is not None:
         payload["actorOptimizer"] = actor_optimizer.state_dict()
@@ -122,13 +126,16 @@ def save_training_checkpoint(
         payload["criticOptimizer"] = critic_optimizer.state_dict()
     if supervised_optimizer is not None:
         payload["supervisedOptimizer"] = supervised_optimizer.state_dict()
+    if imitation_optimizer is not None:
+        payload["imitationOptimizer"] = imitation_optimizer.state_dict()
     _atomic_save(destination, payload)
 
 
 def validate_checkpoint_compatibility(
     payload: dict[str, Any],
     expected_stage: str | None = None,
-    require_trusted: bool = True,
+    require_trusted: bool = False,
+    expected_model_config: dict[str, Any] | None = None,
 ) -> None:
     version = payload.get("checkpointVersion")
     required = REQUIRED_CHECKPOINT_KEYS
@@ -145,8 +152,11 @@ def validate_checkpoint_compatibility(
         raise ContractError("checkpoint feature schema does not match the runtime schema")
     if payload.get("memorySchemaVersion", MEMORY_SCHEMA_VERSION) != MEMORY_SCHEMA_VERSION:
         raise ContractError("checkpoint memory schema does not match the runtime schema")
-    if require_trusted and payload.get("trusted") is False:
-        raise ContractError("refusing to load an untrusted checkpoint")
+    del require_trusted
+    if expected_model_config is not None and payload.get("modelConfig") != expected_model_config:
+        raise ContractError("checkpoint architecture does not match the runtime model")
+    if payload.get("modelSchemaVersion", MODEL_SCHEMA_VERSION) != MODEL_SCHEMA_VERSION:
+        raise ContractError("checkpoint model schema does not match the runtime schema")
     if expected_stage is not None and payload.get("stage") not in {None, expected_stage}:
         if payload.get("checkpointVersion") == TRAINING_CHECKPOINT_VERSION:
             raise ContractError(
@@ -161,7 +171,12 @@ def load_training_checkpoint(
     file_path = Path(path)
     if not file_path.exists():
         raise ContractError(f"checkpoint is missing: {file_path}")
-    payload = torch.load(file_path, map_location="cpu", weights_only=False)
+    if not file_path.is_file():
+        raise ContractError(f"checkpoint path is not a local file: {file_path}")
+    try:
+        payload = torch.load(file_path, map_location="cpu", weights_only=False)
+    except Exception as error:
+        raise ContractError(f"checkpoint is corrupted: {file_path}") from error
     if not isinstance(payload, dict):
         raise ContractError("checkpoint payload must be a mapping")
     validate_checkpoint_compatibility(payload, expected_stage=expected_stage)
@@ -174,10 +189,14 @@ def restore_training_checkpoint(
     actor_optimizer: torch.optim.Optimizer | None = None,
     critic_optimizer: torch.optim.Optimizer | None = None,
     supervised_optimizer: torch.optim.Optimizer | None = None,
+    imitation_optimizer: torch.optim.Optimizer | None = None,
     expected_stage: str | None = None,
     restore_optimizers: bool = True,
 ) -> dict[str, Any]:
     payload = load_training_checkpoint(path, expected_stage=expected_stage)
+    saved_config = payload.get("modelConfig")
+    if saved_config is not None and policy.config.to_dict() != saved_config:
+        raise ContractError("checkpoint architecture does not match the loaded policy")
     policy.transformer.load_state_dict(payload["transformer"])
     policy.actor.load_state_dict(payload["actor"])
     policy.critic.load_state_dict(payload["critic"])
@@ -185,6 +204,7 @@ def restore_training_checkpoint(
         _restore_optimizer(actor_optimizer, payload, "actorOptimizer")
         _restore_optimizer(critic_optimizer, payload, "criticOptimizer")
         _restore_optimizer(supervised_optimizer, payload, "supervisedOptimizer")
+        _restore_optimizer(imitation_optimizer, payload, "imitationOptimizer")
     if payload.get("rng"):
         restore_rng_state(payload["rng"])
     return payload
@@ -199,15 +219,31 @@ def _restore_optimizer(
         return
     try:
         optimizer.load_state_dict(payload[key])
+        _optimizer_to_device(optimizer)
     except (ValueError, KeyError) as error:
         raise ContractError(f"incompatible optimizer state for {key}") from error
 
 
-def prune_checkpoints(directory: str | Path, keep: int, pattern: str = "*.pt") -> None:
+def _optimizer_to_device(optimizer: torch.optim.Optimizer) -> None:
+    for state in optimizer.state.values():
+        for key, value in list(state.items()):
+            if torch.is_tensor(value):
+                state[key] = value.to(optimizer.param_groups[0]["params"][0].device)
+
+
+def prune_checkpoints(
+    directory: str | Path,
+    keep: int,
+    pattern: str = "*.pt",
+    protected: set[str] | None = None,
+) -> None:
+    protected_paths = {str(Path(item).resolve()) for item in (protected or set())}
     paths = sorted(Path(directory).glob(pattern), key=lambda item: item.stat().st_mtime)
     extras = paths[:-keep] if keep < len(paths) else []
     for path in extras:
         if path.name.endswith(".snapshot.pt"):
+            continue
+        if str(path.resolve()) in protected_paths:
             continue
         path.unlink()
 
@@ -221,6 +257,7 @@ def snapshot_policy_checkpoint(
     snapshot.pop("actorOptimizer", None)
     snapshot.pop("criticOptimizer", None)
     snapshot.pop("supervisedOptimizer", None)
+    snapshot.pop("imitationOptimizer", None)
     snapshot["immutableSnapshot"] = True
     snapshot["resumeBoundary"] = "historical_snapshot"
     _atomic_save(Path(destination), snapshot)

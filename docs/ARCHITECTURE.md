@@ -49,4 +49,4 @@ Neither workflow deploys or requires secrets.
 
 ## Out of Scope (current)
 
-Authentication providers, schema design, Convex game functions, rooms, and deployment automation remain later work. Gameplay rules are in [RULES.md](RULES.md). Engine contracts are in [GAME_ENGINE.md](GAME_ENGINE.md). Backend design is in [CONVEX.md](CONVEX.md). Remaining work is in [ROADMAP.md](ROADMAP.md).
+Neural inference, player ratings, production dataset export, and production deployment remain later work. Gameplay rules are in [RULES.md](RULES.md). Engine contracts are in [GAME_ENGINE.md](GAME_ENGINE.md). Backend design is in [CONVEX.md](CONVEX.md). Remaining work is in [ROADMAP.md](ROADMAP.md).

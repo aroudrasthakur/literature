@@ -25,8 +25,12 @@ The application backend does not train neural networks or implement a second gam
 | Disconnect                  | Pause gameplay for up to 30 seconds on a player's first disconnection                                                                                |
 | Continued absence           | Substitute the absent human with an AI controller                                                                                                    |
 | Subsequent disconnects      | No additional grace pause for the same player in that match                                                                                          |
+| Multiple disconnects        | Cancel the match immediately when a second human is detected offline                                                                                 |
+| Cancelled match             | No winner; scores are unused; the room and match are closed                                                                                          |
 | Reconnection after takeover | AI continues playing while the human catches up; return control at a safe action boundary                                                            |
 | Catch-up                    | Show only missed authorized events, one at a time                                                                                                    |
+| Catch-up starvation         | If the human never catches up, the substitute bot keeps playing                                                                                      |
+| Substitute bot memory       | The bot keeps only information that seat was allowed to know: own hand, public events, and later authorized events                                   |
 | Initial replacement bot     | Heuristic bot until the neural model is available                                                                                                    |
 | History                     | Retain completed games and private event logs indefinitely, subject to separately approved deletion and privacy policies                             |
 | AI integration              | Define interfaces now; neural training and deployment come later                                                                                     |
@@ -42,7 +46,7 @@ The 30-second disconnect grace period is **not** a game question timer. It is a 
 - Pause/resume and reconnect catch-up are newly confirmed application behavior. They require a documented host-clock adapter and a narrowly scoped exception to the no-history rule for missed events only.
 - **A2 (approved 2026-12-25):** a voting round ends as soon as all three ballots are in without a majority. Rounds 1 and 2 start the next round with a fresh 60 seconds, and round 3 goes to random fallback. With missing ballots the round still runs to its deadline. RULES.md is unchanged; GAME_ENGINE.md records the decision.
 - AI.md is still a draft; no neural architecture is a dependency of this implementation.
-- This document does not establish forfeit, abandonment, spectator, ranked matchmaking, or rematch rules. Do not fabricate a winner if a match cannot continue.
+- Multi-disconnect cancellation is confirmed: cancel immediately when a second human is detected offline, with no winner. Other forfeit, abandonment, spectator, ranked matchmaking, or rematch rules remain unspecified. Do not fabricate a winner if a match cannot continue.
 
 ## 2. System architecture
 
@@ -125,11 +129,11 @@ Requirements:
 - Require verified authentication for room creation, joining and gameplay.
 - Resolve the actor server-side from the authenticated identity and seat mapping.
 - Implement registration, sign-in, sign-out, email verification and secure password-reset flows using supported auth features.
-- Link Google and password identities only through verified, supported account-linking flows. Never merge identities solely because an unverified email matches.
+- Link Google and password identities only through verified, supported account-linking flows. Never merge identities solely because an unverified email matches. Convex Auth v2 does not currently expose a linking API, so Google and password accounts stay separate.
 - Use provider-supported session invalidation and protect account recovery endpoints with rate limits.
 - Avoid exposing email addresses or authentication identifiers in room or game views.
 - Configure Google OAuth redirect URLs separately for development and production.
-- Choose a transactional email delivery option for verification/reset if required by the selected integration; this provider and its cost are not yet selected.
+- Send verification, recovery and security emails through Resend. Convex Auth v2 email/password currently supports only that provider.
 - Keep room host status local to a room, not a global account role.
 
 Public functions must authenticate and authorize each request. A valid identity alone is not sufficient for membership or action permission.
@@ -146,11 +150,13 @@ stateDiagram-v2
     Lobby --> Lobby: Join / leave / configure / ready
     Lobby --> InGame: Host starts a valid six-seat game
     InGame --> Finished: Engine reaches five points
+    InGame --> Cancelled: Second human detected offline
     Finished --> [*]
+    Cancelled --> [*]
     Lobby --> Closed: Authorized lobby closure
 ```
 
-Closing an unstarted lobby is a proposed operation. Mid-match cancellation, rematches and host departure policies need separate approval.
+Closing an unstarted lobby is a proposed operation. Rematches and host departure policies need separate approval. A cancelled match has no winner.
 
 ### 4.2 Lobby behavior
 
@@ -279,6 +285,7 @@ type SubmitActionInput = {
   expectedPhaseId: number
   expectedRevision: number
   controllerEpoch: number
+  sessionEpoch: number
   action: PlayerAction
 }
 ```
@@ -438,15 +445,14 @@ At grace expiry, assign AI controllers to still-absent seats; resume gameplay us
 
 ### 8.3 Multiple disconnected players
 
-Proposed technical policy requiring owner confirmation:
+Confirmed policy (2026-12-26):
 
-- If multiple players disconnect during the same global pause, coalesce their grace into the existing pause window. Do not repeatedly extend the global 30-second deadline.
-- Mark each eligible newly disconnected player as having used their grace if included in that pause; if they reconnect before the common deadline, retain human control.
-- A player whose grace is already used receives immediate bot control even while the match is otherwise paused.
-- After every member has reconnected or acquired an AI controller, resume the match unless finished.
+- A single human disconnect still uses the one 30-second grace, then AI substitution if that player remains absent.
+- When a second human is detected offline, cancel the match immediately.
+- Cancellation applies during another player's grace window and after a substitute bot has already taken a seat.
+- A cancelled match has no winner. Current scores are unused. Close the room and match. Do not write a normal finished-game result.
+- Permanent AI seats do not count as disconnected humans.
 - No repeated pause from stale detections, duplicate sessions or catch-up reconnect attempts.
-
-This prevents indefinite pause extension, but a player joining a pause late receives a shorter grace window. This tradeoff is not explicitly approved; confirm before implementation. If all humans disconnect, the proposed default is to let bots finish after the grace window rather than invent forfeits. Confirm the cost and desired product behavior.
 
 ### 8.4 Race prevention and controller epochs
 
@@ -516,7 +522,7 @@ The AI remains active while the human catches up. Newly committed eligible event
 
 A safe action boundary means no partially committed game transition. If the substitute is awaiting inference, invalidate its result using the controller epoch. If the seat is in declaration selection or assignment, handoff preserves the existing locked set, phase and remaining timer; do not transfer private unsubmitted drafts or reset the timer. The human can complete the legal phase from their current observation. Voting ballots already accepted remain accepted.
 
-Potential product issue: if bots act so quickly that the human never catches up, control may be delayed indefinitely. Proposed mitigation is bounded presentation pacing and a deliberate reclaim interaction (or a separately approved catch-up cap). Do not silently skip missed events or pause the match again. Validate this issue in playtests before releasing reconnect.
+If bots act so quickly that the human never catches up, the substitute bot keeps playing. Do not silently skip missed events or pause the match again.
 
 If a human disconnects during catch-up, preserve the last acknowledged cursor and leave the AI in control. A subsequent reconnect continues without a new grace period or replay of acknowledged entries. If a match finishes during catch-up, disable live reclaim and return the permitted final result.
 
@@ -541,7 +547,7 @@ type BotDecisionRequest = {
 
 Response: one engine-compatible `PlayerAction` plus decision key, expected phase/revision and controller epoch.
 
-Heuristic bots operate on authorized observations and legitimate independent memory only. A substitute cannot read prior private backend history to obtain a stronger memory than the absent human. Proposed baseline: initialize substitute memory from the seat's current observation at takeover and retain subsequent legitimately delivered events. Do not give it the human's unobserved historical memory. A different memory-transfer policy requires explicit approval and parity tests.
+Heuristic bots operate on authorized observations and legitimate independent memory only. A substitute cannot read prior private backend history to obtain a stronger memory than the absent human. Confirmed baseline: the substitute keeps only information that seat was allowed to know, starting from the seat's current authorized observation at takeover and retaining subsequent legitimately delivered events. Do not give it the human's unobserved historical memory or hidden cards.
 
 ### 10.2 Scheduling bot work
 
@@ -623,6 +629,16 @@ Persist evaluator status (pending, complete, failed, insufficient evidence), ver
 Use typed application errors with safe messages: `UNAUTHENTICATED`, `FORBIDDEN`, `ROOM_NOT_FOUND`, `ROOM_FULL`, `ROOM_NOT_READY`, `GAME_PAUSED`, `NOT_CONTROLLER`, `STALE_PHASE`, `STALE_REVISION`, `STALE_CONTROLLER`, `ACTION_ID_CONFLICT`, `CATCHUP_NOT_COMPLETE`, and sanitized engine error codes. Exact names depend on engine contracts. Avoid exposing ownership, private fallback eligibility or detailed internal faults through error differences.
 
 Apply rate limits to account creation/login where supported, room joins, action submissions, connection takeovers and catch-up requests. Security controls and privacy/deletion policy require product review before public release.
+
+Convex Auth already rate-limits email/password sign-up, sign-in and recovery. Application mutations currently use these technical defaults, keyed by signed-in user:
+
+- Room creation: 80 per hour, burst 80
+- Room-code joins: 30 per minute, burst 10
+- Action submissions: 120 per minute, burst 30
+- Connection takeovers: 30 per minute, burst 8
+- Catch-up acknowledgments and completion: 180 per minute, burst 40
+
+Heartbeats are not application-rate-limited; a connected client is expected to ping about every 5 seconds.
 
 ## 14. Proposed repository structure
 
@@ -762,22 +778,38 @@ Do not block human multiplayer implementation on the future PyTorch training pip
 
 The following are technical recommendations rather than additional user-approved product rules:
 
-- Presence heartbeat interval, lease expiry and multi-device takeover UX.
-- Coalesced 30-second grace for simultaneous disconnects and all-humans-absent behavior.
+- Presence heartbeat interval, lease expiry and multi-device takeover UX. Implementation currently uses a 5-second heartbeat target and 15-second lease expiry as technical defaults.
 - Lobby host transfer/closure and readiness reset details.
 - Behavior when room host attempts to leave during an active match (proposed same as disconnect; no forfeit).
-- Choice of verification/reset email provider and actual authentication package configuration.
-- Catch-up starvation handling without violating the one-event-at-a-time requirement.
-- Bot fallback difficulty and the memory initialization policy for temporary replacements.
+- Production Resend domain, sender address and account-recovery operations. Development can use Resend's onboarding sender, which delivers only to the Resend account email.
+- Bot fallback difficulty.
 - Persistence strategy for bot memories after worker restart.
-- Untimed operational failures, forfeits and match cancellation.
+- Untimed operational failures and forfeits other than the confirmed multi-disconnect cancellation.
 - Account deletion, consent and private archival policies despite indefinite retention.
 
 A2, the immediate split-vote round resolution, was approved on 2026-12-25 and is recorded in section 1.2 and in [GAME_ENGINE.md](GAME_ENGINE.md). RULES.md remains unchanged.
 
 No new gameplay behavior should be silently inferred from these proposals. Resolve any conflict with RULES.md or GAME_ENGINE.md before implementing the affected feature.
 
-## 19. Reference documentation
+## 19. Hardening notes
+
+Human gameplay submissions require the active `sessionEpoch`, a matching connected seat, and an unexpired presence lease. A second device that connects increments the connection epoch and invalidates the earlier session. Stale sessions cannot submit actions, renew the lease, acknowledge events, or reclaim a seat. Idempotent retries are accepted only from the still-authorized session.
+
+Catch-up rows are produced by an authorized projector. Each visible row corresponds to a domain event the seat was allowed to observe. Request rows include requester, target, card, and outcome. Private ballots are not projected to other seats. Delivery sequence is per seat and independent of the private domain sequence. Acknowledgments advance only when the client confirms delivery. Commit and disconnect do not advance `acknowledgedSequence`.
+
+Bot jobs use `pending`, `running`, `suspended`, `completed`, `stale`, and `terminal_failure`. Pause suspends eligible jobs. Resume requeues a suspended job only when the controller epoch, phase, and revision are unchanged. Unexpected mutation failures are rethrown so Convex can roll back the transaction.
+
+Finished and cancelled matches stop gameplay, timers, and bot scheduling. Catch-up is not required after termination, and a finished seat is not transferred back to a human merely to dismiss the overlay.
+
+The current heuristic bot is fixed-strength. Stored `botDifficulty` is reserved for the future neural policy. Neural inference must not run inside a Convex mutation.
+
+New matches store the initial random tape and accepted command records for future replay. Matches created before those fields existed are legacy non-replayable records. Human gameplay records are not automatically training data.
+
+One-active-match-per-account is not an approved product rule. Active-match discovery is available through `games.activeMine` for the signed-in user only.
+
+Development deployment uses the configured development deployment and `npx convex dev --once`. Production deployment is out of scope for this hardening pass. Cloud smoke tests must stay within three matches and 50,000 function calls, use dedicated test accounts, and must not delete unrelated development data.
+
+## 20. Reference documentation
 
 Vendor references consulted for the architecture (verify again against the installed versions during implementation):
 

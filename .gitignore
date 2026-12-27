@@ -33,6 +33,8 @@ packages/*/coverage/
 packages/*/reports/
 evals/game-engine/results/*
 !evals/game-engine/results/README.md
+evals/convex/results/*
+!evals/convex/results/README.md
 evals/game-engine/evals/
 
 # Generated datasets and dataset evaluation reports
