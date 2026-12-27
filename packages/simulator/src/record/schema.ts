@@ -295,17 +295,39 @@ const probability: Check<number | null> = (value, path) =>
     ? value
     : reject(path, 'a probability or null')
 
-export const behaviorRow = object({
+/** One row per turn. What is null depends on the disposition. */
+const turn = {
   ...rowBase,
-  decisionId: opaqueId,
   seatId: seat,
-  /** Only ACT is produced so far. The others arrive in Phase 3. */
-  disposition: literal('ACT'),
-  action: playerAction,
   policyId: name,
   informationRegime,
-  actionProbability: probability,
-  resultEventIndex: integer(1),
+}
+const nothing = literal(null)
+const notAsked = {
+  ...turn,
+  decisionId: nothing,
+  action: nothing,
+  actionProbability: nothing,
+  resultEventIndex: nothing,
+}
+export const behaviorRow = tagged('disposition', {
+  ACT: {
+    ...turn,
+    decisionId: opaqueId,
+    action: playerAction,
+    actionProbability: probability,
+    resultEventIndex: integer(1),
+  },
+  WAIT: {
+    ...turn,
+    decisionId: opaqueId,
+    action: nothing,
+    actionProbability: probability,
+    resultEventIndex: nothing,
+  },
+  NO_LEGAL_ACTION: notAsked,
+  SUPERSEDED: notAsked,
+  OVERRUN: notAsked,
 })
 
 export const labelRow = object({
@@ -347,6 +369,12 @@ export const gameRow = object({
 })
 
 const word = integer(0, 0xffff_ffff)
+const waitDisposition = literal(
+  'WAIT',
+  'NO_LEGAL_ACTION',
+  'SUPERSEDED',
+  'OVERRUN',
+)
 const command = (value: unknown, path: string) => {
   // The engine decodes commands strictly itself; this checks the envelope.
   const actor = isRecord(value) ? value.actor : null
@@ -397,6 +425,28 @@ export const replayRow = object({
       randomWords: list(word),
       trigger: literal('player', 'deadline'),
       actionProbability: probability,
+      turns: list(
+        object({
+          seatId: seat,
+          disposition: waitDisposition,
+          atMs: nullable(millis),
+          probability,
+        }),
+      ),
+      expiryCause: nullable(
+        literal('wait', 'overrun', 'no_legal_action', 'mixed'),
+      ),
+      automaticResult: nullable(
+        literal(
+          'turn_vote',
+          'selection_cancelled',
+          'assignment_timeout',
+          'random_teammate',
+          'vote_round',
+          'random_vote_winner',
+          'endgame_set_locked',
+        ),
+      ),
     }),
   ),
   termination,

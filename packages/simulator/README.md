@@ -2,7 +2,7 @@
 
 Offline, deterministic Literature games for the synthetic dataset. The game engine is the only authority on rules. Design: [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md).
 
-Phases 1 and 2 cover random agents, all seven dataset tables, and the actor loader. The tables are defined in [DATASET.md](../../docs/DATASET.md).
+Phases 1 to 3 cover random and heuristic agents, simulated thinking times, all seven dataset tables, and the actor loader. The tables are defined in [DATASET.md](../../docs/DATASET.md).
 
 ## Commands
 
@@ -19,8 +19,14 @@ npm run simulate -- replay --in datasets/dev
 # One game only.
 npm run simulate -- replay --in datasets/dev --game <gameId>
 
-# Reach deadline transitions: each decision is skipped 30 times in 1,000.
-npm run simulate -- generate --out datasets/idle --games 100 --idle-per-mille 30
+# One policy in every seat, instead of the default mix.
+npm run simulate -- generate --out datasets/random --games 100 --policy random-legal
+
+# Reach more deadlines: a seat waits 100 times in 1,000 decisions.
+npm run simulate -- generate --out datasets/slow --games 100 --wait-per-mille 100
+
+# How the games went, overall and for each policy.
+npm run simulate -- stats --in datasets/dev
 
 # Tests and dataset evaluations.
 npm run test:simulator
@@ -38,9 +44,9 @@ Settings can also come from a JSON file with `--config`; unknown settings are re
   actor/public_events/        one row per transition
   actor/seat_events/          each seat's private events
   actor/actor_inputs/         one row per decision
-  restricted/manifest.json    master seed, split salt, policies
+  restricted/manifest.json    master seed, split salt, policies, roster mix
   restricted/replays/         the source of every other table
-  restricted/behavior/        chosen actions
+  restricted/behavior/        every turn: actions, waits, missed turns
   restricted/labels/          true card owners
   restricted/games/           split, roster, score events, outcome
 ```
@@ -62,6 +68,7 @@ for await (const { input, targets } of loadTrainingExamples(directory, {
 - Seats are relative: 0 is the acting seat, and 1 to 5 follow in table order.
 - Only natural games are returned unless `provenance` says otherwise.
 - Decisions made with privileged information are never returned.
+- Waits are returned only with `includeWaits`, and have no target action.
 - `targets.outcome` is `censored` for a truncated game.
 - `loadActorInputs` reads the `actor/` folder alone.
 
@@ -71,7 +78,7 @@ for await (const { input, targets } of loadTrainingExamples(directory, {
 | ------------ | --------------------------------------- | ------------------------------------------------------------------------ |
 | `src/agents` | Policies                                | Siblings and `@literature/game-engine/client` only                       |
 | `src/runner` | Game loop, clock, worker pool           | Engine, streams, agents                                                  |
-| `src/record` | Schemas, tables, splits, check, writers | Engine, streams, loader                                                  |
+| `src/record` | Schemas, tables, splits, check, writers | Engine, streams, loader, legal-action helper                             |
 | `src/loader` | Actor inputs, training join             | Row schemas; `actor.ts` and `ego.ts` also the client entry, nothing else |
 | `src/rng`    | Named random streams                    | Node                                                                     |
 

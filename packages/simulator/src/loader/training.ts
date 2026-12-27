@@ -12,7 +12,8 @@ import { gameReader, loadActorInputs, shardCountOf } from './read.ts'
 export interface Targets {
   /** For grouping and weighting by game. */
   readonly gameId: string
-  readonly action: EgoRecord
+  /** Null when the policy chose to wait. */
+  readonly action: EgoRecord | null
   readonly actionProbability: number | null
   /** Relative owner per card in catalog order, or null once resolved. */
   readonly owners: readonly (number | null)[]
@@ -32,6 +33,8 @@ export interface Selection {
   readonly provenance?: readonly GameRow['provenance'][]
   /** Defaults to every policy. */
   readonly policyIds?: readonly string[]
+  /** Decisions in which the policy chose to wait. Left out by default. */
+  readonly includeWaits?: boolean
 }
 
 function targetsOf(
@@ -42,7 +45,7 @@ function targetsOf(
   const ego = egoView(behavior.seatId)
   return {
     gameId: game.gameId,
-    action: ego.record(behavior.action),
+    action: behavior.action && ego.record(behavior.action),
     actionProbability: behavior.actionProbability,
     owners: label.owners.map((owner) =>
       owner === null ? null : ego.seatIndex(owner),
@@ -72,7 +75,10 @@ export async function* loadTrainingExamples(
         shard,
       )) {
         const [game] = await games.take(gameId)
-        const behaviorRows = await behaviors.take(gameId)
+        // Turns in which no policy was asked have no actor input.
+        const behaviorRows = (await behaviors.take(gameId)).filter(
+          (row) => row.decisionId !== null,
+        )
         const labelRows = await labels.take(gameId)
         if (
           !game ||
@@ -97,6 +103,9 @@ export async function* loadTrainingExamples(
             throw new SchemaError('decision IDs do not line up')
           }
           if (behavior.informationRegime !== 'authorized') continue
+          if (behavior.disposition !== 'ACT' && !selection.includeWaits) {
+            continue
+          }
           if (
             selection.policyIds &&
             !selection.policyIds.includes(behavior.policyId)

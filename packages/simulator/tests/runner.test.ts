@@ -9,9 +9,9 @@ import {
 } from '@literature/game-engine'
 import type { GameState, PlayerAction } from '@literature/game-engine'
 import type { LegalActionsView } from '@literature/game-engine/client'
-import { hasLegalAction, listActions } from '../src/agents/random.ts'
-import { createStream, resolveConfig } from '../src/index.ts'
-import { candidateSeats } from '../src/runner/actors.ts'
+import { hasLegalAction, listActions } from '../src/agents/legal.ts'
+import { createStream, everyPhase, resolveConfig } from '../src/index.ts'
+import { candidateSeats } from '../src/record/actors.ts'
 import { thinkingTimeMs } from '../src/runner/clock.ts'
 import { play, TEST_SEED, walk } from './helpers.ts'
 
@@ -46,9 +46,9 @@ function seatsWithActions(state: GameState, nowMs: number): string[] {
 describe('agreement with the engine', () => {
   it('offers only legal actions and misses no seat that could act', () => {
     let checked = 0
-    for (const idlePerMille of [0, 30, 700]) {
+    for (const wait of [0, 30, 700]) {
       for (let gameIndex = 0; gameIndex < 3; gameIndex += 1) {
-        const { replay } = play(gameIndex, { idlePerMille })
+        const { replay } = play(gameIndex, { waitPerMille: everyPhase(wait) })
         for (const { state, step } of walk(replay)) {
           const candidates = candidateSeats(getPublicState(state))
           const nowMs = state.lastAcceptedAtMs
@@ -99,7 +99,9 @@ describe('logical clock and deadlines', () => {
     let deadlines = 0
     let actions = 0
     for (let gameIndex = 0; gameIndex < 5; gameIndex += 1) {
-      const { replay, summary } = play(gameIndex, { idlePerMille: 200 })
+      const { replay, summary } = play(gameIndex, {
+        waitPerMille: everyPhase(200),
+      })
       let timeouts = 0
       for (const { state, step } of walk(replay)) {
         const phase = state.phase
@@ -127,7 +129,7 @@ describe('logical clock and deadlines', () => {
   })
 
   it('always beats the deadline, however little time is left', () => {
-    const range = { minMs: 500, maxMs: 27_000 }
+    const range = { minMs: 500, medianMs: 6_000, maxMs: 27_000 }
     const source = createStream({
       masterSeed: TEST_SEED,
       corpus: 'test',
@@ -158,7 +160,7 @@ describe('truncation', () => {
   })
 
   it('ends a game in which nobody ever acts', () => {
-    const { replay, summary } = play(0, { idlePerMille: 1000 })
+    const { replay, summary } = play(0, { waitPerMille: everyPhase(1000) })
     assert.equal(summary.termination, 'truncated')
     assert.equal(summary.timeouts, replay.steps.length)
     assert.ok(replay.steps.every((step) => step.trigger === 'deadline'))
@@ -171,10 +173,10 @@ describe('independence between streams', () => {
     const changed = play(
       4,
       {
-        idlePerMille: 300,
+        waitPerMille: everyPhase(300),
         thinkingTimeMs: {
           ...resolveConfig().thinkingTimeMs,
-          question: { minMs: 1, maxMs: 2 },
+          question: { minMs: 1, medianMs: 1, maxMs: 2 },
         },
       },
       { policyFor: () => ({ id: 'silent', decide: () => null }) },
@@ -207,7 +209,13 @@ describe('independence between streams', () => {
   })
 
   it('rejects unknown and out-of-range configuration', () => {
-    assert.throws(() => resolveConfig({ idlePerMille: 1001 }))
+    assert.throws(() => resolveConfig({ waitPerMille: everyPhase(1001) }))
+    assert.throws(() => resolveConfig({ waitPerMille: { x: 1 } as never }))
+    assert.throws(() => resolveConfig({ overrunPerMille: -1 }))
+    assert.throws(() => resolveConfig({ rosterMix: [] }))
+    assert.throws(() =>
+      resolveConfig({ rosterMix: [{ weight: 1, seats: ['nobody'] }] }),
+    )
     assert.throws(() => resolveConfig({ games: 0 }))
     assert.throws(() => resolveConfig({ corpus: 'Bad Name' }))
     assert.throws(() => resolveConfig({ workers: 2 } as never))

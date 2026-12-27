@@ -15,6 +15,7 @@ import {
   buildActorInput,
   dealFingerprint,
   deriveTables,
+  everyPhase,
   generateDataset,
   loadActorInputs,
   loadTrainingExamples,
@@ -28,10 +29,10 @@ import {
   verifyDataset,
 } from '../src/index.ts'
 import type { TrainingExample } from '../src/index.ts'
-import { play, TEST_SEED } from './helpers.ts'
+import { PLAIN, play, TEST_SEED } from './helpers.ts'
 
 describe('actor input', () => {
-  const { replay } = play(1, { idlePerMille: 100 })
+  const { replay } = play(1, { waitPerMille: everyPhase(100) })
   const { actor_inputs, public_events, seat_events } = deriveTables(replay, 's')
   const row = actor_inputs[60]
   const build = (change: object = {}, events = public_events) =>
@@ -114,10 +115,10 @@ describe('stored dataset', () => {
     generateDataset({
       masterSeed: TEST_SEED,
       config: resolveConfig({
-        corpus: 'test',
+        ...PLAIN,
         games: 12,
         shards: 2,
-        idlePerMille: 100,
+        waitPerMille: everyPhase(100),
         // Leaves some games finished and some truncated.
         transitionLimit: 400,
       }),
@@ -144,7 +145,8 @@ describe('stored dataset', () => {
   it('gives the same report with one worker and with several', async () => {
     const one = await verifyDataset(good)
     assert.deepEqual(one.failures, [])
-    assert.equal(one.decisionsLoaded, one.tables.behavior.rows)
+    assert.equal(one.decisionsLoaded, one.tables.labels.rows)
+    assert.ok(one.tables.behavior.rows > one.decisionsLoaded)
     assert.deepEqual(await verifyDataset(good, { workers: 2 }), one)
   })
 
@@ -167,7 +169,10 @@ describe('stored dataset', () => {
     let total = 0
     for (const split of ['train', 'validation', 'test'] as const) {
       const ids = new Set<string>()
-      for await (const example of loadTrainingExamples(good, { split })) {
+      for await (const example of loadTrainingExamples(good, {
+        split,
+        includeWaits: true,
+      })) {
         const { input, targets } = example
         ids.add(targets.gameId)
         outcomes.add(targets.outcome)

@@ -7,11 +7,16 @@ import {
   initializeGame,
 } from '@literature/game-engine'
 import {
+  AUTOMATIC_RESULTS,
   canonicalJson,
   collectVersions,
   createStats,
+  createStream,
+  deriveTables,
   playGame,
+  POLICIES,
   randomPolicy,
+  SEAT_IDS,
 } from '@literature/simulator'
 import type {
   GenerationConfig,
@@ -78,6 +83,46 @@ export const EXPECTED_EVENTS = [
   'VOTE_ROUND_STARTED',
 ] as const
 
+export const DISPOSITIONS = [
+  'ACT',
+  'WAIT',
+  'NO_LEGAL_ACTION',
+  'SUPERSEDED',
+  'OVERRUN',
+] as const
+export const EXPIRY_CAUSES = [
+  'wait',
+  'overrun',
+  'no_legal_action',
+  'mixed',
+] as const
+
+/** Outcomes of turns and deadlines that no batch produced. */
+export function turnGaps(batches: readonly GenerationStats[]): string[] {
+  const missing = (
+    label: string,
+    names: readonly string[],
+    pick: (stats: GenerationStats) => Readonly<Record<string, number>>,
+  ) =>
+    names
+      .filter((name) => !batches.some((stats) => (pick(stats)[name] ?? 0) > 0))
+      .map((name) => `${label} ${name}`)
+  return [
+    ...missing('disposition', DISPOSITIONS, (stats) => stats.dispositions),
+    ...missing('cause', EXPIRY_CAUSES, (stats) => stats.expiryCauses),
+    ...missing('result', AUTOMATIC_RESULTS, (stats) => stats.automaticResults),
+    // Each deadline has one cause and one result.
+    ...batches.flatMap((stats, index) => {
+      const total = (counts: Readonly<Record<string, number>>) =>
+        Object.values(counts).reduce((sum, count) => sum + count, 0)
+      return total(stats.expiryCauses) === stats.timeouts &&
+        total(stats.automaticResults) === stats.timeouts
+        ? []
+        : [`batch ${index}: a deadline without a cause or result`]
+    }),
+  ]
+}
+
 /** Phases, deadline expiries and events that no batch reached. */
 export function coverageGaps(batches: readonly GenerationStats[]): string[] {
   const reached = (
@@ -125,13 +170,18 @@ export function silentEndgameStats(
   return stats
 }
 
-const INPUT_KEYS = 'observation,random'
+const INPUT_KEYS = 'memory,observation,random'
 const OBSERVATION_KEYS = 'legalActions,ownHand,playerId,public'
 const keys = (value: object) => Object.keys(value).sort().join()
 
+/** Every policy takes part, at a different seat in each game. */
+const MIXED = Object.values(POLICIES)
+
 /**
- * Plays games while recording what each policy receives, then replays them and
- * compares every input with what the engine authorizes for that seat.
+ * Plays games while recording what each policy receives. Each input is compared
+ * with what the engine and the dataset give that seat. The policy is then asked
+ * again with an input built from those two sources alone: it must decide the
+ * same, so nothing else can have influenced it.
  */
 export function isolationCheck(
   masterSeed: string,
@@ -142,19 +192,23 @@ export function isolationCheck(
   let decisions = 0
 
   for (let gameIndex = 0; gameIndex < config.games; gameIndex += 1) {
-    const inputs: PolicyInput[] = []
+    const calls: { input: PolicyInput; decision: unknown }[] = []
+    const policyAt = (seatId: string) =>
+      MIXED[(SEAT_IDS.indexOf(seatId as never) + gameIndex) % MIXED.length]
     const { replay } = playGame(
       { masterSeed, config, gameIndex, versions },
       {
-        policyFor: () => ({
-          id: 'recording',
+        policyFor: (seatId) => ({
+          id: policyAt(seatId).id,
           decide: (input) => {
-            inputs.push(input)
-            return randomPolicy.decide(input)
+            const decision = policyAt(seatId).decide(input)
+            calls.push({ input, decision })
+            return decision
           },
         }),
       },
     )
+    const tables = deriveTables(replay, 'isolation')
     const fail = (detail: string) =>
       failures.push(`game ${gameIndex}: ${detail}`)
 
@@ -168,33 +222,84 @@ export function isolationCheck(
     }
     let state = started.state
     let next = 0
+    const asked = new Map<string, number>()
     for (const step of replay.steps) {
-      if (step.command.actor.kind === 'player') {
-        const input = inputs[next]
+      const { actor } = step.command
+      const turns = [
+        ...step.turns.flatMap(({ seatId, atMs }) =>
+          atMs === null ? [] : [{ seatId, atMs }],
+        ),
+        ...(actor.kind === 'player'
+          ? [{ seatId: actor.playerId, atMs: step.nowMs }]
+          : []),
+      ]
+      for (const { seatId, atMs } of turns) {
+        const call = calls[next]
+        const row = tables.actor_inputs[next]
         next += 1
         decisions += 1
-        const authorized = getPlayerObservation(
-          state,
-          step.command.actor.playerId,
-          step.nowMs,
+        if (!call || row.seatId !== seatId) {
+          fail('a decision has no matching policy input')
+          continue
+        }
+        const { input } = call
+        const observation = getPlayerObservation(state, seatId, atMs)
+        const memory = {
+          publicEvents: tables.public_events
+            .slice(0, row.eventCursor + 1)
+            .map(({ eventIndex, event, cardCountChanges }) => ({
+              eventIndex,
+              event,
+              cardCountChanges,
+            })),
+          ownEvents: tables.seat_events
+            .filter(
+              (entry) =>
+                entry.seatId === seatId &&
+                entry.afterEventIndex <= row.eventCursor,
+            )
+            .map(({ afterEventIndex, event }) => ({ afterEventIndex, event })),
+        }
+        if (keys(input) !== INPUT_KEYS) fail('unexpected input fields')
+        if (keys(input.random) !== 'int') fail('unexpected random fields')
+        if (keys(input.memory) !== 'ownEvents,publicEvents') {
+          fail('unexpected memory fields')
+        }
+        if (keys(input.observation) !== OBSERVATION_KEYS) {
+          fail('unexpected observation fields')
+        }
+        if (canonicalJson(input.observation) !== canonicalJson(observation)) {
+          fail('observation differs from the engine’s')
+        }
+        if (canonicalJson(input.memory) !== canonicalJson(memory)) {
+          fail('memory differs from the seat’s recorded events')
+        }
+        if (input.observation.public.finalHands !== null) {
+          fail('final hands were visible')
+        }
+        if (
+          !Object.isFrozen(input.observation) ||
+          !Object.isFrozen(input.memory)
         )
-        if (!input) fail('a command has no matching policy input')
-        else {
-          if (keys(input) !== INPUT_KEYS) fail('unexpected input fields')
-          if (keys(input.random) !== 'int') fail('unexpected random fields')
-          if (keys(input.observation) !== OBSERVATION_KEYS) {
-            fail('unexpected observation fields')
-          }
-          if (canonicalJson(input.observation) !== canonicalJson(authorized)) {
-            fail('observation differs from the engine’s')
-          }
-          if (input.observation.public.finalHands !== null) {
-            fail('final hands were visible')
-          }
-          if (!Object.isFrozen(input.observation))
-            fail('observation is mutable')
-          const text = JSON.stringify(input.observation)
-          if (text.includes(masterSeed)) fail('the seed is visible')
+          fail('the input is mutable')
+        if (
+          JSON.stringify([input.observation, input.memory]).includes(masterSeed)
+        )
+          fail('the seed is visible')
+
+        const count = asked.get(seatId) ?? 0
+        asked.set(seatId, count + 1)
+        const random = createStream({
+          masterSeed,
+          corpus: config.corpus,
+          scope: 'game',
+          index: gameIndex,
+          stream: 'policy',
+          seat: SEAT_IDS.indexOf(seatId as never),
+        }).source(count)
+        const again = policyAt(seatId).decide({ observation, memory, random })
+        if (canonicalJson(again) !== canonicalJson(call.decision)) {
+          fail('a decision does not follow from its authorized input')
         }
       }
       const result = applyAction(state, step.command, {
@@ -207,7 +312,7 @@ export function isolationCheck(
       }
       state = result.state
     }
-    if (next !== inputs.length) fail('a policy input has no matching command')
+    if (next !== calls.length) fail('a policy input has no matching decision')
     if (!/^[0-9a-f]{32}$/.test(replay.gameId)) fail('game ID is not opaque')
   }
   return { decisions, failures }

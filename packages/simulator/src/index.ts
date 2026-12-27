@@ -1,11 +1,17 @@
 /** Host API. Policies must not import this; see src/agents. */
+export { deduce } from './agents/beliefs.ts'
+export type { Beliefs } from './agents/beliefs.ts'
+export { HEURISTICS, heuristicPolicy } from './agents/heuristic.ts'
+export { hasLegalAction } from './agents/legal.ts'
 export { randomPolicy } from './agents/random.ts'
 export type {
   AgentAction,
   Policy,
   PolicyDecision,
   PolicyInput,
+  PolicyMemory,
 } from './agents/types.ts'
+export { AUTOMATIC_RESULTS } from './record/actors.ts'
 export { canonicalJson, sha256Hex } from './record/canonical.ts'
 export { stateHash, verifyReplay } from './record/replay.ts'
 export type { ReplayRow, ReplayStep, Versions } from './record/replay.ts'
@@ -25,6 +31,11 @@ export type { TableName, TableRow } from './record/schema.ts'
 export { dealFingerprint, splitOf } from './record/split.ts'
 export { deriveTables } from './record/tables.ts'
 export type { DerivedTables } from './record/tables.ts'
+export { datasetStatistics } from './record/statistics.ts'
+export type {
+  DatasetStatistics,
+  PolicyStatistics,
+} from './record/statistics.ts'
 export { splitConflicts, verifyDataset } from './record/verify.ts'
 export type { VerifyReport } from './record/verify.ts'
 export {
@@ -35,10 +46,13 @@ export {
   STREAM_VERSION,
 } from './rng/streams.ts'
 export type { RandomSource, StreamAddress } from './rng/streams.ts'
-export { DEFAULT_CONFIG, resolveConfig } from './runner/config.ts'
-export type { GenerationConfig } from './runner/config.ts'
+export { scheduleSeats } from './runner/clock.ts'
+export { DEFAULT_CONFIG, everyPhase, resolveConfig } from './runner/config.ts'
+export type { ConfigOverrides, GenerationConfig } from './runner/config.ts'
 export { opaqueId, playGame, SEATS } from './runner/game.ts'
-export type { GameResult, GameSummary } from './runner/game.ts'
+export type { GameRequest, GameResult, GameSummary } from './runner/game.ts'
+export { POLICIES } from './runner/policies.ts'
+export type { RosterRule } from './runner/policies.ts'
 export { createStats, generateDataset } from './runner/generate.ts'
 export type { GenerationStats, PublicManifest } from './runner/generate.ts'
 export { collectVersions } from './version.ts'

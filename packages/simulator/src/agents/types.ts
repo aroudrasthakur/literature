@@ -6,7 +6,10 @@ import type {
   CardId,
   PlayerId,
   PlayerObservation,
+  PublicEvent,
+  PublicRequest,
   SetId,
+  VoteRound,
 } from '@literature/game-engine/client'
 
 /**
@@ -38,8 +41,59 @@ export interface PolicyRandom {
   readonly int: (bound: number) => number
 }
 
+/** A public event as the dataset records it, in `public_events`. */
+export type HistoryEvent =
+  | { readonly kind: 'game_started'; readonly activePlayerId: PlayerId }
+  | ({ readonly kind: 'request_resolved' } & PublicRequest)
+  | { readonly kind: 'volunteered'; readonly playerId: PlayerId }
+  /** The voter is not public. */
+  | { readonly kind: 'ballot_counted'; readonly candidateId: PlayerId }
+  | Exclude<
+      PublicEvent,
+      {
+        readonly kind:
+          'turn_started' | 'endgame_started' | 'teammate_selection_required'
+      }
+    >
+
+/** Something only this seat knows, as the dataset records it. */
+export type OwnEvent =
+  | { readonly kind: 'initial_hand'; readonly cards: readonly CardId[] }
+  | {
+      readonly kind: 'own_ballot'
+      readonly purpose: 'turn' | 'endgame'
+      readonly round: VoteRound
+      readonly candidateId: PlayerId
+    }
+  | {
+      readonly kind: 'own_declaration'
+      readonly setId: SetId
+      readonly assignments: readonly {
+        readonly cardId: CardId
+        readonly ownerId: PlayerId
+      }[]
+    }
+
+/**
+ * What the seat remembers, oldest first. It holds only events the seat was
+ * allowed to see. Until Phase 4 nothing is forgotten.
+ */
+export interface PolicyMemory {
+  readonly publicEvents: readonly {
+    readonly eventIndex: number
+    readonly event: HistoryEvent
+    /** Change in each seat's card count caused by this event. */
+    readonly cardCountChanges: readonly number[]
+  }[]
+  readonly ownEvents: readonly {
+    readonly afterEventIndex: number
+    readonly event: OwnEvent
+  }[]
+}
+
 export interface PolicyInput {
   readonly observation: PlayerObservation
+  readonly memory: PolicyMemory
   readonly random: PolicyRandom
 }
 
@@ -51,6 +105,10 @@ export interface PolicyDecision {
 
 export interface Policy {
   readonly id: string
-  /** Return null to submit nothing. */
+  /**
+   * Returns null to wait: until the deadline when only this seat may act, or
+   * until the next public event otherwise. Whether to wait must not depend on
+   * `random`, because a wait is recorded as certain.
+   */
   readonly decide: (input: PolicyInput) => PolicyDecision | null
 }

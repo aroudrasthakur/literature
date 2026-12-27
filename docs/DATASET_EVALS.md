@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.3 (Phase 2)  
-**Date:** 2026-12-26  
-**Status:** Phase 1 and 2 checks are implemented. Later checks are design only and report as not run.  
+**Version:** 0.4 (Phase 3)  
+**Date:** 2026-12-27  
+**Status:** Phase 1 to 3 checks are implemented. Later checks are design only and report as not run.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -66,12 +66,16 @@ Two guarantees are kept apart. **Replay** works from recorded commands with the 
 
 The leaks in item 4 are planted in rows, in the derivation or in the loader, whichever could contain them. Two more checks are included: changing any restricted metadata leaves the actor tables unchanged, and turning the table to other seats leaves a seat's input unchanged.
 
-The swap test must report how many swaps it tried and accepted. Zero accepted swaps is a failure, not a pass.
+The swap test must report how many swaps it tried and accepted. Zero accepted swaps is a failure, not a pass. It picks swaps that public events have not ruled out, and adds probes in the short phases: set selection, assignment, teammate selection and the start of an endgame.
+
+Policies are checked as well. Each policy is asked again with an input built only from the engine's observation and the seat's stored events. It must make the same decision with the same probability.
 
 ### 4.4 Timing
 
 - Thinking times do not differ by policy, difficulty, provenance, hand content, number of legal actions, chosen action or later outcome, given the public phase and time remaining. Use permutation tests with a corrected threshold.
 - Changing hidden cards without changing a seat's history leaves its thinking times unchanged.
+
+The second point is shown more strongly than by swaps: every recorded time is recomputed from the stored `public_events` row and the timing stream, and must match exactly. The statistical test covers phases with one actor. In group phases the first seat to be ready acts, so recorded times are early by selection. It uses the exact variance under random pairing and fails above an absolute z of 4.
 
 ### 4.5 Memory
 
@@ -147,6 +151,8 @@ Report overall and split by policy, provenance, difficulty and tag:
 
 ### 6.2 Policy strength
 
+The interval is a Wilson interval with one observation per deal. A deal's share of wins varies no more than a single game, so the interval is at least as wide as needed.
+
 A policy may be used for imitation only after paired-deal, rotated-seat evaluation against fixed baselines, reported with intervals.
 
 ### 6.3 Admitting targeted data to ownership training
@@ -163,9 +169,9 @@ Train the same model with and without the targeted data. Compare log loss, Brier
 
 Game counts are a **Default**. Smoke and standard exist; their counts are in `evals/dataset/configurations`. Extended arrives in Phase 6.
 
-The isolation audit uses games with idle seats, so that votes, timeouts and truncated games are included. Accepted swaps are reported by phase. Few are possible late in a game or in an assignment, because public events have fixed most cards by then.
+The isolation audit uses every policy and a 10% waiting rate, so that votes, timeouts and truncated games are included. Accepted swaps are reported by phase.
 
-Two Phase 1 coverage notes. Randomly idle seats almost never leave an endgame untouched, so a targeted pass with a test policy covers that deadline. A high idle rate is used to reach the vote fallbacks, and those games are all truncated by design.
+Two coverage notes. Three teammates almost never stay silent at once, so a targeted pass with a test policy covers the automatic endgame lock. High waiting and overrun rates are used to reach the vote fallbacks. Those games are truncated by design, and the truncation limit does not apply to them.
 
 ## 8. Reports
 

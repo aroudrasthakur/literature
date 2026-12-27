@@ -1,8 +1,8 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.4 (Phase 2)  
-**Date:** 2026-12-26  
-**Status:** Phases 1 and 2 implemented: streams, runner, random policy, all seven tables and the actor loader. Later phases are design only.  
+**Version:** 0.5 (Phase 3)  
+**Date:** 2026-12-27  
+**Status:** Phases 1 to 3 implemented: streams, runner, all seven tables, the actor loader, simulated timing, dispositions, and random and heuristic policies. Later phases are design only.  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -23,7 +23,7 @@ Produce synthetic Literature games offline by driving the existing `@literature/
 packages/simulator/src/
   rng/         named random streams
   runner/      game loop, logical clock, worker pool
-  agents/      random; later heuristic and scripted
+  agents/      random and heuristic policies, card reasoning; later scripted
   record/      row schemas, table derivation, splits, writers, dataset check
   memory/      later: evidence store, belief providers, forgetting
   scenarios/   later: detectors, authored deals, branching, estimates
@@ -116,7 +116,7 @@ To keep time from carrying private information, the distribution:
 
 Sampling uses integer lookup tables. `Math.exp` and `Math.log` may differ between JavaScript versions.
 
-Phase 1 has a basic clock: a uniform integer draw over the range in the table below, scaled to the time left. The medians, lookup tables and overruns arrive in Phase 3.
+A draw picks a quantile of a fixed log-normal shape, stored as 34 integers and stretched to the minimum, median and maximum of the phase. An overrun uses the same stream at a separate position. `scheduleSeats` takes only the public view, the time, the settings and the streams, so nothing private can reach it.
 
 | Phase                | Median | Range within the phase limit |
 | -------------------- | ------ | ---------------------------- |
@@ -135,11 +135,10 @@ A later human-like model in which hard decisions take longer would be a real sig
 
 `WAIT` and the other dispositions are defined in [DATASET.md](DATASET.md) section 6.
 
-Phase 1 records no dispositions. Its `idlePerMille` setting (default 0) makes a seat skip a decision without looking at its hand, only so that deadline transitions can be generated and tested. Phase 3 replaces it.
-
 - In phases with one actor, `WAIT` holds until the deadline.
 - In voting and endgame phases, `WAIT` holds until the next public event, when the seat may reconsider.
-- Initial policies wait at a configured rate: 1% in single-actor phases and 5% in voting (**Default**). The draw does not look at the hand.
+- Initial policies wait at a configured rate (`waitPerMille`): 1% in single-actor phases and 5% in voting and endgame phases (**Default**). The draw does not look at the hand or at what the policy would do.
+- A heuristic also waits by choice in one position: it has voted, or cannot yet vote, and has no reason to volunteer.
 - A learned policy may later wait for strategic reasons, as a human could.
 
 In probe runs, prompt heuristic agents never reached a question timeout or turn vote. Configured waits and overruns are how natural games reach those phases.
@@ -154,6 +153,39 @@ In probe runs, prompt heuristic agents never reached a question timeout or turn 
 | Trained   | Authorized + memory | **Deferred**                                                        |
 
 Policies receive a `PlayerObservation`, their own memory and their own random stream. They get no seed, provenance, tag, opponent identity or engine state.
+
+The memory holds the public events and the seat's own private events, in the form that `public_events` and `seat_events` store them, without times. Until Phase 4 it is complete. The heuristics refuse a memory with gaps, because their exclusions are only sound without them.
+
+### 7.1 Heuristics
+
+**Card reasoning.** Every card movement is public, so with a complete memory a card of unknown location has not moved since the deal. A failed request rules out both players for good, a requester must hold another card of the set, and hand sizes are public. Following these facts places many cards exactly. The rest get estimated chances, fitted to the hand sizes and to the known holdings. The estimates are not calibrated probabilities.
+
+**Choices.**
+
+- **Request:** the chance of success, worth more in a set the team nearly holds, less the cost of handing over the turn. That cost grows with the cards the target could then take.
+- **Declare:** when the best assignment of a held set is likely enough. The bar falls with the events since the last settled set, half as fast when the opponents have four points.
+- **Assign:** the likeliest owners that fit the hand sizes.
+- **Teammate and turn votes:** the seat that could take most from the opponents. In a vote, the seat joins a candidate who already has a ballot.
+- **Endgame:** start with the surest set, volunteer when nobody has or when nearly certain, and vote for the largest estimated holder.
+
+Near-equal requests are drawn by integer weights, so the recorded probability is exact.
+
+| Policy               | Reasoning                                  | Style                                             |
+| -------------------- | ------------------------------------------ | ------------------------------------------------- |
+| `heuristic-balanced` | Full                                       | Declares at 0.85, falling to 0.4                  |
+| `heuristic-cautious` | Full                                       | Declares at 0.98, falling to 0.5; guards the turn |
+| `heuristic-bold`     | Full                                       | Declares at 0.5, falling to 0.25; risks the turn  |
+| `heuristic-basic`    | Request results and hand sizes, no further | As balanced, with looser choices                  |
+
+The policy ID holds the name, version and a hash of the settings. Weights are a **Default**, tuned on a corpus that no evaluation uses.
+
+### 7.2 Rosters
+
+`rosterMix` lists kinds of table with weights. `teams` gives one policy to each team, with sides drawn from the `roster` stream; `seats` draws every seat separately. The default mix is 30% balanced against itself, 10% each for cautious, bold and basic against themselves, 30% mixed heuristics, 5% balanced against random and 5% random (**Default**). It is restricted, so it appears only in the restricted manifest.
+
+### 7.3 Strength
+
+Each deal is played twice with the two teams' policies exchanged. With one policy per team, these are all the distinct seat rotations. The deal is the unit of the 95% interval, and a truncated game counts as not won. Results are in the completed evaluation report, `evals/dataset/results`.
 
 **Heuristics must make progress.** The rules allow endless requesting. In probe runs, a policy that declared only at 95% confidence hit an 800-transition limit in 14% of games; at 60% it was under 1%. Policies must lower their declaration threshold using observable progress, such as events since the last settled set. Do not add a rule to end games.
 
@@ -335,7 +367,7 @@ Limits to record with every estimate:
 
 Configuration will cover: master seed, corpus name, game count, roster mix, difficulty distribution, provenance mix, transition limit, timing and waiting settings, memory configuration, worker count, output directory, split salt and schema version. Worker count and output directory must not affect the data.
 
-Phases 1 and 2 implement corpus, games, transition limit, start time, idle rate, thinking-time ranges, shard count and split salt, with `generate` and `replay` commands; see the [simulator README](../packages/simulator/README.md). `scenarios` and `stats` arrive with their phases. Validation and evaluation have one entry point, in `evals/dataset`.
+Phases 1 to 3 implement corpus, games, roster mix, transition limit, start time, waiting and overrun rates, thinking-time ranges, shard count and split salt, with `generate`, `replay` and `stats` commands; see the [simulator README](../packages/simulator/README.md). `scenarios` arrives with its phase. Validation and evaluation have one entry point, in `evals/dataset`.
 
 ## 11. Implementation plan
 
@@ -369,7 +401,7 @@ Memory now comes before scenarios, because some scenarios depend on forgetting.
 - Initial hand plus public events reproduces every recorded hand.
 - No deal group or fingerprint crosses a split.
 
-**Phase 3 is accepted when:**
+**Phase 3 is accepted when** (all met on 2026-12-27):
 
 - Thinking times show no dependence on hidden or private information.
 - Every phase and every disposition occurs, and each expiry has a cause.

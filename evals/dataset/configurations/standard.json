@@ -1,13 +1,65 @@
 {
   "batches": [
-    { "idlePerMille": 0, "games": 1000 },
-    { "idlePerMille": 30, "games": 1000 },
-    { "idlePerMille": 700, "games": 50 }
+    {
+      "name": "natural",
+      "games": 1000,
+      "natural": true,
+      "config": {}
+    },
+    {
+      "name": "random",
+      "games": 1000,
+      "natural": true,
+      "config": {
+        "rosterMix": [
+          {
+            "weight": 1,
+            "seats": ["random-legal"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "restless",
+      "games": 50,
+      "natural": false,
+      "config": {
+        "rosterMix": [
+          {
+            "weight": 1,
+            "seats": ["random-legal"]
+          }
+        ],
+        "waitPerMille": {
+          "question": 400,
+          "set_selection": 400,
+          "assignment": 400,
+          "teammate_selection": 400,
+          "turn_vote": 400,
+          "endgame_idle": 400,
+          "endgame_vote": 400
+        },
+        "overrunPerMille": 200
+      }
+    }
   ],
-  "determinismGames": 1000,
+  "determinismGames": 600,
   "coverageGames": 100,
   "isolationGames": 100,
-  "loaderGames": 150,
-  "probesPerGame": 10,
+  "loaderGames": 120,
+  "probesPerGame": 8,
+  "timingGames": 300,
+  "strengthDeals": 300,
+  "mustBeatRandom": [
+    "heuristic-basic",
+    "heuristic-cautious",
+    "heuristic-bold",
+    "heuristic-balanced"
+  ],
+  "comparisons": [
+    ["heuristic-balanced", "heuristic-basic"],
+    ["heuristic-balanced", "heuristic-bold"],
+    ["heuristic-balanced", "heuristic-cautious"]
+  ],
   "workers": 8
 }

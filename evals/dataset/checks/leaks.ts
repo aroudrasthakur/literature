@@ -107,11 +107,11 @@ export const PLANTED_LEAKS: Readonly<Record<string, Leak>> = {
     (tables) => {
       const closing = tables.behavior.find(
         ({ action, resultEventIndex }) =>
-          action.type === 'CAST_VOTE' &&
-          tables.public_events[resultEventIndex].event.kind !==
+          action?.type === 'CAST_VOTE' &&
+          tables.public_events[Number(resultEventIndex)].event.kind !==
             'ballot_counted',
       )
-      if (closing?.action.type !== 'CAST_VOTE') return null
+      if (closing?.action?.type !== 'CAST_VOTE') return null
       const { candidateId } = closing.action
       return publicRow(
         ({ eventIndex }) => eventIndex === closing.resultEventIndex,
@@ -139,6 +139,21 @@ export const PLANTED_LEAKS: Readonly<Record<string, Leak>> = {
   'the policy identity': extraInputField('policyId', 'random-legal/1'),
   'a scenario tag': extraInputField('tags', ['trap']),
   'a truncation flag': extraInputField('truncated', true),
+  'why a deadline passed': extraInputField('expiryCause', 'overrun'),
+  'what other seats did with their turns': {
+    expect: 'depends on restricted metadata',
+    failures: (games) =>
+      metadataFailures(games[0], (replay, salt) => {
+        const tables = deriveTables(replay, salt)
+        return {
+          ...tables,
+          public_events: tables.public_events.map((row, index) => ({
+            ...row,
+            atMs: row.atMs + (replay.steps[index - 1]?.turns.length ?? 0),
+          })),
+        }
+      }),
+  },
   'policy identity inside an allowed field': {
     expect: 'depends on restricted metadata',
     failures: (games) =>

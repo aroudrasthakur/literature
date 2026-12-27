@@ -7,7 +7,7 @@ import { sha256Hex } from './record/canonical.ts'
 import type { Versions } from './record/replay.ts'
 import { STREAM_VERSION } from './rng/streams.ts'
 
-export const GENERATOR_VERSION = '0.2.0'
+export const GENERATOR_VERSION = '0.3.0'
 
 /** Hash of the TypeScript sources, independent of checkout line endings. */
 function sourceHash(directory: string): string {

@@ -5,8 +5,10 @@ import {
   getPlayerObservation,
   getPublicState,
 } from '@literature/game-engine'
+import type { GameState } from '@literature/game-engine'
 import {
   deriveTables,
+  everyPhase,
   randomPolicy,
   SEAT_IDS,
   TABLE_NAMES,
@@ -18,7 +20,10 @@ import { play, walk } from './helpers.ts'
 const CARDS = canonicalCardIds()
 /** Idle seats make votes, timeouts and split ballots common. */
 const GAMES = [0, 1, 2, 3].map((index) => {
-  const { replay } = play(index, { idlePerMille: 100, transitionLimit: 300 })
+  const { replay } = play(index, {
+    waitPerMille: everyPhase(100),
+    transitionLimit: 300,
+  })
   return { replay, tables: deriveTables(replay, 'salt') }
 })
 const whole = play(5)
@@ -33,39 +38,59 @@ describe('derived tables', () => {
   it('records the state before each action, and its labels', () => {
     each((replay, tables) => {
       let next = 0
+      const asked = tables.behavior.filter((row) => row.decisionId !== null)
+      const check = (
+        state: GameState,
+        cursor: number,
+        playerId: string,
+        atMs: number,
+      ) => {
+        const seen = getPlayerObservation(state, playerId, atMs)
+        const input = tables.actor_inputs[next]
+        const label = tables.labels[next]
+        assert.equal(input.seatId, playerId)
+        assert.equal(input.eventCursor, cursor)
+        assert.deepEqual(input.ownHand, seen.ownHand)
+        assert.deepEqual(input.legalActions, seen.legalActions)
+        assert.equal(label.decisionId, input.decisionId)
+        assert.equal(asked[next].decisionId, input.decisionId)
+        assert.equal(asked[next].seatId, playerId)
+        CARDS.forEach((card, index) => {
+          const owner = state.hands.findIndex((hand) =>
+            hand.cards.includes(card),
+          )
+          assert.equal(label.owners[index], owner < 0 ? null : owner)
+          assert.equal(
+            label.unknownMask[index],
+            owner >= 0 && SEAT_IDS[owner] !== playerId,
+          )
+        })
+        next += 1
+        return asked[next - 1]
+      }
       let cursor = 0
       for (const { state, step } of walk(replay)) {
+        for (const { seatId, atMs } of step.turns) {
+          if (atMs === null) continue
+          const row = check(state, cursor, seatId, atMs)
+          assert.equal(row.disposition, 'WAIT')
+          assert.equal(row.action, null)
+          assert.equal(row.resultEventIndex, null)
+        }
         if (step.command.actor.kind === 'player') {
           const { playerId } = step.command.actor
-          const seen = getPlayerObservation(state, playerId, step.nowMs)
-          const input = tables.actor_inputs[next]
-          const label = tables.labels[next]
-          const behavior = tables.behavior[next]
-          next += 1
-          assert.equal(input.seatId, playerId)
-          assert.equal(input.eventCursor, cursor)
-          assert.deepEqual(input.ownHand, seen.ownHand)
-          assert.deepEqual(input.legalActions, seen.legalActions)
-          assert.deepEqual(behavior.action, step.command.action)
-          assert.equal(behavior.resultEventIndex, cursor + 1)
-          assert.equal(label.decisionId, input.decisionId)
-          assert.equal(behavior.decisionId, input.decisionId)
-          CARDS.forEach((card, index) => {
-            const owner = state.hands.findIndex((hand) =>
-              hand.cards.includes(card),
-            )
-            assert.equal(label.owners[index], owner < 0 ? null : owner)
-            assert.equal(
-              label.unknownMask[index],
-              owner >= 0 && SEAT_IDS[owner] !== playerId,
-            )
-          })
+          const row = check(state, cursor, playerId, step.nowMs)
+          assert.equal(row.disposition, 'ACT')
+          assert.deepEqual(row.action, step.command.action)
+          assert.equal(row.resultEventIndex, cursor + 1)
         }
         cursor += 1
       }
       assert.equal(next, tables.actor_inputs.length)
-      assert.equal(tables.behavior.length, next)
+      assert.equal(asked.length, next)
       assert.equal(tables.labels.length, next)
+      const ids = tables.actor_inputs.map((row) => row.decisionId)
+      assert.equal(new Set(ids).size, ids.length)
     })
   })
 
@@ -141,7 +166,7 @@ describe('derived tables', () => {
         }
       }
       const cast = tables.behavior.filter(
-        (row) => row.action.type === 'CAST_VOTE',
+        (row) => row.action?.type === 'CAST_VOTE',
       )
       const own = tables.seat_events.filter(
         (row) => row.event.kind === 'own_ballot',
@@ -164,7 +189,7 @@ describe('derived tables', () => {
     let declarations = 0
     each((_, tables) => {
       const submitted = tables.behavior.filter(
-        (row) => row.action.type === 'SUBMIT_DECLARATION',
+        (row) => row.action?.type === 'SUBMIT_DECLARATION',
       )
       const own = tables.seat_events.filter(
         (row) => row.event.kind === 'own_declaration',

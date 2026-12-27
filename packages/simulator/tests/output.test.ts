@@ -13,22 +13,23 @@ import { after, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import {
+  everyPhase,
   generateDataset,
   resolveConfig,
   verifyDataset,
   verifyReplay,
 } from '../src/index.ts'
 import type { PublicManifest, ReplayRow } from '../src/index.ts'
-import { play, TEST_SEED } from './helpers.ts'
+import { PLAIN, play, TEST_SEED } from './helpers.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'literature-sim-'))
 after(() => rmSync(work, { recursive: true, force: true }))
 
 const config = resolveConfig({
-  corpus: 'test',
+  ...PLAIN,
   games: 24,
   shards: 3,
-  idlePerMille: 30,
+  waitPerMille: everyPhase(30),
 })
 
 function contents(directory: string): [string, string][] {
@@ -43,7 +44,7 @@ function contents(directory: string): [string, string][] {
 }
 
 describe('exact replay', () => {
-  const { replay } = play(1, { idlePerMille: 100 })
+  const { replay } = play(1, { waitPerMille: everyPhase(100) })
   const copy = (): ReplayRow => structuredClone(replay)
 
   it('reproduces the game from the record alone', () => {
@@ -52,7 +53,7 @@ describe('exact replay', () => {
   })
 
   it('is deterministic when the game is played again', () => {
-    assert.deepEqual(play(1, { idlePerMille: 100 }).replay, replay)
+    assert.deepEqual(play(1, { waitPerMille: everyPhase(100) }).replay, replay)
   })
 
   it('detects each kind of tampering', () => {
@@ -141,10 +142,10 @@ describe('dataset directory', () => {
     const path = join(eight, 'manifest.json')
     const original = readFileSync(path, 'utf8')
     const manifest = JSON.parse(original) as PublicManifest
-    const { decisions, transitions, timeouts } = manifest.stats
-    // This configuration skips decisions; those must not be counted.
+    const { decisions, dispositions, transitions, timeouts } = manifest.stats
     assert.ok(timeouts > 0)
-    assert.equal(decisions, transitions - timeouts)
+    assert.equal(dispositions.ACT, transitions - timeouts)
+    assert.equal(decisions, dispositions.ACT + dispositions.WAIT)
     const { tables } = await verifyDataset(eight)
     assert.equal(tables.actor_inputs.rows, decisions)
     try {

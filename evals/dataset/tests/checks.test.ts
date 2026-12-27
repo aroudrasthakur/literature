@@ -4,11 +4,23 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { collectVersions, resolveConfig } from '@literature/simulator'
-import { coverageGaps, directoryDifferences } from '../checks/generation.ts'
+import {
+  collectVersions,
+  everyPhase,
+  POLICIES,
+  resolveConfig,
+} from '@literature/simulator'
+import {
+  coverageGaps,
+  directoryDifferences,
+  isolationCheck,
+  turnGaps,
+} from '../checks/generation.ts'
 import { auditGames, sampleGames } from '../checks/isolation.ts'
 import { missedLeaks, PLANTED_LEAKS } from '../checks/leaks.ts'
+import { playDeals, reportOf, wilson } from '../checks/strength.ts'
 import { schemaFailures, splitFailures } from '../checks/tables.ts'
+import { permutationZ, timingReport } from '../checks/timing.ts'
 import {
   dealStreamTape,
   independenceFailures,
@@ -66,6 +78,13 @@ describe('generation checks', () => {
     ]) {
       assert.ok(gaps.includes(gap), gap)
     }
+    for (const gap of [
+      'disposition OVERRUN',
+      'cause mixed',
+      'result endgame_set_locked',
+    ]) {
+      assert.ok(turnGaps([]).includes(gap), gap)
+    }
   })
 
   it('notices differing and missing files', () => {
@@ -82,21 +101,25 @@ describe('generation checks', () => {
 })
 
 describe('dataset checks', () => {
-  const games = sampleGames(
-    TEST_SEED,
-    resolveConfig({
-      corpus: 'eval',
-      games: 6,
-      idlePerMille: 100,
-      transitionLimit: 300,
-    }),
-    collectVersions(),
-  )
+  const config = resolveConfig({
+    corpus: 'eval',
+    games: 6,
+    rosterMix: [
+      { weight: 1, seats: ['random-legal'] },
+      { weight: 1, seats: Object.keys(POLICIES) },
+    ],
+    waitPerMille: everyPhase(100),
+    transitionLimit: 300,
+  })
+  const games = sampleGames(TEST_SEED, config, collectVersions())
 
   it('finds no leak, and compares real alternative deals', () => {
     const report = auditGames(games, TEST_SEED, 5)
     assert.deepEqual(report.failures, [])
-    assert.ok(report.swapsAccepted >= 10, `${report.swapsAccepted} swaps`)
+    assert.ok(report.swapsAccepted >= 50, `${report.swapsAccepted} swaps`)
+    for (const phase of ['question', 'set_selection', 'assignment']) {
+      assert.ok(report.acceptedByPhase[phase] > 0, phase)
+    }
   })
 
   it('catches every planted leak', () => {
@@ -112,5 +135,66 @@ describe('dataset checks', () => {
 
   it('keeps splits apart and in proportion', () => {
     assert.deepEqual(splitFailures(games).failures, [])
+  })
+
+  it('finds every decision explained by its authorized input', () => {
+    const { decisions, failures } = isolationCheck(
+      TEST_SEED,
+      resolveConfig({ corpus: 'eval', games: 5 }),
+    )
+    assert.deepEqual(failures, [])
+    assert.ok(decisions > 300)
+  })
+
+  it('accepts honest thinking times and catches dependent ones', () => {
+    const honest = timingReport(games, TEST_SEED, config)
+    assert.deepEqual(honest.failures, [])
+    assert.ok(honest.recomputed > 500 && honest.tests > 5)
+    // Slower with more sets in hand, and quicker before a winning result.
+    const planted = {
+      'the sets held': (sets: number) => sets * 1500,
+      'the final result': (won: number) => won * -3000,
+    }
+    for (const [name, extra] of Object.entries(planted)) {
+      const { failures } = timingReport(
+        games,
+        TEST_SEED,
+        config,
+        (delay, traits) => delay + extra(traits[name]),
+      )
+      assert.ok(
+        failures.some((failure) => failure.includes(name)),
+        name,
+      )
+    }
+    // Times drawn from another stream do not follow from the public facts.
+    const other = timingReport(games, 'f'.repeat(64), config)
+    assert.ok(other.failures.some((line) => line.includes('public facts')))
+  })
+})
+
+describe('policy strength', () => {
+  it('gives the interval of a known example', () => {
+    // 50 of 100: the Wilson interval is 0.4038 to 0.5962.
+    const { low, high } = wilson(0.5, 100)
+    assert.ok(Math.abs(low - 0.4038) < 1e-3 && Math.abs(high - 0.5962) < 1e-3)
+    assert.ok(wilson(1, 20).low > 0.8 && wilson(1, 20).high <= 1.000001)
+    assert.ok(Math.abs(permutationZ([1, 2, 3, 4], [1, 2, 3, 4]) - 1.732) < 1e-3)
+  })
+
+  it('gives identical policies exactly half of every deal', () => {
+    const results = playDeals({
+      masterSeed: TEST_SEED,
+      config: resolveConfig({ corpus: 'eval' }),
+      policies: ['heuristic-balanced', 'heuristic-balanced'],
+      deals: 4,
+      dealIndices: [0, 1, 2, 3],
+    })
+    // The same game is played twice, and each side wins it once.
+    assert.ok(results.every(({ wins }) => wins === 1))
+    const report = reportOf(['a', 'a'], results)
+    assert.equal(report.winRate, 0.5)
+    assert.equal(report.meanSetDifference, 0)
+    assert.ok(report.low < 0.5 && report.high > 0.5)
   })
 })

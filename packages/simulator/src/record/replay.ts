@@ -10,6 +10,8 @@ import {
   validateInvariants,
 } from '@literature/game-engine'
 import type { Command, GameState, Seat } from '@literature/game-engine'
+import { automaticResultOf, turnProblem } from './actors.ts'
+import type { AutomaticResult, ExpiryCause, OtherTurn } from './actors.ts'
 import { canonicalJson, sha256Hex } from './canonical.ts'
 import { replayRow } from './schema.ts'
 import type { GameRow, RosterEntry } from './schema.ts'
@@ -33,6 +35,11 @@ export interface ReplayStep {
   readonly trigger: 'player' | 'deadline'
   /** Chance the policy gave this action. Null for deadlines or if undefined. */
   readonly actionProbability: number | null
+  /** The other seats that had a turn: waits by time, then by seat. */
+  readonly turns: readonly OtherTurn[]
+  /** Why the deadline passed and what the engine then did. Null for players. */
+  readonly expiryCause: ExpiryCause | null
+  readonly automaticResult: AutomaticResult | null
 }
 
 export type Termination = 'finished' | 'truncated'
@@ -109,6 +116,13 @@ export function verifyReplay(row: ReplayRow): ReplayResult {
     }
     const trigger = step.command.actor.kind === 'system' ? 'deadline' : 'player'
     if (step.trigger !== trigger) return fail(`step ${index}: wrong trigger`)
+    const problem = turnProblem(state, step)
+    if (problem) return fail(`step ${index}: ${problem}`)
+    const automatic =
+      trigger === 'deadline' ? automaticResultOf(result.events) : null
+    if (step.automaticResult !== automatic) {
+      return fail(`step ${index}: the automatic result is wrong`)
+    }
     const violations = validateInvariants(result.state)
     if (violations.length > 0) {
       return fail(`step ${index}: invariant ${violations[0].code}`)

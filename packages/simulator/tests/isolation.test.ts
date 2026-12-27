@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { getPlayerObservation } from '@literature/game-engine'
 import { ESLint } from 'eslint'
-import { canonicalJson, randomPolicy } from '../src/index.ts'
+import { canonicalJson, deriveTables, randomPolicy } from '../src/index.ts'
 import type { PolicyInput } from '../src/index.ts'
 import { play, TEST_SEED, walk } from './helpers.ts'
 
@@ -28,13 +28,18 @@ function record(gameIndex: number) {
 describe('what a policy receives', () => {
   const { replay, inputs } = record(0)
 
-  it('is exactly the engine observation and a random draw', () => {
+  it('is exactly the observation, the seat’s recorded events and a draw', () => {
+    const tables = deriveTables(replay, 'salt')
     let next = 0
     for (const { state, step } of walk(replay)) {
       if (step.command.actor.kind !== 'player') continue
       const input = inputs[next]
-      next += 1
-      assert.deepEqual(Object.keys(input).sort(), ['observation', 'random'])
+      assert.deepEqual(Object.keys(input).sort(), [
+        'memory',
+        'observation',
+        'random',
+      ])
+      const row = tables.actor_inputs[next]
       assert.deepEqual(Object.keys(input.random), ['int'])
       assert.equal(
         canonicalJson(input.observation),
@@ -44,13 +49,42 @@ describe('what a policy receives', () => {
       )
       assert.equal(input.observation.public.finalHands, null)
       assert.ok(!JSON.stringify(input.observation).includes(TEST_SEED))
+      // The memory holds what the dataset stores for this seat, up to now.
+      assert.equal(
+        canonicalJson(input.memory.publicEvents),
+        canonicalJson(
+          tables.public_events
+            .slice(0, row.eventCursor + 1)
+            .map(({ eventIndex, event, cardCountChanges }) => ({
+              eventIndex,
+              event,
+              cardCountChanges,
+            })),
+        ),
+      )
+      assert.equal(
+        canonicalJson(input.memory.ownEvents),
+        canonicalJson(
+          tables.seat_events
+            .filter(
+              ({ seatId, afterEventIndex }) =>
+                seatId === row.seatId && afterEventIndex <= row.eventCursor,
+            )
+            .map(({ afterEventIndex, event }) => ({ afterEventIndex, event })),
+        ),
+      )
+      next += 1
     }
     assert.equal(next, inputs.length)
     assert.ok(next > 20)
   })
 
   it('cannot be changed by the policy', () => {
-    const { observation } = inputs[0]
+    const { memory, observation } = inputs[0]
+    assert.throws(() => (memory.publicEvents as unknown[]).pop())
+    assert.throws(() => {
+      ;(memory.ownEvents[0] as { afterEventIndex: number }).afterEventIndex = 9
+    })
     assert.throws(() => (observation.ownHand as string[]).push('S:2'))
     assert.throws(() => {
       ;(observation.public.scores as { A: number }).A = 9

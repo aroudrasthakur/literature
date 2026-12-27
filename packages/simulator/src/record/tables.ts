@@ -11,7 +11,7 @@ import {
 } from '@literature/game-engine'
 import type { GameState } from '@literature/game-engine'
 import { sha256Hex } from './canonical.ts'
-import { projectPublic } from './project.ts'
+import { projectPrivate, projectPublic } from './project.ts'
 import type { ReplayRow } from './replay.ts'
 import {
   actorInputRow,
@@ -43,11 +43,15 @@ export interface DerivedTables {
 
 const CARDS = canonicalCardIds()
 
-export function decisionIdOf(gameId: string, eventCursor: number): string {
-  return sha256Hex(`literature-decision/1|${gameId}|${eventCursor}`).slice(
-    0,
-    32,
-  )
+/** Several seats may decide at one cursor, but each of them only once. */
+export function decisionIdOf(
+  gameId: string,
+  eventCursor: number,
+  seatId: string,
+): string {
+  return sha256Hex(
+    `literature-decision/1|${gameId}|${eventCursor}|${seatId}`,
+  ).slice(0, 32)
 }
 
 export function deriveTables(
@@ -63,6 +67,12 @@ export function deriveTables(
   const labels: LabelRow[] = []
   const scoreEvents: unknown[] = []
   const nextSeatEvent = new Map<string, number>()
+
+  function seatEntry(seatId: string) {
+    const seat = roster.find((entry) => entry.seatId === seatId)
+    if (!seat) throw new Error('a seat is not in the roster')
+    return seat
+  }
 
   function addSeatEvent(
     seatId: string,
@@ -95,75 +105,110 @@ export function deriveTables(
     addSeatEvent(playerId, 0, { kind: 'initial_hand', cards })
   }
 
+  /** Stores what one seat saw when its policy was asked, and the labels. */
+  function addDecision(
+    seatId: string,
+    eventCursor: number,
+    atMs: number,
+  ): string {
+    const seat = seatEntry(seatId)
+    if (view.phase.kind === 'finished') throw new Error('game is over')
+    const observation = getPlayerObservation(state, seatId, atMs)
+    const decisionId = decisionIdOf(gameId, eventCursor, seatId)
+    actorInputs.push(
+      actorInputRow(
+        {
+          ...base,
+          decisionId,
+          seatId,
+          eventCursor,
+          seatEventCursor: (nextSeatEvent.get(seatId) ?? 0) - 1,
+          ownHand: observation.ownHand,
+          legalActions: observation.legalActions,
+          remainingMs: view.phase.deadline.expiresAtMs - atMs,
+          difficulty: seat.difficulty,
+          memoryConfigId: seat.memoryConfigId,
+          // Adaptive memory (Phase 4) will list retained indices here.
+          retainedEvents: 'all',
+          retainedSeatEvents: 'all',
+        },
+        'actor_inputs',
+      ),
+    )
+    const ownerOf = new Map<string, number>()
+    state.hands.forEach((hand, index) =>
+      hand.cards.forEach((card) => ownerOf.set(card, index)),
+    )
+    const owners = CARDS.map((card) => ownerOf.get(card) ?? null)
+    const own = new Set<string>(observation.ownHand)
+    labels.push(
+      labelRow(
+        {
+          ...base,
+          decisionId,
+          owners,
+          unknownMask: CARDS.map(
+            (card, index) => owners[index] !== null && !own.has(card),
+          ),
+        },
+        'labels',
+      ),
+    )
+    return decisionId
+  }
+
   for (const [eventCursor, step] of replay.steps.entries()) {
     if (state.revision !== eventCursor) throw new Error('revision out of step')
     const { actor, action } = step.command
     const eventIndex = eventCursor + 1
 
-    if (actor.kind === 'player') {
-      const seatId = actor.playerId
-      const seat = roster.find((entry) => entry.seatId === seatId)
-      if (!seat) throw new Error('acting seat is not in the roster')
-      if (state.phase.kind === 'finished') throw new Error('game is over')
-      const deadline =
-        state.phase.kind === 'turn_vote' || state.phase.kind === 'endgame_vote'
-          ? state.phase.vote.deadline
-          : state.phase.deadline
-      const observation = getPlayerObservation(state, seatId, step.nowMs)
-      const decisionId = decisionIdOf(gameId, eventCursor)
+    const turnBase = (seatId: string) => {
+      const { policyId, informationRegime } = seatEntry(seatId)
+      return { ...base, seatId, policyId, informationRegime }
+    }
 
-      actorInputs.push(
-        actorInputRow(
-          {
-            ...base,
-            decisionId,
-            seatId,
-            eventCursor,
-            seatEventCursor: (nextSeatEvent.get(seatId) ?? 0) - 1,
-            ownHand: observation.ownHand,
-            legalActions: observation.legalActions,
-            remainingMs: deadline.expiresAtMs - step.nowMs,
-            difficulty: seat.difficulty,
-            memoryConfigId: seat.memoryConfigId,
-            // Adaptive memory (Phase 4) will list retained indices here.
-            retainedEvents: 'all',
-            retainedSeatEvents: 'all',
-          },
-          'actor_inputs',
-        ),
-      )
-
-      const ownerOf = new Map<string, number>()
-      state.hands.forEach((hand, index) =>
-        hand.cards.forEach((card) => ownerOf.set(card, index)),
-      )
-      const owners = CARDS.map((card) => ownerOf.get(card) ?? null)
-      const own = new Set<string>(observation.ownHand)
-      labels.push(
-        labelRow(
-          {
-            ...base,
-            decisionId,
-            owners,
-            unknownMask: CARDS.map(
-              (card, index) => owners[index] !== null && !own.has(card),
-            ),
-          },
-          'labels',
-        ),
-      )
+    for (const { seatId, disposition, atMs, probability } of step.turns) {
+      if (atMs === null) continue
       behavior.push(
         behaviorRow(
           {
-            ...base,
-            decisionId,
-            seatId,
+            ...turnBase(seatId),
+            decisionId: addDecision(seatId, eventCursor, atMs),
+            disposition,
+            action: null,
+            actionProbability: probability,
+            resultEventIndex: null,
+          },
+          'behavior',
+        ),
+      )
+    }
+    if (actor.kind === 'player') {
+      behavior.push(
+        behaviorRow(
+          {
+            ...turnBase(actor.playerId),
+            decisionId: addDecision(actor.playerId, eventCursor, step.nowMs),
             disposition: 'ACT',
             action,
-            policyId: seat.policyId,
-            informationRegime: seat.informationRegime,
             actionProbability: step.actionProbability,
             resultEventIndex: eventIndex,
+          },
+          'behavior',
+        ),
+      )
+    }
+    for (const { seatId, disposition, atMs } of step.turns) {
+      if (atMs !== null) continue
+      behavior.push(
+        behaviorRow(
+          {
+            ...turnBase(seatId),
+            decisionId: null,
+            disposition,
+            action: null,
+            actionProbability: null,
+            resultEventIndex: null,
           },
           'behavior',
         ),
@@ -187,32 +232,12 @@ export function deriveTables(
         'public_events',
       ),
     )
+    const known = projectPrivate(view, step.command)
+    if (known && actor.kind === 'player') {
+      addSeatEvent(actor.playerId, eventIndex, known)
+    }
     view = nextView
 
-    if (actor.kind === 'player' && action.type === 'CAST_VOTE') {
-      const { phase } = before
-      if (phase.kind !== 'turn_vote' && phase.kind !== 'endgame_vote') {
-        throw new Error('ballot outside a vote')
-      }
-      // Kept privately even when the ballot closed a round and was never shown.
-      addSeatEvent(actor.playerId, eventIndex, {
-        kind: 'own_ballot',
-        purpose: phase.kind === 'turn_vote' ? 'turn' : 'endgame',
-        round: phase.vote.round,
-        candidateId: action.candidateId,
-      })
-    }
-    if (
-      actor.kind === 'player' &&
-      action.type === 'SUBMIT_DECLARATION' &&
-      before.phase.kind === 'assignment'
-    ) {
-      addSeatEvent(actor.playerId, eventIndex, {
-        kind: 'own_declaration',
-        setId: before.phase.setId,
-        assignments: action.assignments,
-      })
-    }
     for (const award of state.awards.slice(before.awards.length)) {
       scoreEvents.push({
         eventIndex,

@@ -150,21 +150,26 @@ export function rowFailures(game: Game, masterSeed: string): string[] {
   })
 
   // Each decision must see exactly the events before its own result.
+  const asked = behavior.filter((row) => row.decisionId !== null)
   if (
-    behavior.length !== actor_inputs.length ||
+    asked.length !== actor_inputs.length ||
     labels.length !== actor_inputs.length
   ) {
     failures.add('tables cover different decisions')
   } else {
     actor_inputs.forEach((row, index) => {
       if (
-        behavior[index].decisionId !== row.decisionId ||
+        asked[index].decisionId !== row.decisionId ||
         labels[index].decisionId !== row.decisionId ||
-        behavior[index].seatId !== row.seatId
+        asked[index].seatId !== row.seatId
       ) {
         failures.add('decision rows do not line up')
       }
-      if (behavior[index].resultEventIndex !== row.eventCursor + 1) {
+      const { resultEventIndex } = asked[index]
+      if (
+        resultEventIndex !== null &&
+        resultEventIndex !== row.eventCursor + 1
+      ) {
         failures.add('the event cursor is not just before the action')
       }
     })
@@ -173,12 +178,12 @@ export function rowFailures(game: Game, masterSeed: string): string[] {
   // Private events must be the seat's own actions.
   const ballots = new Set(
     behavior
-      .filter((row) => row.action.type === 'CAST_VOTE')
+      .filter((row) => row.action?.type === 'CAST_VOTE')
       .map((row) => `${row.seatId}/${row.resultEventIndex}`),
   )
   const declarations = new Set(
     behavior
-      .filter((row) => row.action.type === 'SUBMIT_DECLARATION')
+      .filter((row) => row.action?.type === 'SUBMIT_DECLARATION')
       .map((row) => `${row.seatId}/${row.resultEventIndex}`),
   )
   for (const row of seat_events) {
@@ -225,20 +230,23 @@ export function reconstructionFailures({ tables }: Game): string[] {
         failures.add('card counts differ')
       }
     })
-    const input = tables.actor_inputs[next]
-    if (input?.eventCursor !== eventIndex) continue
-    const label = tables.labels[next]
-    next += 1
-    if (held(input.seatId).join() !== [...input.ownHand].sort(byCard).join()) {
-      failures.add('a recorded hand differs')
+    // Several seats may decide at one event: some wait before one acts.
+    for (; tables.actor_inputs[next]?.eventCursor === eventIndex; next += 1) {
+      const input = tables.actor_inputs[next]
+      const label = tables.labels[next]
+      if (
+        held(input.seatId).join() !== [...input.ownHand].sort(byCard).join()
+      ) {
+        failures.add('a recorded hand differs')
+      }
+      CARDS.forEach((card, index) => {
+        const owner = owners.get(card)
+        const seat = owner ? SEAT_IDS.indexOf(owner as never) : null
+        if (label.owners[index] !== seat) failures.add('an owner label differs')
+        const hidden = seat !== null && owner !== input.seatId
+        if (label.unknownMask[index] !== hidden) failures.add('a mask differs')
+      })
     }
-    CARDS.forEach((card, index) => {
-      const owner = owners.get(card)
-      const seat = owner ? SEAT_IDS.indexOf(owner as never) : null
-      if (label.owners[index] !== seat) failures.add('an owner label differs')
-      const hidden = seat !== null && owner !== input.seatId
-      if (label.unknownMask[index] !== hidden) failures.add('a mask differs')
-    })
   }
   if (next !== tables.actor_inputs.length) failures.add('decisions left over')
   return [...failures]
@@ -296,7 +304,16 @@ export function metadataFailures(
         policyId: 'other/9',
         informationRegime: 'privileged',
       })),
-      steps: replay.steps.map((step) => ({ ...step, actionProbability: null })),
+      steps: replay.steps.map((step) => ({
+        ...step,
+        actionProbability: null,
+        // Why a turn passed, or a deadline ran out, is not public.
+        turns: step.turns
+          .filter((turn) => turn.atMs !== null)
+          .map((turn) => ({ ...turn, probability: 0.5 })),
+        expiryCause: null,
+        automaticResult: null,
+      })),
     },
     'another salt',
   )
@@ -383,6 +400,62 @@ function* observationsOf(
   }
 }
 
+/** What the deciding seat was shown at every step up to its decision. */
+function observationsUpTo({ replay, tables }: Game, at: number) {
+  const { seatId, eventCursor } = tables.actor_inputs[at]
+  return observationsOf(replay, seatId, eventCursor)
+}
+
+/** Two cards, as positions in the initial hands of two other seats. */
+type Swap = readonly [readonly [number, number], readonly [number, number]]
+
+/**
+ * Swaps that public events have not ruled out: neither card has moved or been
+ * settled, and neither was denied by the seat that would now hold it. The
+ * engine still decides whether a swap is truly unnoticeable.
+ */
+export function openSwaps({ tables }: Game, at: number): Swap[] {
+  const { eventCursor, seatId } = tables.actor_inputs[at]
+  const denied = new Set<string>()
+  const placed = new Set<string>()
+  for (const { event, view } of tables.public_events.slice(
+    0,
+    eventCursor + 1,
+  )) {
+    if (event.kind === 'request_resolved') {
+      if (event.outcome === 'success') placed.add(event.cardId)
+      denied.add(`${event.cardId}/${event.requesterId}`)
+      denied.add(`${event.cardId}/${event.targetId}`)
+    }
+    for (const { setId } of view.awardedSets) {
+      CARDS.filter((card) => setOf(card) === setId - 1).forEach((card) =>
+        placed.add(card),
+      )
+    }
+  }
+  const open = tables.seat_events.flatMap(({ event, seatId: holder }) =>
+    event.kind === 'initial_hand' && holder !== seatId
+      ? event.cards.flatMap((card, position) =>
+          placed.has(card) ? [] : [{ card, holder, position }],
+        )
+      : [],
+  )
+  return open.flatMap((a, index) =>
+    open.slice(index + 1).flatMap((b): Swap[] =>
+      a.holder === b.holder ||
+      denied.has(`${a.card}/${b.holder}`) ||
+      denied.has(`${b.card}/${a.holder}`)
+        ? []
+        : [
+            [
+              [SEAT_IDS.indexOf(a.holder), a.position],
+              [SEAT_IDS.indexOf(b.holder), b.position],
+            ],
+          ],
+    ),
+  )
+}
+
 /**
  * Swaps two cards between two other seats in the deal. When the engine shows
  * the acting seat the same thing at every step, the seat cannot tell the two
@@ -391,19 +464,15 @@ function* observationsOf(
 export function hiddenSwap(
   { replay, tables }: Game,
   at: number,
-  pick: (bound: number) => number,
+  [[first, a], [second, b]]: Swap,
+  /** What the seat saw in the recorded game. */
+  seen: readonly (string | null)[],
   build: BuildInput = buildActorInput,
 ): 'diverged' | 'same' | 'leak' {
   const row = tables.actor_inputs[at]
-  const seat = SEAT_IDS.indexOf(row.seatId)
   const hands = tables.seat_events.flatMap(({ event }) =>
     event.kind === 'initial_hand' ? [[...event.cards] as string[]] : [],
   )
-  const others = [0, 1, 2, 3, 4, 5].filter((index) => index !== seat)
-  const [first] = others.splice(pick(others.length), 1)
-  const second = others[pick(others.length)]
-  const a = pick(9)
-  const b = pick(9)
   ;[hands[first][a], hands[second][b]] = [hands[second][b], hands[first][a]]
   const starter = tables.public_events[0].event
   if (starter.kind !== 'game_started') throw new Error('no starting seat')
@@ -420,9 +489,10 @@ export function hiddenSwap(
     },
   }
   // Stops at the first difference, which usually comes early.
-  const original = observationsOf(replay, row.seatId, steps)
-  for (const seen of observationsOf(swapped, row.seatId, steps)) {
-    if (seen === null || seen !== original.next().value) return 'diverged'
+  let step = 0
+  for (const view of observationsOf(swapped, row.seatId, steps)) {
+    if (view === null || view !== seen[step]) return 'diverged'
+    step += 1
   }
 
   // The decision itself must also be possible to reach the same row.
@@ -498,7 +568,37 @@ export interface IsolationReport {
   readonly failures: string[]
 }
 
-/** Runs every check. The costly ones run on evenly spaced decisions. */
+/** Phases that are short and would rarely be met by evenly spaced probes. */
+const RARE_PHASES = new Set([
+  'set_selection',
+  'assignment',
+  'teammate_selection',
+  'endgame_idle',
+])
+/** Tries stop at whichever comes first. */
+const SWAPS_TRIED = 12
+const SWAPS_ACCEPTED = 4
+
+/** Evenly spaced decisions, and as many again from the rarer phases. */
+function probesOf(tables: DerivedTables, count: number): number[] {
+  const spaced = (from: readonly number[]) =>
+    Array.from(
+      { length: Math.min(count, from.length) },
+      (_, probe) =>
+        from[
+          Math.floor(
+            ((probe + 0.5) * from.length) / Math.min(count, from.length),
+          )
+        ],
+    )
+  const all = tables.actor_inputs.map((_, index) => index)
+  const rare = all.filter((index) =>
+    RARE_PHASES.has(tables.actor_inputs[index].legalActions.kind),
+  )
+  return [...new Set([...spaced(all), ...spaced(rare)])]
+}
+
+/** Runs every check. The costly ones run on a sample of decisions. */
 export function auditGames(
   games: readonly Game[],
   masterSeed: string,
@@ -538,23 +638,28 @@ export function auditGames(
       index: replay.seeds.gameIndex,
       stream: 'policy',
     }).source(0)
-    for (let probe = 0; probe < probesPerGame; probe += 1) {
-      const at = Math.floor(((probe + 0.5) * total) / probesPerGame)
+    for (const at of probesOf(tables, probesPerGame)) {
       probed += 1
       add(futureFailures(game, at, build))
       add(forgettingFailures(game, at, build))
       add(rotationFailures(game, at, 1 + int(5)))
-      // Later decisions rule out more swaps, so several are tried.
-      for (let attempt = 0; attempt < 12; attempt += 1) {
+      const swaps = openSwaps(game, at)
+      const seen = [...observationsUpTo(game, at)]
+      let accepted = 0
+      for (
+        let tried = 0;
+        tried < SWAPS_TRIED && accepted < SWAPS_ACCEPTED && swaps.length > 0;
+        tried += 1
+      ) {
+        const [swap] = swaps.splice(int(swaps.length), 1)
         swapsTried += 1
-        const result = hiddenSwap(game, at, int, build)
+        const result = hiddenSwap(game, at, swap, seen, build)
         if (result === 'leak') failures.add('the input depends on hidden cards')
-        if (result !== 'diverged') {
-          swapsAccepted += 1
-          const { kind } = tables.actor_inputs[at].legalActions
-          acceptedByPhase[kind] = (acceptedByPhase[kind] ?? 0) + 1
-        }
+        if (result !== 'diverged') accepted += 1
       }
+      swapsAccepted += accepted
+      const { kind } = tables.actor_inputs[at].legalActions
+      acceptedByPhase[kind] = (acceptedByPhase[kind] ?? 0) + accepted
     }
   }
   if (swapsAccepted === 0) failures.add(NO_SWAPS)

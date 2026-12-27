@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.3 (Phase 2)  
-**Date:** 2026-12-26  
-**Status:** All seven tables and the actor loader are implemented (Phase 2). Dispositions other than `ACT` and adaptive memory are design only.  
+**Version:** 0.4 (Phase 3)  
+**Date:** 2026-12-27  
+**Status:** All seven tables, the actor loader and every disposition are implemented (Phases 2 and 3). Adaptive memory is design only.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -137,7 +137,7 @@ Until Phase 4 every decision keeps all events: difficulty 100 and `full-history/
 
 ### 4.4 `behavior`
 
-Phase 2 records `ACT` rows only. Nullable fields and the other dispositions arrive in Phase 3.
+One row for every turn. A seat has a turn at each public event that leaves it in the acting group. Fields that do not apply are null: a `WAIT` has no action, and a turn in which no policy was asked has no `decisionId` or probability.
 
 | Field               | Content                                                                       |
 | ------------------- | ----------------------------------------------------------------------------- |
@@ -147,8 +147,10 @@ Phase 2 records `ACT` rows only. Nullable fields and the other dispositions arri
 | `action`            | The submitted `PlayerAction`, or null                                         |
 | `policyId`          | Policy name, version and configuration hash                                   |
 | `informationRegime` | `authorized`, or `privileged` when the policy or its script used hidden state |
-| `actionProbability` | Probability of the action under the policy, or null if not defined            |
+| `actionProbability` | Probability of the action, or of waiting, or null if not defined              |
 | `resultEventIndex`  | Public event produced, or null                                                |
+
+The configured waiting rate is part of the behaviour. With a rate `w`, an action that the policy chose with probability `p` is stored as `(1 - w) * p`, and a configured wait as `w`. A policy that itself decides to wait does so for certain, stored as 1.
 
 ### 4.5 `labels`
 
@@ -186,6 +188,8 @@ Rewards are not stored. Training computes them from `scoreEvents` and `terminati
 | `seeds`     | Corpus, deal index, game index and stream version. Never the master seed                                   |
 | `init`      | Seats, start time and the random words consumed                                                            |
 | `steps`     | Full command, logical time, random words consumed, trigger (`player` or `deadline`) and action probability |
+| `turns`     | In each step: what became of the turns of the other seats in the acting group. Waits have a time           |
+| expiry      | In each deadline step: `expiryCause` and `automaticResult`; see section 6                                  |
 | origin      | `dealGroupId`, `provenance`, `tags` and `roster`, as in `games`, so that every table can be rebuilt        |
 | `finalHash` | SHA-256 of the canonical final engine state                                                                |
 | status      | `termination` and `truncation`, as in `games`                                                              |
@@ -233,22 +237,24 @@ Some leaks do not come from fields. DATA_GENERATOR.md covers timing. Section 7 c
 
 **Approved in principle.** `WAIT` is a dataset record, not an engine action, and never becomes an engine command.
 
-| Disposition       | Meaning                                                                | Policy invoked | In `actor_inputs` |
-| ----------------- | ---------------------------------------------------------------------- | -------------- | ----------------- |
-| `ACT`             | The policy submitted a legal action and the engine accepted it         | Yes            | Yes               |
-| `WAIT`            | The policy had at least one legal action and chose not to submit       | Yes            | Yes               |
-| `NO_LEGAL_ACTION` | The seat belongs to the acting group but has nothing legal to submit   | No             | No                |
-| `SUPERSEDED`      | Another seat's action changed the phase before this seat's turn to act | No             | No                |
-| `OVERRUN`         | The seat's thinking time passed the deadline                           | No             | No                |
+| Disposition       | Meaning                                                              | Policy invoked | In `actor_inputs` |
+| ----------------- | -------------------------------------------------------------------- | -------------- | ----------------- |
+| `ACT`             | The policy submitted a legal action and the engine accepted it       | Yes            | Yes               |
+| `WAIT`            | The policy had at least one legal action and chose not to submit     | Yes            | Yes               |
+| `NO_LEGAL_ACTION` | The seat belongs to the acting group but has nothing legal to submit | No             | No                |
+| `SUPERSEDED`      | Another seat acted before this seat was ready                        | No             | No                |
+| `OVERRUN`         | The seat's thinking time passed the deadline                         | No             | No                |
 
 `NO_LEGAL_ACTION` covers, for example, an assignment with a missing card when both teammates are empty-handed, or an endgame initiation by a player with no cards.
 
 Deadline expiry is an engine transition in `replays`, not a player decision. Its record gives:
 
-- `expiryCause`: `wait`, `overrun`, `no_legal_action` or `mixed`.
-- `automaticResult`: what the engine then did, such as a cancelled selection, a new vote round, a random fallback, an automatic endgame lock or an assignment timeout.
+- `expiryCause`: `wait`, `overrun`, `no_legal_action` or `mixed`. `mixed` means that some seats waited and others overran. A seat with nothing to submit, such as one that has voted, counts as a cause only when no seat could have acted.
+- `automaticResult`: what the engine then did: `turn_vote`, `selection_cancelled`, `assignment_timeout`, `random_teammate`, `vote_round`, `random_vote_winner` or `endgame_set_locked`. A cancelled selection that used up the question time is a `turn_vote`.
 
-`WAIT` rows are excluded from initial imitation and kept for later policy training and evaluation.
+A turn that overran is stored as `SUPERSEDED` when another seat acted in time, because the overrun never took effect. A seat with no legal action is always `NO_LEGAL_ACTION`. After any accepted action, each seat that may still act has a new turn. The replay check compares all of this with the engine.
+
+`WAIT` rows are excluded from initial imitation and kept for later policy training and evaluation. The training loader returns them only when asked.
 
 ## 7. Provenance and selection
 
@@ -325,7 +331,20 @@ Measured in Phase 2 on 200 natural games of random play, averaging 233 transitio
 | `games`         |             1 |       1.8 KB |           0.1 KB |
 | **Total**       |               |   **892 KB** |        **46 KB** |
 
-At this rate 100,000 games need about 4.6 GB. The legal action lists make up most of `actor_inputs`.
+Measured in Phase 3 on 400 games of the default heuristic mix, averaging 158 transitions. `behavior` now has a row for every turn:
+
+| Table           | Rows per game | Raw per game | Gzipped per game |
+| --------------- | ------------: | -----------: | ---------------: |
+| `replays`       |             1 |        51 KB |           4.5 KB |
+| `public_events` |           159 |       101 KB |           6.5 KB |
+| `seat_events`   |            20 |       5.8 KB |           0.4 KB |
+| `actor_inputs`  |           157 |       292 KB |            11 KB |
+| `behavior`      |           174 |        62 KB |           5.5 KB |
+| `labels`        |           157 |        94 KB |           5.0 KB |
+| `games`         |             1 |       1.9 KB |           0.1 KB |
+| **Total**       |               |   **608 KB** |        **33 KB** |
+
+At these rates 100,000 games need about 4.6 GB of random play or 3.3 GB of the heuristic mix. The legal action lists make up most of `actor_inputs`.
 
 Each release has a public manifest (schema version, engine commit, ruleset fields, generator version, configuration hash, statistics, checksums, validation report) and a restricted manifest (master seed, stream versions, policy list and split salt).
 

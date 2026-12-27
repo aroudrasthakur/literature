@@ -20,7 +20,7 @@ The model architecture belongs in AI.md, which is still an unapproved draft. Thi
 
 | Stage | Work                              | Data                                          | Status       |
 | ----- | --------------------------------- | --------------------------------------------- | ------------ |
-| 1     | Dataset generation                | [DATA_GENERATOR.md](DATA_GENERATOR.md)        | Phase 2 done |
+| 1     | Dataset generation                | [DATA_GENERATOR.md](DATA_GENERATOR.md)        | Phase 3 done |
 | 2     | Ownership pretraining             | Natural, non-privileged games                 | **Proposed** |
 | 3     | Imitation of approved policies    | Approved policies' `ACT` decisions            | **Proposed** |
 | 4     | Reinforcement learning with MAPPO | Fresh on-policy rollouts                      | **Deferred** |

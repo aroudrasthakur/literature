@@ -2,22 +2,31 @@ import { readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { datasetStatistics } from './record/statistics.ts'
 import { verifyDataset } from './record/verify.ts'
 import { newMasterSeed } from './rng/streams.ts'
-import { resolveConfig } from './runner/config.ts'
-import type { GenerationConfig } from './runner/config.ts'
+import { everyPhase, resolveConfig } from './runner/config.ts'
+import type { ConfigOverrides } from './runner/config.ts'
 import { generateDataset } from './runner/generate.ts'
+import { POLICIES } from './runner/policies.ts'
 
 const HELP = `Literature synthetic game generator
 
   generate --out <dir> [--games N] [--workers N] [--corpus name]
-           [--seed <64 hex>] [--config <file.json>] [--idle-per-mille N]
-           [--transition-limit N] [--shards N]
+           [--seed <64 hex>] [--config <file.json>] [--transition-limit N]
+           [--policy name] [--wait-per-mille N] [--shards N]
   replay   --in <dir> [--game <gameId>] [--workers N]
+  stats    --in <dir>
+
+Without --policy the configured mix of policies plays. --policy seats one
+everywhere: ${Object.keys(POLICIES).join(', ')}.
+--wait-per-mille sets the waiting rate of every phase.
 
 replay checks the whole dataset: every game is replayed, every table is rebuilt
 and compared, every row is validated, and every actor input is loaded. It uses
 one thread per shard at most.
+
+stats reports how games went, overall and for each policy.
 
 Without --seed a new 256-bit master seed is drawn. The seed is written only to
 <dir>/restricted/manifest.json and is never printed.
@@ -46,7 +55,8 @@ async function main(): Promise<number> {
       corpus: { type: 'string' },
       seed: { type: 'string' },
       config: { type: 'string' },
-      'idle-per-mille': { type: 'string' },
+      policy: { type: 'string' },
+      'wait-per-mille': { type: 'string' },
       'transition-limit': { type: 'string' },
       shards: { type: 'string' },
       help: { type: 'boolean' },
@@ -56,13 +66,15 @@ async function main(): Promise<number> {
   const workers = number(values.workers) ?? Math.min(8, availableParallelism())
 
   if (command === 'generate' && values.out) {
-    const fromFile: Partial<GenerationConfig> = values.config
+    const fromFile: ConfigOverrides = values.config
       ? JSON.parse(readFileSync(fromCaller(values.config), 'utf8'))
       : {}
+    const waiting = number(values['wait-per-mille'])
     const flags = {
       corpus: values.corpus,
       games: number(values.games),
-      idlePerMille: number(values['idle-per-mille']),
+      waitPerMille: waiting === undefined ? undefined : everyPhase(waiting),
+      rosterMix: values.policy && [{ weight: 1, seats: [values.policy] }],
       transitionLimit: number(values['transition-limit']),
       shards: number(values.shards),
     }
@@ -105,6 +117,12 @@ async function main(): Promise<number> {
       console.warn('Warning: the installed engine differs from the generator’s')
     }
     return report.failures.length === 0 ? 0 : 1
+  }
+
+  if (command === 'stats' && values.in) {
+    const report = await datasetStatistics(fromCaller(values.in))
+    console.log(JSON.stringify(report, null, 2))
+    return 0
   }
 
   console.log(HELP)
