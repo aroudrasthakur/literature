@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.2 (Phase 0)  
+**Version:** 0.3 (Phase 2)  
 **Date:** 2026-12-26  
-**Status:** Phase 1 checks are implemented. Later checks are design only and report as not run.  
+**Status:** Phase 1 and 2 checks are implemented. Later checks are design only and report as not run.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -63,6 +63,8 @@ Two guarantees are kept apart. **Replay** works from recorded commands with the 
 4. **Planted leaks.** Deliberately add each of these to a copy and confirm the suite fails: seed in an ID, voter identity, a closing ballot, final hands, a later event, policy identity, scenario tag, truncation flag, another seat's private event, and a forgotten event.
 5. **Metadata.** File names, shard numbers and row order carry no information about restricted fields.
 6. **ID check.** IDs cannot be reproduced from public manifest values.
+
+The leaks in item 4 are planted in rows, in the derivation or in the loader, whichever could contain them. Two more checks are included: changing any restricted metadata leaves the actor tables unchanged, and turning the table to other seats leaves a seat's input unchanged.
 
 The swap test must report how many swaps it tried and accepted. Zero accepted swaps is a failure, not a pass.
 
@@ -160,6 +162,8 @@ Train the same model with and without the targeted data. Compare log loss, Brier
 | Extended | Before a dataset release      | The release itself, full statistics, scenario coverage and performance   |
 
 Game counts are a **Default**. Smoke and standard exist; their counts are in `evals/dataset/configurations`. Extended arrives in Phase 6.
+
+The isolation audit uses games with idle seats, so that votes, timeouts and truncated games are included. Accepted swaps are reported by phase. Few are possible late in a game or in an assignment, because public events have fixed most cards by then.
 
 Two Phase 1 coverage notes. Randomly idle seats almost never leave an endgame untouched, so a targeted pass with a test policy covers that deadline. A high idle rate is used to reach the vote fallbacks, and those games are all truncated by design.
 

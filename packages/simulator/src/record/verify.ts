@@ -1,69 +1,196 @@
-/** Replays every game in a dataset directory and checks its manifest. */
-import { createHash } from 'node:crypto'
-import { createReadStream, readFileSync } from 'node:fs'
+/**
+ * Checks a dataset directory without trusting it: replays every game, rebuilds
+ * every table from the replays, validates every row, and checks the splits.
+ */
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
-import { createGunzip } from 'node:zlib'
+import { Worker } from 'node:worker_threads'
+import { shardCountOf, shardPath } from '../loader/read.ts'
 import type { PublicManifest } from '../runner/generate.ts'
 import { collectVersions } from '../version.ts'
-import { verifyReplay } from './replay.ts'
-import type { ReplayRow } from './replay.ts'
+import { DATASET_SCHEMA, TABLE_NAMES } from './schema.ts'
+import type { TableName } from './schema.ts'
+import { verifyShard } from './verify-shard.ts'
+import type {
+  DealEntry,
+  ShardReport,
+  ShardRequest,
+  TableStats,
+} from './verify-shard.ts'
 
 export interface VerifyReport {
   readonly games: number
   readonly verified: number
+  readonly decisionsLoaded: number
+  readonly tables: Readonly<Record<TableName, TableStats>>
+  readonly gamesBySplit: Readonly<Record<string, number>>
+  readonly distinctDeals: number
   readonly failures: readonly string[]
   /** False when the installed engine differs from the one that generated. */
   readonly engineMatches: boolean
 }
 
-export async function* readRows(path: string): AsyncGenerator<string> {
-  const gunzip = createGunzip()
-  const source = createReadStream(path)
-  source.on('error', (error) => gunzip.destroy(error))
-  yield* createInterface({ input: source.pipe(gunzip), crlfDelay: Infinity })
+export interface VerifyOptions {
+  readonly gameId?: string
+  readonly workers?: number
+}
+
+/** Deal groups, and deals up to rotation, that appear in more than one split. */
+export function splitConflicts(games: readonly DealEntry[]): string[] {
+  const failures: string[] = []
+  for (const key of ['dealGroupId', 'fingerprint'] as const) {
+    const seen = new Map<string, string>()
+    for (const game of games) {
+      const split = seen.get(game[key])
+      if (split !== undefined && split !== game.split) {
+        failures.push(`one ${key} is in both ${split} and ${game.split}`)
+      }
+      seen.set(game[key], game.split)
+    }
+  }
+  return failures
+}
+
+async function checkShards(
+  shared: Omit<ShardRequest, 'shard'>,
+  shards: number,
+  workers: number,
+): Promise<ShardReport[]> {
+  const reports: ShardReport[] = []
+  let next = 0
+  if (workers === 1) {
+    for (; next < shards; next += 1) {
+      reports.push(await verifyShard({ ...shared, shard: next }))
+    }
+    return reports
+  }
+  const threads = Array.from(
+    { length: Math.min(workers, shards) },
+    () =>
+      new Worker(new URL('./verify-worker.ts', import.meta.url), {
+        workerData: shared,
+      }),
+  )
+  try {
+    await Promise.all(
+      threads.map(
+        (thread) =>
+          new Promise<void>((resolve, reject) => {
+            let shard = -1
+            const start = () => {
+              if (next >= shards) return resolve()
+              shard = next
+              next += 1
+              thread.postMessage(shard)
+            }
+            thread.on('error', reject)
+            thread.on('exit', () => reject(new Error('A worker stopped')))
+            thread.on('message', (report: ShardReport) => {
+              reports[shard] = report
+              start()
+            })
+            start()
+          }),
+      ),
+    )
+  } finally {
+    await Promise.all(threads.map((thread) => thread.terminate()))
+  }
+  return reports
 }
 
 export async function verifyDataset(
   directory: string,
-  onlyGameId?: string,
+  { gameId, workers = 1 }: VerifyOptions = {},
 ): Promise<VerifyReport> {
+  if (!Number.isInteger(workers) || workers < 1 || workers > 64) {
+    throw new Error('workers must be from 1 to 64')
+  }
+  // The manifest is written last, so without it generation did not finish.
+  if (!existsSync(join(directory, 'manifest.json'))) {
+    throw new Error('The dataset has no manifest: it is incomplete')
+  }
   const manifest = JSON.parse(
     readFileSync(join(directory, 'manifest.json'), 'utf8'),
   ) as PublicManifest
-  const failures: string[] = []
-  const seen = new Set<string>()
-  let games = 0
-  let verified = 0
+  const { config } = JSON.parse(
+    readFileSync(join(directory, 'restricted/manifest.json'), 'utf8'),
+  ) as { config: { splitSalt: string } }
 
-  for (const file of manifest.files) {
-    const hash = createHash('sha256')
-    let rows = 0
-    for await (const line of readRows(join(directory, file.path))) {
-      hash.update(`${line}\n`)
-      rows += 1
-      const row = JSON.parse(line) as ReplayRow
-      if (seen.has(row.gameId)) failures.push(`${row.gameId}: duplicate game`)
-      seen.add(row.gameId)
-      if (onlyGameId && row.gameId !== onlyGameId) continue
-      games += 1
-      const result = verifyReplay(row)
-      if (result.ok) verified += 1
-      else failures.push(`${row.gameId}: ${result.failure}`)
+  const failures: string[] = []
+  if (manifest.schemaVersion !== DATASET_SCHEMA) {
+    failures.push(`manifest is not ${DATASET_SCHEMA}`)
+  }
+  const shards = shardCountOf(directory)
+  const expected = TABLE_NAMES.flatMap((table) =>
+    Array.from({ length: shards }, (_, shard) => shardPath(table, shard)),
+  ).sort()
+  const listed = manifest.files.map((file) => file.path).sort()
+  if (shards === 0 || expected.join() !== listed.join()) {
+    failures.push('the manifest does not list every table')
+  }
+
+  const reports = await checkShards(
+    {
+      directory,
+      splitSalt: config.splitSalt,
+      files: manifest.files,
+      onlyGameId: gameId,
+    },
+    shards,
+    workers,
+  )
+  failures.push(...reports.flatMap((report) => report.failures))
+  const gameIds = reports.flatMap((report) => report.gameIds)
+  if (new Set(gameIds).size !== gameIds.length) {
+    failures.push('a game appears more than once')
+  }
+  const deals = reports.flatMap((report) => report.deals)
+  failures.push(...splitConflicts(deals))
+
+  const sum = (pick: (report: ShardReport) => number) =>
+    reports.reduce((total, report) => total + pick(report), 0)
+  const tables = Object.fromEntries(
+    TABLE_NAMES.map((table) => [
+      table,
+      {
+        rows: sum((report) => report.tables[table].rows),
+        rawBytes: sum((report) => report.tables[table].rawBytes),
+        compressedBytes: sum((report) => report.tables[table].compressedBytes),
+      },
+    ]),
+  ) as Record<TableName, TableStats>
+  const games = sum((report) => report.games)
+  const decisionsLoaded = sum((report) => report.decisionsLoaded)
+  if (gameId) {
+    if (games === 0) failures.push(`${gameId}: not found`)
+  } else {
+    if (games !== manifest.stats.games) {
+      failures.push('game count differs from the manifest')
     }
-    if (rows !== file.rows) failures.push(`${file.path}: row count differs`)
-    if (hash.digest('hex') !== file.contentSha256) {
-      failures.push(`${file.path}: checksum differs`)
+    if (tables.actor_inputs.rows !== manifest.stats.decisions) {
+      failures.push('decision count differs from the manifest')
+    }
+    // Every game has one event for its start and one for each transition.
+    if (tables.public_events.rows !== games + manifest.stats.transitions) {
+      failures.push('transition count differs from the manifest')
+    }
+    if (decisionsLoaded !== tables.actor_inputs.rows) {
+      failures.push('not every decision could be loaded')
     }
   }
-  if (onlyGameId && games === 0) failures.push(`${onlyGameId}: not found`)
-  if (!onlyGameId && games !== manifest.stats.games) {
-    failures.push('game count differs from the manifest')
+  const gamesBySplit: Record<string, number> = {}
+  for (const { split } of deals) {
+    gamesBySplit[split] = (gamesBySplit[split] ?? 0) + 1
   }
 
   return {
     games,
-    verified,
+    verified: sum((report) => report.verified),
+    decisionsLoaded,
+    tables,
+    gamesBySplit,
+    distinctDeals: new Set(deals.map((deal) => deal.fingerprint)).size,
     failures,
     engineMatches:
       manifest.versions.engineSourceHash === collectVersions().engineSourceHash,

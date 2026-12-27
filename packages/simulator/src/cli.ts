@@ -13,7 +13,11 @@ const HELP = `Literature synthetic game generator
   generate --out <dir> [--games N] [--workers N] [--corpus name]
            [--seed <64 hex>] [--config <file.json>] [--idle-per-mille N]
            [--transition-limit N] [--shards N]
-  replay   --in <dir> [--game <gameId>]
+  replay   --in <dir> [--game <gameId>] [--workers N]
+
+replay checks the whole dataset: every game is replayed, every table is rebuilt
+and compared, every row is validated, and every actor input is loaded. It uses
+one thread per shard at most.
 
 Without --seed a new 256-bit master seed is drawn. The seed is written only to
 <dir>/restricted/manifest.json and is never printed.
@@ -49,6 +53,7 @@ async function main(): Promise<number> {
     },
   })
   const command = positionals[0]
+  const workers = number(values.workers) ?? Math.min(8, availableParallelism())
 
   if (command === 'generate' && values.out) {
     const fromFile: Partial<GenerationConfig> = values.config
@@ -67,8 +72,6 @@ async function main(): Promise<number> {
         Object.entries(flags).filter(([, value]) => value !== undefined),
       ),
     })
-    const workers =
-      number(values.workers) ?? Math.min(8, availableParallelism())
     const started = performance.now()
     const manifest = await generateDataset({
       masterSeed: values.seed ?? newMasterSeed(),
@@ -93,7 +96,10 @@ async function main(): Promise<number> {
   }
 
   if (command === 'replay' && values.in) {
-    const report = await verifyDataset(fromCaller(values.in), values.game)
+    const report = await verifyDataset(fromCaller(values.in), {
+      gameId: values.game,
+      workers,
+    })
     console.log(JSON.stringify(report, null, 2))
     if (!report.engineMatches) {
       console.warn('Warning: the installed engine differs from the generator’s')

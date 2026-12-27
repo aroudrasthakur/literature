@@ -63,12 +63,15 @@ describe('what a policy receives', () => {
       {},
       {
         policyFor: () => ({
-          id: 'mutating',
+          // The replay records the ID, so it must match the other run.
+          id: 'recording',
           decide: (input) => {
-            const action = randomPolicy.decide(input)
+            const chosen = randomPolicy.decide(input)
             // Runs after the runner has taken its copy of the action.
-            queueMicrotask(() => Object.assign(action ?? {}, { type: 'X' }))
-            return action
+            queueMicrotask(() =>
+              Object.assign(chosen?.action ?? {}, { type: 'X' }),
+            )
+            return chosen
           },
         }),
       },
@@ -80,9 +83,9 @@ describe('what a policy receives', () => {
 describe('import boundary', () => {
   const root = fileURLToPath(new URL('../../..', import.meta.url))
   const eslint = new ESLint({ cwd: root })
-  const errors = async (folder: string, code: string) => {
+  const errors = async (folder: string, code: string, name = 'probe') => {
     const [result] = await eslint.lintText(code, {
-      filePath: `${root}packages/simulator/src/${folder}/probe.ts`,
+      filePath: `${root}packages/simulator/src/${folder}/${name}.ts`,
     })
     // Only the boundary rules count: another lint error proves nothing.
     return result.messages
@@ -118,6 +121,16 @@ describe('import boundary', () => {
       'export type Seen = [PlayerObservation, Policy]',
     ].join('\n')
     assert.deepEqual(await errors('agents', code), [])
+  })
+
+  it('keeps the actor loader away from the host entry and restricted data', async () => {
+    for (const code of forbidden) {
+      assert.notDeepEqual(await errors('loader', code, 'actor'), [], code)
+      assert.notDeepEqual(await errors('record', code, 'schema'), [], code)
+    }
+    const allowed =
+      "import type { SeatId } from '../record/schema.ts'\nexport type S = SeatId"
+    assert.deepEqual(await errors('loader', allowed, 'actor'), [])
   })
 
   it('does not apply to the runner', async () => {

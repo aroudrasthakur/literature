@@ -18,7 +18,8 @@ export interface FileEntry {
 }
 
 export interface ShardWriter {
-  readonly write: (gameId: string, line: string) => Promise<void>
+  /** `text` holds `rows` complete lines. */
+  readonly write: (gameId: string, text: string, rows: number) => Promise<void>
   readonly close: () => Promise<FileEntry[]>
 }
 
@@ -38,11 +39,10 @@ export function createShardWriter(
   })
 
   return {
-    async write(gameId, line) {
+    async write(gameId, text, rows) {
       const index = parseInt(sha256Hex(gameId).slice(0, 8), 16) % shardCount
       const shard = shards[index]
-      const text = `${line}\n`
-      shard.rows += 1
+      shard.rows += rows
       shard.hash.update(text)
       if (!shard.gzip.write(text)) await once(shard.gzip, 'drain')
     },

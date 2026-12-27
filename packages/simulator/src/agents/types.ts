@@ -43,8 +43,14 @@ export interface PolicyInput {
   readonly random: PolicyRandom
 }
 
+export interface PolicyDecision {
+  readonly action: AgentAction
+  /** Chance of this action under the policy, or null if it is not defined. */
+  readonly probability: number | null
+}
+
 export interface Policy {
   readonly id: string
   /** Return null to submit nothing. */
-  readonly decide: (input: PolicyInput) => AgentAction | null
+  readonly decide: (input: PolicyInput) => PolicyDecision | null
 }

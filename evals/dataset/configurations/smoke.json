@@ -7,5 +7,7 @@
   "determinismGames": 100,
   "coverageGames": 40,
   "isolationGames": 10,
+  "loaderGames": 20,
+  "probesPerGame": 6,
   "workers": 8
 }

@@ -1,0 +1,116 @@
+/**
+ * Joins actor inputs with targets for training. Targets come from restricted
+ * tables and stay in a separate object that the actor must never be given.
+ */
+import { SchemaError } from '../record/schema.ts'
+import type { BehaviorRow, GameRow, LabelRow } from '../record/schema.ts'
+import type { ActorInput } from './actor.ts'
+import { egoView } from './ego.ts'
+import type { EgoRecord } from './ego.ts'
+import { gameReader, loadActorInputs, shardCountOf } from './read.ts'
+
+export interface Targets {
+  /** For grouping and weighting by game. */
+  readonly gameId: string
+  readonly action: EgoRecord
+  readonly actionProbability: number | null
+  /** Relative owner per card in catalog order, or null once resolved. */
+  readonly owners: readonly (number | null)[]
+  readonly unknownMask: readonly boolean[]
+  /** A truncated game has no outcome: it is censored, not lost. */
+  readonly outcome: 'win' | 'loss' | 'censored'
+}
+
+export interface TrainingExample {
+  readonly input: ActorInput
+  readonly targets: Targets
+}
+
+export interface Selection {
+  readonly split: GameRow['split']
+  /** Defaults to natural games only. */
+  readonly provenance?: readonly GameRow['provenance'][]
+  /** Defaults to every policy. */
+  readonly policyIds?: readonly string[]
+}
+
+function targetsOf(
+  behavior: BehaviorRow,
+  label: LabelRow,
+  game: GameRow,
+): Targets {
+  const ego = egoView(behavior.seatId)
+  return {
+    gameId: game.gameId,
+    action: ego.record(behavior.action),
+    actionProbability: behavior.actionProbability,
+    owners: label.owners.map((owner) =>
+      owner === null ? null : ego.seatIndex(owner),
+    ),
+    unknownMask: label.unknownMask.slice(),
+    outcome:
+      game.winner === null
+        ? 'censored'
+        : ego.team(game.winner) === 'own'
+          ? 'win'
+          : 'loss',
+  }
+}
+
+export async function* loadTrainingExamples(
+  directory: string,
+  selection: Selection,
+): AsyncGenerator<TrainingExample> {
+  const provenance = selection.provenance ?? ['natural']
+  for (let shard = 0; shard < shardCountOf(directory); shard += 1) {
+    const behaviors = gameReader(directory, 'behavior', shard)
+    const labels = gameReader(directory, 'labels', shard)
+    const games = gameReader(directory, 'games', shard)
+    try {
+      for await (const { gameId, decisions } of loadActorInputs(
+        directory,
+        shard,
+      )) {
+        const [game] = await games.take(gameId)
+        const behaviorRows = await behaviors.take(gameId)
+        const labelRows = await labels.take(gameId)
+        if (
+          !game ||
+          behaviorRows.length !== decisions.length ||
+          labelRows.length !== decisions.length
+        ) {
+          throw new SchemaError('tables do not cover the same decisions')
+        }
+        if (
+          game.split !== selection.split ||
+          !provenance.includes(game.provenance)
+        ) {
+          continue
+        }
+        for (const [index, { decisionId, input }] of decisions.entries()) {
+          const behavior = behaviorRows[index]
+          const label = labelRows[index]
+          if (
+            behavior.decisionId !== decisionId ||
+            label.decisionId !== decisionId
+          ) {
+            throw new SchemaError('decision IDs do not line up')
+          }
+          if (behavior.informationRegime !== 'authorized') continue
+          if (
+            selection.policyIds &&
+            !selection.policyIds.includes(behavior.policyId)
+          ) {
+            continue
+          }
+          yield { input, targets: targetsOf(behavior, label, game) }
+        }
+      }
+      await behaviors.expectEnd()
+      await labels.expectEnd()
+      await games.expectEnd()
+    } finally {
+      await Promise.all([behaviors.close(), labels.close(), games.close()])
+    }
+  }
+}

@@ -121,5 +121,51 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // The actor loader sees rows only: no engine state, files or raw tables.
+    files: [
+      'packages/simulator/src/loader/actor.ts',
+      'packages/simulator/src/loader/ego.ts',
+      'packages/simulator/src/record/schema.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex:
+                '^(?!\\./(actor|ego)\\.ts$|\\.\\./record/schema\\.ts$|@literature/game-engine/client$)',
+              message:
+                'Only the row schemas and @literature/game-engine/client are allowed here.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'ImportExpression, TSImportType',
+          message: 'Use a static import so the boundary can be checked.',
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        'process',
+        'globalThis',
+        'require',
+        'fetch',
+        'Date',
+      ],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'Math',
+          property: 'random',
+          message: 'Loading must be deterministic.',
+        },
+      ],
+    },
+  },
   eslintConfigPrettier,
 )

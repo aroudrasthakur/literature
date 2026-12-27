@@ -18,7 +18,7 @@ import {
   verifyDataset,
   verifyReplay,
 } from '../src/index.ts'
-import type { ReplayRow } from '../src/index.ts'
+import type { PublicManifest, ReplayRow } from '../src/index.ts'
 import { play, TEST_SEED } from './helpers.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'literature-sim-'))
@@ -118,7 +118,8 @@ describe('dataset directory', () => {
         workers,
       })
     }
-    assert.equal(contents(one).length, 5)
+    // Seven tables of three shards, and two manifests.
+    assert.equal(contents(one).length, 23)
     assert.deepEqual(contents(eight), contents(one))
   })
 
@@ -133,6 +134,30 @@ describe('dataset directory', () => {
       const restricted =
         name.replaceAll('\\', '/') === 'restricted/manifest.json'
       assert.equal(text.includes(TEST_SEED), restricted, name)
+    }
+  })
+
+  it('counts recorded decisions and transitions in the manifest', async () => {
+    const path = join(eight, 'manifest.json')
+    const original = readFileSync(path, 'utf8')
+    const manifest = JSON.parse(original) as PublicManifest
+    const { decisions, transitions, timeouts } = manifest.stats
+    // This configuration skips decisions; those must not be counted.
+    assert.ok(timeouts > 0)
+    assert.equal(decisions, transitions - timeouts)
+    const { tables } = await verifyDataset(eight)
+    assert.equal(tables.actor_inputs.rows, decisions)
+    try {
+      for (const [name, failure] of [
+        ['decisions', 'decision count differs from the manifest'],
+        ['transitions', 'transition count differs from the manifest'],
+      ] as const) {
+        const stats = { ...manifest.stats, [name]: manifest.stats[name] + 1 }
+        writeFileSync(path, JSON.stringify({ ...manifest, stats }))
+        assert.deepEqual((await verifyDataset(eight)).failures, [failure])
+      }
+    } finally {
+      writeFileSync(path, original)
     }
   })
 

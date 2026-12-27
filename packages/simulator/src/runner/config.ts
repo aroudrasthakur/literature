@@ -26,6 +26,8 @@ export interface GenerationConfig {
   readonly idlePerMille: number
   readonly thinkingTimeMs: Readonly<Record<ActivePhaseKind, TimeRange>>
   readonly shards: number
+  /** Fixes which split a deal group belongs to. Restricted. */
+  readonly splitSalt: string
 }
 
 export const DEFAULT_CONFIG: GenerationConfig = {
@@ -44,6 +46,7 @@ export const DEFAULT_CONFIG: GenerationConfig = {
     endgame_vote: { minMs: 500, maxMs: 54_000 },
   },
   shards: 1,
+  splitSalt: 'literature',
 }
 
 function integer(name: string, value: unknown, min: number, max: number) {
@@ -86,6 +89,9 @@ export function resolveConfig(
   integer('startTimeMs', config.startTimeMs, 0, 2 ** 40)
   integer('idlePerMille', config.idlePerMille, 0, 1000)
   integer('shards', config.shards, 1, 1024)
+  if (typeof config.splitSalt !== 'string' || !config.splitSalt.length) {
+    throw new Error('splitSalt must be text')
+  }
   for (const [phase, range] of Object.entries(config.thinkingTimeMs)) {
     integer(`${phase}.minMs`, range.minMs, 0, 60_000)
     integer(`${phase}.maxMs`, range.maxMs, range.minMs, 60_000)
@@ -93,6 +99,14 @@ export function resolveConfig(
   return config
 }
 
-export function configHash(config: GenerationConfig): string {
+export type PublicConfig = Omit<GenerationConfig, 'splitSalt'>
+
+export function publicConfig(config: GenerationConfig): PublicConfig {
+  const { splitSalt, ...rest } = config
+  void splitSalt
+  return rest
+}
+
+export function configHash(config: PublicConfig): string {
   return sha256Hex(canonicalJson(config))
 }

@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.2 (Phase 0)  
+**Version:** 0.3 (Phase 2)  
 **Date:** 2026-12-26  
-**Status:** `replays` is implemented (Phase 1). The other tables are design only.  
+**Status:** All seven tables and the actor loader are implemented (Phase 2). Dispositions other than `ACT` and adaptive memory are design only.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -77,17 +77,19 @@ Shards are assigned by a hash of the game ID. File names, shard numbers and row 
 
 ## 4. Table definitions
 
-Every row has `schemaVersion` and `gameId`. Card IDs, set IDs and seat order follow the engine's canonical catalog. Times are integer milliseconds on the logical clock.
+Every row has `schemaVersion`, which is `literature-dataset/1`, and `gameId`. **Approved.** Seats are named A1, B1, A2, B2, A3 and B3, in table order; the letter is the team. **Approved.** Card IDs, set IDs and seat order follow the engine's canonical catalog. Times are integer milliseconds on the logical clock.
 
 ### 4.1 `public_events`
 
 Built only from `getPublicState`, never from engine domain events.
 
-| Field        | Content                                                                                                                    |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `eventIndex` | Position in the game's public sequence, starting at 0 for the initial view                                                 |
-| `event`      | Typed event derived by comparing consecutive public views, such as request resolved, set locked, volunteer or tally change |
-| `view`       | Allowlisted view: phase, phase time remaining, card counts, scores, awarded sets, latest request, volunteers and tally     |
+| Field              | Content                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `eventIndex`       | Position in the game's public sequence, starting at 0 for the initial view                                                 |
+| `atMs`             | Logical time of the event                                                                                                  |
+| `event`            | Typed event derived by comparing consecutive public views, such as request resolved, set locked, volunteer or tally change |
+| `cardCountChanges` | Change in each seat's card count caused by this event                                                                      |
+| `view`             | Allowlisted view: phase, phase time remaining, card counts, scores, awarded sets, latest request, volunteers and tally     |
 
 Rules confirmed against the current engine:
 
@@ -113,25 +115,33 @@ Each row has `seatId`, `seatEventIndex` and `afterEventIndex`, which fixes its p
 
 The information available immediately before the action.
 
-| Field             | Content                                                             |
-| ----------------- | ------------------------------------------------------------------- |
-| `decisionId`      | Opaque join key                                                     |
-| `seatId`          | Acting seat                                                         |
-| `eventCursor`     | Last public event the seat has seen                                 |
-| `seatEventCursor` | Last private event the seat has seen                                |
-| `ownHand`         | Current hand                                                        |
-| `legalActions`    | `LegalActionsView`, unchanged, including its order                  |
-| `remainingMs`     | Time left in the phase when the policy was invoked                  |
-| `difficulty`      | This seat's own configured rating                                   |
-| `memoryConfigId`  | Versioned memory configuration                                      |
-| `retainedEvents`  | `"all"`, or the exact retained event indices used for this decision |
+| Field                | Content                                                             |
+| -------------------- | ------------------------------------------------------------------- |
+| `decisionId`         | Opaque join key                                                     |
+| `seatId`             | Acting seat                                                         |
+| `eventCursor`        | Last public event the seat has seen                                 |
+| `seatEventCursor`    | Last private event the seat has seen                                |
+| `ownHand`            | Current hand                                                        |
+| `legalActions`       | `LegalActionsView`, unchanged, including its order                  |
+| `remainingMs`        | Time left in the phase when the policy was invoked                  |
+| `difficulty`         | This seat's own configured rating                                   |
+| `memoryConfigId`     | Versioned memory configuration                                      |
+| `retainedEvents`     | `"all"`, or the exact retained event indices used for this decision |
+| `retainedSeatEvents` | The same, for the seat's own private events                         |
 
 History is stored by reference. Embedding it in every decision cost 4.9 MB per game in a probe, against 0.55 MB without it.
 
+The current public view stays available whatever is retained. A remembered event gives its content and its card count changes, not its old view, because an old view repeats the request before it.
+
+Until Phase 4 every decision keeps all events: difficulty 100 and `full-history/1`.
+
 ### 4.4 `behavior`
+
+Phase 2 records `ACT` rows only. Nullable fields and the other dispositions arrive in Phase 3.
 
 | Field               | Content                                                                       |
 | ------------------- | ----------------------------------------------------------------------------- |
+| `seatId`            | Acting seat                                                                   |
 | `decisionId`        | Present for `ACT` and `WAIT`, otherwise null                                  |
 | `disposition`       | See section 6                                                                 |
 | `action`            | The submitted `PlayerAction`, or null                                         |
@@ -170,15 +180,16 @@ Rewards are not stored. Training computes them from `scoreEvents` and `terminati
 
 ### 4.7 `replays`
 
-| Field       | Content                                                                                |
-| ----------- | -------------------------------------------------------------------------------------- |
-| `versions`  | Engine commit and source hash, ruleset fields, generator, stream and Node versions     |
-| `seeds`     | Corpus, deal index, game index and stream version. Never the master seed               |
-| `init`      | Seats, start time and the random words consumed                                        |
-| `steps`     | Full command, logical time, random words consumed and trigger (`player` or `deadline`) |
-| `finalHash` | SHA-256 of the canonical final engine state                                            |
-| status      | `termination` and `truncation`, as in `games`                                          |
-| `parent`    | For branches: parent game and the step at which it diverges                            |
+| Field       | Content                                                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------------------------- |
+| `versions`  | Engine commit and source hash, ruleset fields, generator, stream and Node versions                         |
+| `seeds`     | Corpus, deal index, game index and stream version. Never the master seed                                   |
+| `init`      | Seats, start time and the random words consumed                                                            |
+| `steps`     | Full command, logical time, random words consumed, trigger (`player` or `deadline`) and action probability |
+| origin      | `dealGroupId`, `provenance`, `tags` and `roster`, as in `games`, so that every table can be rebuilt        |
+| `finalHash` | SHA-256 of the canonical final engine state                                                                |
+| status      | `termination` and `truncation`, as in `games`                                                              |
+| `parent`    | For branches: parent game and the step at which it diverges                                                |
 
 Record both ruleset fields: the current engine reports ID `literature-6p-v1.1` with version `1.2`.
 
@@ -200,6 +211,8 @@ The loader must:
 - Reject any event after the decision's cursor.
 - Convert seats to an ego-relative order and drop raw seat, game and decision IDs.
 - Return targets in a separate object that the actor's forward pass cannot reach.
+
+The reference implementation is `packages/simulator/src/loader`. Its actor part opens only files under `actor/`. Game and decision IDs are returned beside an input as join keys, never inside it.
 
 Never expose these to the actor:
 
@@ -273,6 +286,7 @@ A tag states only what was established. `possible_sacrifice` is a structural pat
 - Ratio: 80% train, 10% validation, 10% test. **Default.**
 - A game's split is a hash of its group ID and a fixed salt, so adding games never moves existing ones.
 - The tactical holdout uses its own seed namespace and authored deals. It is never used for training, tuning or threshold selection. Deal fingerprints, normalised for seat rotation, are checked against every other split.
+- The split of each game is stored in `games` only, and the salt only in the restricted manifest.
 - Held-out policies used for evaluation are listed in the manifest.
 
 ## 10. Truncated games
@@ -297,6 +311,21 @@ Probe sizes for one cautious heuristic policy, averaging 268 transitions per gam
 | Public view per transition    | 224 KB       | 6.3 KB           |
 | Full observation per decision | 553 KB       | 14.5 KB          |
 | Observation plus history      | 4,867 KB     | 155 KB           |
+
+Measured in Phase 2 on 200 natural games of random play, averaging 233 transitions:
+
+| Table           | Rows per game | Raw per game | Gzipped per game |
+| --------------- | ------------: | -----------: | ---------------: |
+| `replays`       |             1 |        61 KB |           5.5 KB |
+| `public_events` |           234 |       146 KB |           9.0 KB |
+| `seat_events`   |            14 |       4.4 KB |           0.3 KB |
+| `actor_inputs`  |           232 |       458 KB |          16.4 KB |
+| `behavior`      |           232 |        83 KB |           7.6 KB |
+| `labels`        |           232 |       137 KB |           7.2 KB |
+| `games`         |             1 |       1.8 KB |           0.1 KB |
+| **Total**       |               |   **892 KB** |        **46 KB** |
+
+At this rate 100,000 games need about 4.6 GB. The legal action lists make up most of `actor_inputs`.
 
 Each release has a public manifest (schema version, engine commit, ruleset fields, generator version, configuration hash, statistics, checksums, validation report) and a restricted manifest (master seed, stream versions, policy list and split salt).
 

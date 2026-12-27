@@ -11,6 +11,8 @@ import {
 } from '@literature/game-engine'
 import type { Command, GameState, Seat } from '@literature/game-engine'
 import { canonicalJson, sha256Hex } from './canonical.ts'
+import { replayRow } from './schema.ts'
+import type { GameRow, RosterEntry } from './schema.ts'
 
 export interface Versions {
   readonly engineCommit: string | null
@@ -29,6 +31,8 @@ export interface ReplayStep {
   /** Only the words the engine consumed. */
   readonly randomWords: readonly number[]
   readonly trigger: 'player' | 'deadline'
+  /** Chance the policy gave this action. Null for deadlines or if undefined. */
+  readonly actionProbability: number | null
 }
 
 export type Termination = 'finished' | 'truncated'
@@ -39,7 +43,7 @@ export interface Truncation {
 }
 
 export interface ReplayRow {
-  readonly schemaVersion: number
+  readonly schemaVersion: string
   readonly gameId: string
   readonly versions: Versions
   readonly seeds: {
@@ -48,6 +52,10 @@ export interface ReplayRow {
     readonly gameIndex: number
     readonly streamVersion: string
   }
+  readonly dealGroupId: string
+  readonly provenance: GameRow['provenance']
+  readonly tags: readonly string[]
+  readonly roster: readonly RosterEntry[]
   readonly init: {
     readonly seats: readonly Seat[]
     readonly startTimeMs: number
@@ -70,6 +78,11 @@ export type ReplayResult =
 
 export function verifyReplay(row: ReplayRow): ReplayResult {
   const fail = (failure: string): ReplayResult => ({ ok: false, failure })
+  try {
+    replayRow(row, 'replays')
+  } catch (error) {
+    return fail((error as Error).message)
+  }
   if (
     row.versions.rulesetId !== RULESET.id ||
     row.versions.rulesetVersion !== RULESET.version

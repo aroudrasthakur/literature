@@ -4,12 +4,17 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { collectVersions, resolveConfig } from '@literature/simulator'
 import { coverageGaps, directoryDifferences } from '../checks/generation.ts'
+import { auditGames, sampleGames } from '../checks/isolation.ts'
+import { missedLeaks, PLANTED_LEAKS } from '../checks/leaks.ts'
+import { schemaFailures, splitFailures } from '../checks/tables.ts'
 import {
   dealStreamTape,
   independenceFailures,
   shuffleFailures,
   shuffleStatistics,
+  TEST_SEED,
   vectorFailures,
 } from '../checks/randomness.ts'
 
@@ -73,5 +78,39 @@ describe('generation checks', () => {
     assert.deepEqual(directoryDifferences(left, right), ['a'])
     writeFileSync(join(right, 'a'), '1')
     assert.deepEqual(directoryDifferences(left, right), [])
+  })
+})
+
+describe('dataset checks', () => {
+  const games = sampleGames(
+    TEST_SEED,
+    resolveConfig({
+      corpus: 'eval',
+      games: 6,
+      idlePerMille: 100,
+      transitionLimit: 300,
+    }),
+    collectVersions(),
+  )
+
+  it('finds no leak, and compares real alternative deals', () => {
+    const report = auditGames(games, TEST_SEED, 5)
+    assert.deepEqual(report.failures, [])
+    assert.ok(report.swapsAccepted >= 10, `${report.swapsAccepted} swaps`)
+  })
+
+  it('catches every planted leak', () => {
+    assert.ok(Object.keys(PLANTED_LEAKS).length >= 10)
+    assert.deepEqual(missedLeaks(games, TEST_SEED), [])
+  })
+
+  it('rejects unknown and missing fields and versions', () => {
+    const { failures, detail } = schemaFailures(games[0])
+    assert.deepEqual(failures, [])
+    assert.ok(detail.faults > 200)
+  })
+
+  it('keeps splits apart and in proportion', () => {
+    assert.deepEqual(splitFailures(games).failures, [])
   })
 })

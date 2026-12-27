@@ -1,19 +1,22 @@
 /**
  * Writes one dataset directory:
  *
- *   manifest.json                      shareable; written last
- *   restricted/manifest.json           master seed and configuration
- *   restricted/replays/part-*.jsonl.gz
+ *   manifest.json              shareable; written last
+ *   actor/<table>/             public_events, seat_events, actor_inputs
+ *   restricted/manifest.json   master seed, split salt and configuration
+ *   restricted/<table>/        replays, behavior, labels, games
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createShardWriter } from '../record/writer.ts'
 import type { FileEntry } from '../record/writer.ts'
+import { DATASET_SCHEMA, TABLE_NAMES, TABLES } from '../record/schema.ts'
 import type { Versions } from '../record/replay.ts'
 import { parseMasterSeed, STREAM_VERSION } from '../rng/streams.ts'
-import { collectVersions, SCHEMA_VERSION } from '../version.ts'
-import { configHash } from './config.ts'
-import type { GenerationConfig } from './config.ts'
+import { randomPolicy } from '../agents/random.ts'
+import { collectVersions } from '../version.ts'
+import { configHash, publicConfig } from './config.ts'
+import type { GenerationConfig, PublicConfig } from './config.ts'
 import type { GameSummary } from './game.ts'
 import { playGames } from './pool.ts'
 
@@ -33,9 +36,9 @@ export interface GenerationStats {
 }
 
 export interface PublicManifest {
-  readonly schemaVersion: number
+  readonly schemaVersion: string
   readonly versions: Versions
-  readonly config: GenerationConfig
+  readonly config: PublicConfig
   readonly configHash: string
   readonly stats: GenerationStats
   readonly files: readonly FileEntry[]
@@ -101,27 +104,36 @@ export async function generateDataset(
   writeJson(join(restricted, 'manifest.json'), {
     masterSeed,
     streamVersion: STREAM_VERSION,
+    policies: [randomPolicy.id],
     config,
   })
 
   const versions = collectVersions()
-  const writer = createShardWriter(outDir, 'restricted/replays', config.shards)
+  const writers = TABLE_NAMES.map((table) => ({
+    table,
+    writer: createShardWriter(outDir, TABLES[table].folder, config.shards),
+  }))
   const { stats, add } = createStats()
   await playGames(
     { masterSeed, config, versions },
     workers,
-    async ({ line, summary }) => {
-      await writer.write(summary.gameId, line)
+    async ({ tables, summary }) => {
+      for (const { table, writer } of writers) {
+        const { text, rows } = tables[table]
+        await writer.write(summary.gameId, text, rows)
+      }
       add(summary)
     },
   )
+  const shared = publicConfig(config)
+  const files = await Promise.all(writers.map(({ writer }) => writer.close()))
   const manifest: PublicManifest = {
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion: DATASET_SCHEMA,
     versions,
-    config,
-    configHash: configHash(config),
+    config: shared,
+    configHash: configHash(shared),
     stats,
-    files: await writer.close(),
+    files: files.flat(),
   }
   writeJson(join(outDir, 'manifest.json'), manifest)
   return manifest

@@ -4,7 +4,7 @@ import {
   boundedInt,
   createStream,
   newMasterSeed,
-  opaqueGameId,
+  opaqueId,
   parseMasterSeed,
 } from '../src/index.ts'
 import type { StreamAddress } from '../src/index.ts'
@@ -77,11 +77,11 @@ describe('random streams', () => {
 
   it('derives opaque, distinct game IDs', () => {
     const ids = Array.from({ length: 500 }, (_, index) =>
-      opaqueGameId(TEST_SEED, 'test', index),
+      opaqueId(TEST_SEED, 'test', 'game', index),
     )
     assert.equal(new Set(ids).size, ids.length)
     assert.ok(ids.every((id) => /^[0-9a-f]{32}$/.test(id)))
-    assert.notEqual(ids[0], opaqueGameId(newMasterSeed(), 'test', 0))
+    assert.notEqual(ids[0], opaqueId(newMasterSeed(), 'test', 'game', 0))
   })
 })
 

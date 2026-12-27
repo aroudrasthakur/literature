@@ -3,15 +3,9 @@
  * output does not depend on the worker count or on scheduling.
  */
 import { Worker } from 'node:worker_threads'
-import { canonicalJson } from '../record/canonical.ts'
-import { playGame } from './game.ts'
-import type { GameRequest, GameSummary } from './game.ts'
-
-export interface SerializedGame {
-  /** Canonical JSON of the replay row. */
-  readonly line: string
-  readonly summary: GameSummary
-}
+import type { GameRequest } from './game.ts'
+import { serializeGame } from './serialize.ts'
+import type { SerializedGame } from './serialize.ts'
 
 export type GameSink = (game: SerializedGame) => Promise<void> | void
 
@@ -26,8 +20,7 @@ export async function playGames(
   }
   if (workers === 1) {
     for (let gameIndex = 0; gameIndex < total; gameIndex += 1) {
-      const { replay, summary } = playGame({ ...shared, gameIndex })
-      await sink({ line: canonicalJson(replay), summary })
+      await sink(serializeGame({ ...shared, gameIndex }))
     }
     return
   }

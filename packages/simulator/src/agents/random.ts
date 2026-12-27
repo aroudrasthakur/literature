@@ -61,20 +61,31 @@ export const randomPolicy: Policy = Object.freeze({
     if (!hasLegalAction(legal)) return null
     if (legal.kind === 'assignment') {
       return {
-        type: 'SUBMIT_DECLARATION',
-        assignments: [
-          ...legal.fixedSelfCards.map((cardId) => ({
-            cardId,
-            ownerId: observation.playerId,
-          })),
-          ...legal.choices.map(({ cardId, ownerOptions }) => ({
-            cardId,
-            ownerId: ownerOptions[random.int(ownerOptions.length)],
-          })),
-        ],
+        action: {
+          type: 'SUBMIT_DECLARATION',
+          assignments: [
+            ...legal.fixedSelfCards.map((cardId) => ({
+              cardId,
+              ownerId: observation.playerId,
+            })),
+            ...legal.choices.map(({ cardId, ownerOptions }) => ({
+              cardId,
+              ownerId: ownerOptions[random.int(ownerOptions.length)],
+            })),
+          ],
+        },
+        probability:
+          1 /
+          legal.choices.reduce(
+            (total, choice) => total * choice.ownerOptions.length,
+            1,
+          ),
       }
     }
     const actions = listActions(legal)
-    return actions[random.int(actions.length)]
+    return {
+      action: actions[random.int(actions.length)],
+      probability: 1 / actions.length,
+    }
   },
 } satisfies Policy)

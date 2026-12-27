@@ -23,8 +23,8 @@ import type { AgentAction, Policy } from '../agents/types.ts'
 import { stateHash } from '../record/replay.ts'
 import type { ReplayRow, ReplayStep, Versions } from '../record/replay.ts'
 import { createStream } from '../rng/streams.ts'
-import type { StreamName } from '../rng/streams.ts'
-import { SCHEMA_VERSION } from '../version.ts'
+import type { StreamName, StreamScope } from '../rng/streams.ts'
+import { DATASET_SCHEMA, SEAT_IDS } from '../record/schema.ts'
 import { candidateSeats } from './actors.ts'
 import { thinkingTimeMs } from './clock.ts'
 import type { GenerationConfig } from './config.ts'
@@ -39,14 +39,17 @@ const actionTypesMatch: Identical<AgentAction, PlayerAction> = true
 void actionTypesMatch
 
 export const SEATS: readonly Seat[] = Object.freeze(
-  ([0, 1, 2, 3, 4, 5] as const).map((seatIndex) =>
+  SEAT_IDS.map((playerId, index) =>
     Object.freeze({
-      playerId: `s${seatIndex}`,
-      teamId: seatIndex % 2 === 0 ? ('A' as const) : ('B' as const),
-      seatIndex,
+      playerId,
+      teamId: playerId[0] as TeamId,
+      seatIndex: index as Seat['seatIndex'],
     }),
   ),
 )
+
+/** Every event is kept. Adaptive memory arrives in Phase 4. */
+const FULL_HISTORY = { difficulty: 100, memoryConfigId: 'full-history/1' }
 
 /** Far more than rejection sampling can use for one deal or one transition. */
 const DEAL_WORDS = 96
@@ -66,6 +69,7 @@ export interface GameSummary {
   readonly termination: ReplayRow['termination']
   readonly winner: TeamId | null
   readonly transitions: number
+  /** Recorded player actions. A skipped decision is not counted. */
   readonly decisions: number
   readonly timeouts: number
   readonly phases: readonly string[]
@@ -105,16 +109,18 @@ function deepFreeze<T>(value: T): T {
   return value
 }
 
-export function opaqueGameId(
+/** One-way IDs: the seed cannot be recovered from them. */
+export function opaqueId(
   masterSeed: string,
   corpus: string,
-  gameIndex: number,
+  scope: StreamScope,
+  index: number,
 ): string {
   return createStream({
     masterSeed,
     corpus,
-    scope: 'game',
-    index: gameIndex,
+    scope,
+    index,
     stream: 'id',
   })
     .words(4)
@@ -128,7 +134,7 @@ export function playGame(
 ): GameResult {
   const { masterSeed, config, gameIndex, versions } = request
   const { corpus } = config
-  const gameId = opaqueGameId(masterSeed, corpus, gameIndex)
+  const gameId = opaqueId(masterSeed, corpus, 'game', gameIndex)
   const stream = (name: StreamName, seat?: number) =>
     createStream({
       masterSeed,
@@ -166,7 +172,11 @@ export function playGame(
   const events = new Set(started.events.map(eventLabel))
   const expired = new Set<string>()
 
-  function apply(command: Command, atMs: number): void {
+  function apply(
+    command: Command,
+    atMs: number,
+    actionProbability: number | null,
+  ): void {
     const words = fallback.words(TRANSITION_WORDS, state.revision)
     const result = applyAction(state, command, {
       nowMs: atMs,
@@ -183,6 +193,7 @@ export function playGame(
       nowMs: atMs,
       randomWords: words.slice(0, result.randomWordsConsumed),
       trigger: command.actor.kind === 'system' ? 'deadline' : 'player',
+      actionProbability,
     })
     result.events.forEach((event) => events.add(eventLabel(event)))
     state = result.state
@@ -227,22 +238,23 @@ export function playGame(
         continue
       }
       // The policy gets a private copy and its own stream, nothing else.
-      const action = seat.policy.decide(
+      const chosen = seat.policy.decide(
         Object.freeze({
           observation: deepFreeze(structuredClone(observation)),
           random: seat.policyStream.source(decision),
         }),
       )
-      if (action === null) continue
+      if (chosen === null) continue
       apply(
         {
           actionId: `a${steps.length}`,
           expectedPhaseId: state.phase.phaseId,
           actor: { kind: 'player', playerId: seat.playerId },
           // Copied so a policy cannot keep a reference into the replay.
-          action: structuredClone(action),
+          action: structuredClone(chosen.action),
         },
         atMs,
+        chosen.probability,
       )
       acted = true
       break
@@ -258,6 +270,7 @@ export function playGame(
           action: { type: 'TIMER_EXPIRED' },
         },
         deadline.expiresAtMs,
+        null,
       )
     }
   }
@@ -269,7 +282,7 @@ export function playGame(
 
   return {
     replay: {
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion: DATASET_SCHEMA,
       gameId,
       versions,
       seeds: {
@@ -278,6 +291,15 @@ export function playGame(
         gameIndex,
         streamVersion: versions.streamVersion,
       },
+      dealGroupId: opaqueId(masterSeed, corpus, 'deal', gameIndex),
+      provenance: 'natural',
+      tags: [],
+      roster: seats.map((seat, index) => ({
+        seatId: SEAT_IDS[index],
+        policyId: seat.policy.id,
+        informationRegime: 'authorized',
+        ...FULL_HISTORY,
+      })),
       init: {
         seats: SEATS,
         startTimeMs: config.startTimeMs,
@@ -298,7 +320,7 @@ export function playGame(
       termination,
       winner,
       transitions: steps.length,
-      decisions: seats.reduce((total, seat) => total + seat.decisions, 0),
+      decisions: steps.length - timeouts,
       timeouts,
       phases: [...phases].sort(),
       expired: [...expired].sort(),

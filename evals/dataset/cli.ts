@@ -14,13 +14,17 @@ import {
   resolveConfig,
   verifyDataset,
 } from '@literature/simulator'
-import type { GenerationStats } from '@literature/simulator'
+import type { GenerationStats, VerifyReport } from '@literature/simulator'
 import {
   coverageGaps,
   directoryDifferences,
   isolationCheck,
   silentEndgameStats,
 } from './checks/generation.ts'
+import { auditInParallel } from './checks/audit.ts'
+import { sampleGames } from './checks/isolation.ts'
+import { missedLeaks, PLANTED_LEAKS } from './checks/leaks.ts'
+import { schemaFailures, splitFailures } from './checks/tables.ts'
 import {
   dealStreamTape,
   independenceFailures,
@@ -38,6 +42,8 @@ interface Profile {
   readonly determinismGames: number
   readonly coverageGames: number
   readonly isolationGames: number
+  readonly loaderGames: number
+  readonly probesPerGame: number
   readonly workers: number
 }
 
@@ -45,14 +51,12 @@ interface CheckResult {
   readonly name: string
   readonly status: 'passed' | 'failed' | 'not_run'
   readonly mandatory: boolean
+  readonly seconds?: number
   readonly detail: unknown
 }
 
 /** Checks that belong to later phases. Listed so they never look passed. */
 const LATER = [
-  ['Schema validation and unknown fields', 2],
-  ['Actor loader isolation and planted leaks', 2],
-  ['Split isolation', 2],
   ['Timing independence', 3],
   ['Dispositions and expiry causes', 3],
   ['Memory behaviour', 4],
@@ -82,12 +86,16 @@ async function main(): Promise<number> {
     title: string,
     run: () => Promise<{ failures: readonly string[]; detail: unknown }>,
   ): Promise<void> {
+    const begun = performance.now()
+    const seconds = () =>
+      Number(((performance.now() - begun) / 1000).toFixed(1))
     try {
       const { failures, detail } = await run()
       checks.push({
         name: title,
         status: failures.length === 0 ? 'passed' : 'failed',
         mandatory: true,
+        seconds: seconds(),
         detail: failures.length === 0 ? detail : { failures, detail },
       })
     } catch (error) {
@@ -95,6 +103,7 @@ async function main(): Promise<number> {
         name: title,
         status: 'not_run',
         mandatory: true,
+        seconds: seconds(),
         detail: (error as Error).message,
       })
     }
@@ -115,7 +124,8 @@ async function main(): Promise<number> {
     })
 
     const batches: GenerationStats[] = []
-    await check('Generation and exact replay', async () => {
+    const reports: VerifyReport[] = []
+    await check('Generation, replay and table rebuild', async () => {
       const failures: string[] = []
       for (const { idlePerMille, games } of profile.batches) {
         const outDir = join(work, `idle-${idlePerMille}`)
@@ -125,12 +135,16 @@ async function main(): Promise<number> {
             corpus: 'eval',
             games,
             idlePerMille,
+            shards: profile.workers,
           }),
           outDir,
           workers: profile.workers,
         })
         batches.push(manifest.stats)
-        const report = await verifyDataset(outDir)
+        const report = await verifyDataset(outDir, {
+          workers: profile.workers,
+        })
+        reports.push(report)
         failures.push(...report.failures)
         if (report.verified !== games) {
           failures.push(`idle ${idlePerMille}: not every game was verified`)
@@ -146,6 +160,9 @@ async function main(): Promise<number> {
           transitions: stats.transitions,
           maxTransitions: stats.maxTransitions,
           timeouts: stats.timeouts,
+          decisions: reports[index].decisionsLoaded,
+          gamesBySplit: reports[index].gamesBySplit,
+          tables: reports[index].tables,
         })),
       }
     })
@@ -168,17 +185,14 @@ async function main(): Promise<number> {
       })
       const one = join(work, 'workers-1')
       const many = join(work, 'workers-many')
-      for (const [outDir, workers] of [
-        [one, 1],
-        [many, profile.workers],
-      ] as const) {
-        await generateDataset({
-          masterSeed: TEST_SEED,
-          config,
-          outDir,
-          workers,
-        })
-      }
+      await Promise.all(
+        [
+          { outDir: one, workers: 1 },
+          { outDir: many, workers: profile.workers },
+        ].map((run) =>
+          generateDataset({ masterSeed: TEST_SEED, config, ...run }),
+        ),
+      )
       return {
         failures: directoryDifferences(one, many),
         detail: {
@@ -198,6 +212,39 @@ async function main(): Promise<number> {
         detail: { games: profile.isolationGames, decisions },
       }
     })
+
+    const auditConfig = resolveConfig({
+      corpus: 'eval',
+      games: profile.loaderGames,
+      // Reaches votes, timeouts and truncated games as well.
+      idlePerMille: 100,
+      transitionLimit: 300,
+    })
+    const games = sampleGames(
+      TEST_SEED,
+      { ...auditConfig, games: 20 },
+      collectVersions(),
+    )
+    await check('Schema validation and unknown fields', async () =>
+      schemaFailures(games[0]),
+    )
+    await check('Actor loader isolation', async () => {
+      const { failures, ...detail } = await auditInParallel(
+        {
+          masterSeed: TEST_SEED,
+          config: auditConfig,
+          versions: collectVersions(),
+          probesPerGame: profile.probesPerGame,
+        },
+        profile.workers,
+      )
+      return { failures, detail }
+    })
+    await check('Planted leaks', async () => ({
+      failures: missedLeaks(games.slice(0, 6), TEST_SEED),
+      detail: Object.keys(PLANTED_LEAKS),
+    }))
+    await check('Split isolation', async () => splitFailures(games))
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
@@ -247,7 +294,8 @@ async function main(): Promise<number> {
   )
 
   for (const result of checks) {
-    console.log(`${result.status.padEnd(8)} ${result.name}`)
+    const time = result.seconds === undefined ? '' : ` (${result.seconds} s)`
+    console.log(`${result.status.padEnd(8)} ${result.name}${time}`)
     if (result.status === 'failed' || (result.mandatory && !report.ok)) {
       console.log(JSON.stringify(result.detail))
     }

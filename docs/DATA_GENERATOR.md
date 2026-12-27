@@ -1,8 +1,8 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.3 (Phase 1)  
+**Version:** 0.4 (Phase 2)  
 **Date:** 2026-12-26  
-**Status:** Phase 1 implemented: streams, runner, random policy and replays. Later phases are design only.  
+**Status:** Phases 1 and 2 implemented: streams, runner, random policy, all seven tables and the actor loader. Later phases are design only.  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -24,16 +24,16 @@ packages/simulator/src/
   rng/         named random streams
   runner/      game loop, logical clock, worker pool
   agents/      random; later heuristic and scripted
-  record/      replay record, replay check, writers; later tables and labels
+  record/      row schemas, table derivation, splits, writers, dataset check
   memory/      later: evidence store, belief providers, forgetting
   scenarios/   later: detectors, authored deals, branching, estimates
-  loader/      later: allowlisted actor loader (reference implementation)
+  loader/      allowlisted actor loader, training join (reference implementation)
   cli.ts
 evals/dataset/
   checks/  configurations/  findings/  fixtures/  tests/  results/
 ```
 
-`agents/` and `memory/` may import only `@literature/game-engine/client`, enforced by lint. That entry has no `GameState` or transition functions. Scenario code that needs hidden state stays in `scenarios/`.
+`agents/` and `memory/` may import only `@literature/game-engine/client`, enforced by lint. That entry has no `GameState` or transition functions. The same kind of rule keeps the actor loader away from the host entry, files and globals. Scenario code that needs hidden state stays in `scenarios/`.
 
 ## 3. Game loop
 
@@ -335,7 +335,7 @@ Limits to record with every estimate:
 
 Configuration will cover: master seed, corpus name, game count, roster mix, difficulty distribution, provenance mix, transition limit, timing and waiting settings, memory configuration, worker count, output directory, split salt and schema version. Worker count and output directory must not affect the data.
 
-Phase 1 implements corpus, games, transition limit, start time, idle rate, thinking-time ranges and shard count, with `generate` and `replay` commands; see the [simulator README](../packages/simulator/README.md). `scenarios` and `stats` arrive with their phases. Validation and evaluation have one entry point, in `evals/dataset`.
+Phases 1 and 2 implement corpus, games, transition limit, start time, idle rate, thinking-time ranges, shard count and split salt, with `generate` and `replay` commands; see the [simulator README](../packages/simulator/README.md). `scenarios` and `stats` arrive with their phases. Validation and evaluation have one entry point, in `evals/dataset`.
 
 ## 11. Implementation plan
 
@@ -361,7 +361,7 @@ Memory now comes before scenarios, because some scenarios depend on forgetting.
 - Every game replays to the same final hash, with no invariant violations.
 - Lint blocks host engine imports from `agents/`.
 
-**Phase 2 is accepted when:**
+**Phase 2 is accepted when** (all met on 2026-12-26):
 
 - Every table is rebuilt byte-for-byte from `replays`.
 - Swapping hidden cards consistently with a seat's history leaves its actor inputs byte-identical.
