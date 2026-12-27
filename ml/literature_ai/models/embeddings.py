@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+from torch import nn
+
+from literature_ai.contracts.catalog import CARD_COUNT, CARD_IDS, SET_COUNT, card_index, set_id_of
+from literature_ai.contracts.events import EVENT_TYPES, ObservedEvent
+from literature_ai.contracts.observation import PHASES, AuthorizedObservation
+from literature_ai.contracts.seats import PLAYER_COUNT, SEAT_IDS, seat_index
+from literature_ai.models.config import ModelConfig
+
+EVENT_TYPE_INDEX = {name: index for index, name in enumerate(EVENT_TYPES)}
+PHASE_INDEX = {name: index for index, name in enumerate(PHASES)}
+OBSERVATION_DIM = CARD_COUNT + CARD_COUNT + PLAYER_COUNT + 2 + len(PHASES) + PLAYER_COUNT + 4 + 2
+
+
+class SinusoidalPosition(nn.Module):
+    def __init__(self, dim: int) -> None:
+        super().__init__()
+        self.dim = dim
+
+    def forward(self, positions: torch.Tensor) -> torch.Tensor:
+        device = positions.device
+        half = self.dim // 2
+        freq = torch.exp(
+            torch.arange(half, device=device, dtype=torch.float32)
+            * (-math.log(10000.0) / max(half - 1, 1))
+        )
+        angles = positions.to(torch.float32).unsqueeze(-1) * freq
+        encoding = torch.cat([torch.sin(angles), torch.cos(angles)], dim=-1)
+        if encoding.shape[-1] < self.dim:
+            encoding = torch.nn.functional.pad(encoding, (0, self.dim - encoding.shape[-1]))
+        return encoding[..., : self.dim]
+
+
+def encode_observation_vector(observation: AuthorizedObservation, difficulty: float) -> np.ndarray:
+    own = np.array(observation.own_hand_mask(), dtype=np.float32)
+    resolved = np.array(observation.resolved_mask(), dtype=np.float32)
+    counts = np.array(observation.card_counts(), dtype=np.float32) / 54.0
+    scores = np.array([observation.scores["A"], observation.scores["B"]], dtype=np.float32) / 5.0
+    phase = np.zeros(len(PHASES), dtype=np.float32)
+    phase[PHASE_INDEX[observation.phase_kind]] = 1.0
+    actor = np.zeros(PLAYER_COUNT, dtype=np.float32)
+    actor_id = (
+        observation.phase.get("activePlayerId")
+        or observation.phase.get("declarerId")
+        or observation.phase.get("outgoingPlayerId")
+    )
+    if isinstance(actor_id, str) and actor_id in SEAT_IDS:
+        actor[seat_index(actor_id)] = 1.0
+    request = np.zeros(4, dtype=np.float32)
+    if observation.latest_request is not None:
+        request[0] = seat_index(observation.latest_request.requester_id) / 5.0
+        request[1] = seat_index(observation.latest_request.target_id) / 5.0
+        request[2] = card_index(observation.latest_request.card_id) / 53.0
+        request[3] = 1.0 if observation.latest_request.outcome == "success" else 0.0
+    vector = np.concatenate(
+        [
+            own,
+            resolved,
+            counts,
+            scores,
+            phase,
+            actor,
+            request,
+            np.array(
+                [difficulty, min(1.0, observation.remaining_ms / 60_000.0)],
+                dtype=np.float32,
+            ),
+        ]
+    )
+    if vector.shape != (OBSERVATION_DIM,):
+        raise ValueError(
+            f"observation vector has shape {vector.shape}, expected {(OBSERVATION_DIM,)}"
+        )
+    return vector
+
+
+def encode_event_features(event: ObservedEvent, current_index: int) -> np.ndarray:
+    features = np.zeros(16, dtype=np.float32)
+    features[0] = EVENT_TYPE_INDEX[event.event_type] / max(len(EVENT_TYPES) - 1, 1)
+    features[1] = 0.0 if event.card_id is None else card_index(event.card_id) / 53.0
+    features[2] = 0.0 if event.set_id is None else (event.set_id - 1) / 8.0
+    features[3] = 0.0 if event.requester_id is None else seat_index(event.requester_id) / 5.0
+    features[4] = 0.0 if event.target_id is None else seat_index(event.target_id) / 5.0
+    features[5] = 0.0 if event.actor_id is None else seat_index(event.actor_id) / 5.0
+    features[6] = 0.0 if event.request_succeeded is None else float(event.request_succeeded)
+    features[7] = min(1.0, max(0, current_index - event.observation_index) / 32.0)
+    features[8] = event.observation_index / 64.0
+    return features
+
+
+class EventEmbedding(nn.Module):
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        self.event_type = nn.Embedding(len(EVENT_TYPES), config.event_embedding_dim)
+        self.card = nn.Embedding(CARD_COUNT + 1, config.card_embedding_dim)
+        self.seat = nn.Embedding(PLAYER_COUNT + 1, config.seat_embedding_dim)
+        self.set_embed = nn.Embedding(SET_COUNT + 1, 8)
+        self.outcome = nn.Embedding(3, 4)
+        self.project = nn.Linear(
+            config.event_embedding_dim
+            + config.card_embedding_dim
+            + config.seat_embedding_dim * 3
+            + 8
+            + 4,
+            config.event_embedding_dim,
+        )
+        self.to_model = nn.Linear(config.event_embedding_dim, config.model_dim)
+        self.position = SinusoidalPosition(config.model_dim)
+
+    def forward(
+        self,
+        event_types: torch.Tensor,
+        cards: torch.Tensor,
+        requesters: torch.Tensor,
+        targets: torch.Tensor,
+        actors: torch.Tensor,
+        sets: torch.Tensor,
+        outcomes: torch.Tensor,
+        positions: torch.Tensor,
+    ) -> torch.Tensor:
+        pieces = [
+            self.event_type(event_types),
+            self.card(cards),
+            self.seat(requesters),
+            self.seat(targets),
+            self.seat(actors),
+            self.set_embed(sets),
+            self.outcome(outcomes),
+        ]
+        embedded = self.to_model(torch.relu(self.project(torch.cat(pieces, dim=-1))))
+        return embedded + self.position(positions)
+
+
+def batch_event_tensors(
+    histories: list[list[ObservedEvent]],
+    current_indices: list[int],
+) -> dict[str, torch.Tensor]:
+    batch = len(histories)
+    max_len = max((len(history) for history in histories), default=0)
+    event_types = torch.zeros(batch, max_len, dtype=torch.long)
+    cards = torch.zeros(batch, max_len, dtype=torch.long)
+    requesters = torch.zeros(batch, max_len, dtype=torch.long)
+    targets = torch.zeros(batch, max_len, dtype=torch.long)
+    actors = torch.zeros(batch, max_len, dtype=torch.long)
+    sets = torch.zeros(batch, max_len, dtype=torch.long)
+    outcomes = torch.zeros(batch, max_len, dtype=torch.long)
+    positions = torch.zeros(batch, max_len, dtype=torch.long)
+    padding = torch.ones(batch, max_len, dtype=torch.bool)
+    for row, history in enumerate(histories):
+        for col, event in enumerate(history):
+            event_types[row, col] = EVENT_TYPE_INDEX[event.event_type]
+            cards[row, col] = 0 if event.card_id is None else card_index(event.card_id) + 1
+            requesters[row, col] = (
+                0 if event.requester_id is None else seat_index(event.requester_id) + 1
+            )
+            targets[row, col] = 0 if event.target_id is None else seat_index(event.target_id) + 1
+            actors[row, col] = 0 if event.actor_id is None else seat_index(event.actor_id) + 1
+            sets[row, col] = 0 if event.set_id is None else event.set_id
+            if event.request_succeeded is None:
+                outcomes[row, col] = 0
+            else:
+                outcomes[row, col] = 2 if event.request_succeeded else 1
+            positions[row, col] = event.observation_index
+            padding[row, col] = False
+        _ = current_indices[row]
+    return {
+        "event_types": event_types,
+        "cards": cards,
+        "requesters": requesters,
+        "targets": targets,
+        "actors": actors,
+        "sets": sets,
+        "outcomes": outcomes,
+        "positions": positions,
+        "padding": padding,
+        "max_len": torch.tensor(max_len),
+    }
+
+
+_ = (CARD_IDS, set_id_of)

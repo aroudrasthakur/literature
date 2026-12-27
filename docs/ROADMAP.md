@@ -10,6 +10,6 @@
 
 - Convex backend, rooms, authentication, and authorized gameplay, following [CONVEX.md](CONVEX.md).
 - React gameplay UI.
-- AI agents and the separate machine-learning pipeline. [AI.md](AI.md) is still an unapproved draft.
+- AI agents and the separate machine-learning pipeline. The untrained model architecture is in `ml/`; [AI.md](AI.md) remains an unapproved draft, and training has not started.
 
 Deferred gameplay policies in [RULES.md](RULES.md) section 18 remain unspecified and unimplemented.

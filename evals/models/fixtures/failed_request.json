@@ -1,0 +1,16 @@
+{
+  "id": "failed-request-historical-exclusion",
+  "description": "A failed legal request records historical nonownership without claiming a current owner when history is incomplete.",
+  "forgottenRequest": true,
+  "ownHand": ["S:2", "C:2", "H:2", "D:2", "S:9", "C:9", "H:9", "D:9", "S:10"],
+  "event": {
+    "cardId": "S:3",
+    "requesterId": "B1",
+    "targetId": "A3",
+    "success": false
+  },
+  "expect": {
+    "cardId": "S:3",
+    "notConfirmed": ["B1", "A3"]
+  }
+}

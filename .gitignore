@@ -47,3 +47,14 @@ Thumbs.db
 # Temporary files
 *.tmp
 .cache/
+
+# Python / ML workspace
+ml/.venv/
+ml/**/__pycache__/
+ml/.pytest_cache/
+ml/.ruff_cache/
+ml/**/*.pyc
+ml/checkpoints/
+ml/**/*.pt
+evals/models/.pytest_cache/
+evals/models/**/__pycache__/
