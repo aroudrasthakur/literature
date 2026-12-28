@@ -1,0 +1,43 @@
+{
+  "source": "probe-100",
+  "records": 14946,
+  "playerActions": 14946,
+  "train": 11248,
+  "ownershipEligible": 14946,
+  "imitationEligible": 9536,
+  "valueEligible": 14946,
+  "splits": { "train": 11248, "validation": 2167, "test": 1531 },
+  "policies": {
+    "heuristic-balanced/1/4c55be1d": 4825,
+    "heuristic-cautious/1/3538c124": 2743,
+    "heuristic-bold/1/339f62ef": 1968,
+    "heuristic-basic/1/f321d86c": 3232,
+    "random-legal/1": 2178
+  },
+  "imitationCandidates": [
+    "heuristic-balanced",
+    "heuristic-cautious",
+    "heuristic-bold"
+  ],
+  "basicConditional": true,
+  "randomNeverImitated": true,
+  "phases": {
+    "question": 12883,
+    "turn_vote": 560,
+    "set_selection": 672,
+    "assignment": 677,
+    "teammate_selection": 39,
+    "endgame_idle": 26,
+    "endgame_vote": 89
+  },
+  "actions": {
+    "REQUEST_CARD": 12195,
+    "CAST_VOTE": 612,
+    "START_DECLARATION": 688,
+    "SELECT_SET": 672,
+    "SUBMIT_DECLARATION": 677,
+    "SELECT_TEAMMATE": 39,
+    "INITIATE_ENDGAME_VOTE": 26,
+    "VOLUNTEER": 37
+  }
+}

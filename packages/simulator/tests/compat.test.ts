@@ -219,7 +219,7 @@ describe('dataset contract adapter', () => {
     )
   })
 
-  it('exports literature-training-view/2 JSONL and never the holdout', async () => {
+  it('exports literature-training-view/3 JSONL and never the holdout', async () => {
     const outFile = join(work, 'views.jsonl')
     const count = await writeTrainingViews(completeDir, outFile, 'all')
     assert.ok(count > 0)
@@ -229,6 +229,8 @@ describe('dataset contract adapter', () => {
       .map((line) => JSON.parse(line) as TrainingView)
     assert.equal(rows.length, count)
     assert.equal(rows[0]?.schemaVersion, TRAINING_VIEW_SCHEMA)
+    assert.equal(rows[0]?.metadata.informationRegime, 'authorized')
+    assert.equal(JSON.stringify(rows[0]?.input).includes('policyId'), false)
     assert.ok(rows[0]?.dealGroupId)
     assert.ok(rows.every((row) => row.split !== 'tactical_holdout'))
     assert.ok(

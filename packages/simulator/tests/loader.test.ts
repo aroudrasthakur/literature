@@ -190,8 +190,10 @@ describe('stored dataset', () => {
         assert.deepEqual(Object.keys(example).sort(), [
           'decisionId',
           'input',
+          'metadata',
           'targets',
         ])
+        assert.equal('policyId' in example.input, false)
         assert.equal(typeof example.decisionId, 'string')
         // The seat's own cards are known, and seat 0 holds them.
         const own = targets.owners.filter((owner) => owner === 0).length

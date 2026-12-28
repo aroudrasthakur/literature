@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "literature-production/1",
+  "blockSize": 250,
+  "corpus": "phase6-pilot-1000",
+  "games": 1000,
+  "transitionLimit": 800,
+  "difficulty": { "kind": "fixed", "rating": 100 },
+  "shards": 1
+}

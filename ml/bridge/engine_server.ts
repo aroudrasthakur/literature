@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import readline from 'node:readline'
 import {
   applyAction,
@@ -12,6 +13,7 @@ import {
   type GameState,
   type PlayerAction,
 } from '../../packages/game-engine/src/index.ts'
+import { LiveActorSession } from '../../packages/simulator/src/runner/live-actor.ts'
 
 const SEATS = [
   { playerId: 'A1', teamId: 'A' as const, seatIndex: 0 },
@@ -29,6 +31,13 @@ type BridgeState = {
   nowMs: number
   seed: number
   transitions: number
+  live: LiveActorSession
+}
+
+function masterSeedOf(seed: number): string {
+  return createHash('sha256')
+    .update(`literature-bridge/v1|${seed}`)
+    .digest('hex')
 }
 
 let current: BridgeState | null = null
@@ -116,7 +125,18 @@ function handle(message: Record<string, unknown>) {
     if (!init.ok) {
       return { ok: false, error: init.error }
     }
-    current = { state: init.state, nowMs: 0, seed, transitions: 0 }
+    current = {
+      state: init.state,
+      nowMs: 0,
+      seed,
+      transitions: 0,
+      live: new LiveActorSession({
+        gameId,
+        state: init.state,
+        nowMs: 0,
+        masterSeed: masterSeedOf(seed),
+      }),
+    }
     return { ok: true, status: publicStatus(current) }
   }
   const bridge = requireState()
@@ -129,6 +149,10 @@ function handle(message: Record<string, unknown>) {
       ok: true,
       observation: getPlayerObservation(bridge.state, seat, bridge.nowMs),
     }
+  }
+  if (op === 'actor_input') {
+    const seat = String(message.seat)
+    return { ok: true, actorInput: bridge.live.observe(seat) }
   }
   if (op === 'legal') {
     const seat = String(message.seat)
@@ -163,7 +187,9 @@ function handle(message: Record<string, unknown>) {
     if (!result.ok) {
       return { ok: false, error: result.error }
     }
+    const before = bridge.state
     bridge.state = result.state
+    bridge.live.record(before, bridge.state, command, bridge.nowMs)
     bridge.transitions += 1
     return { ok: true, status: publicStatus(bridge) }
   }
@@ -183,7 +209,9 @@ function handle(message: Record<string, unknown>) {
     if (!result.ok) {
       return { ok: false, error: result.error }
     }
+    const before = bridge.state
     bridge.state = result.state
+    bridge.live.record(before, bridge.state, command, bridge.nowMs)
     bridge.transitions += 1
     return { ok: true, status: publicStatus(bridge) }
   }

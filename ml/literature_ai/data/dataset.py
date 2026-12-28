@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -56,28 +58,81 @@ class InMemoryImitationDataset:
         return {str(group) for group in groups}
 
 
-def load_supervised_jsonl(path: str | Path) -> InMemorySupervisedDataset:
-    file_path = Path(path)
-    if not file_path.exists():
-        raise ContractError(f"supervised dataset is missing: {file_path}")
-    examples = []
-    for line in file_path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            examples.append(parse_training_view(json.loads(line)))
+def _open_text(path: Path):
+    if path.suffix == ".gz" or path.name.endswith(".jsonl.gz"):
+        return gzip.open(path, "rt", encoding="utf-8")
+    return path.open("rt", encoding="utf-8")
+
+
+def iter_training_views(path: str | Path):
+    """Yield parsed views from one JSONL file, a gzip file, or a view directory."""
+    root = Path(path)
+    if not root.exists():
+        raise ContractError(f"training views are missing: {root}")
+    files: list[Path]
+    if root.is_dir():
+        manifest_path = root / "manifest.json"
+        if not manifest_path.exists():
+            raise ContractError("view directory has no manifest")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("schemaVersion") != "literature-training-view/3":
+            raise ContractError("view manifest is not literature-training-view/3")
+        if "blocks" in manifest and "files" not in manifest:
+            for block in manifest["blocks"]:
+                yield from iter_training_views(root / block["name"])
+            return
+        files = [root / entry["path"] for entry in manifest.get("files", [])]
+        expected = {entry["path"]: entry for entry in manifest.get("files", [])}
+    else:
+        files = [root]
+        expected = {}
+    seen: set[str] = set()
+    for file_path in files:
+        if not file_path.exists():
+            raise ContractError(f"view part is missing: {file_path}")
+        digest = hashlib.sha256()
+        rows = 0
+        with _open_text(file_path) as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                digest.update(line.encode("utf-8"))
+                rows += 1
+                view = parse_training_view(json.loads(line))
+                if view.decision_id in seen:
+                    raise ContractError(f"duplicate decision {view.decision_id}")
+                seen.add(view.decision_id)
+                yield view
+        entry = expected.get(file_path.name)
+        if entry is not None:
+            if rows != entry["rows"]:
+                raise ContractError(f"{file_path.name}: row count differs")
+            if digest.hexdigest() != entry["contentSha256"]:
+                raise ContractError(f"{file_path.name}: checksum differs")
+
+
+def load_supervised_jsonl(
+    path: str | Path, split: str | None = None
+) -> InMemorySupervisedDataset:
+    examples = [
+        view
+        for view in iter_training_views(path)
+        if split is None or view.split == split
+    ]
     if not examples:
         raise ContractError("supervised dataset is empty")
     return InMemorySupervisedDataset(examples)
 
 
-def load_imitation_jsonl(path: str | Path) -> InMemoryImitationDataset:
-    file_path = Path(path)
-    if not file_path.exists():
-        raise ContractError(f"demonstration dataset is missing: {file_path}")
+def load_imitation_jsonl(
+    path: str | Path, split: str | None = None
+) -> InMemoryImitationDataset:
     examples = []
-    for line in file_path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
+    for view in iter_training_views(path):
+        if split is not None and view.split != split:
             continue
-        view = parse_training_view(json.loads(line))
+        if not view.metadata["eligibility"]["imitation"]:
+            continue
         if view.targets.get("action") is None:
             continue
         examples.append(view)
@@ -105,6 +160,23 @@ def split_supervised_by_game(
     validation_fraction: float,
     seed: int,
 ) -> tuple[InMemorySupervisedDataset, InMemorySupervisedDataset]:
+    recorded = [getattr(example, "split", None) for example in dataset.examples]
+    if all(split in ("train", "validation", "test") for split in recorded):
+        train_examples = [
+            example for example in dataset.examples if example.split == "train"
+        ]
+        validation_examples = [
+            example for example in dataset.examples if example.split == "validation"
+        ]
+        if not train_examples or not validation_examples:
+            raise ContractError("stored train and validation splits must both be nonempty")
+        train = InMemorySupervisedDataset(train_examples)
+        validation = InMemorySupervisedDataset(validation_examples)
+        validate_game_split(train, validation)
+        return train, validation
+    if any(split is not None for split in recorded):
+        raise ContractError("training views must carry the stored deal-group split")
+    # Schema version 1 fixtures have no stored split. View data never takes this path.
     if validation_fraction <= 0.0 or validation_fraction >= 1.0:
         raise ContractError("validation fraction must be between 0 and 1")
     group_ids = sorted(dataset.deal_group_ids())

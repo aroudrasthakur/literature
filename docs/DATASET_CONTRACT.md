@@ -4,7 +4,7 @@ This note records the training-side dataset interface. Production dataset genera
 
 ## Schema
 
-The seven `literature-dataset/2` tables remain canonical. Training consumes `literature-training-view/2` records reconstructed by the TypeScript adapter. Python schema version 1 is not accepted. Silent conversion from `/2` to version 1 is refused.
+The seven `literature-dataset/2` tables remain canonical. Training consumes `literature-training-view/3` records reconstructed by the TypeScript adapter. Python schema version 1 and `literature-training-view/2` are not accepted. Silent conversion from `/2` to version 1 is refused.
 
 Python does not rebuild actor inputs, public projection or memory. It loads the exported training view and keeps targets in a separate object.
 
@@ -12,7 +12,7 @@ Python does not rebuild actor inputs, public projection or memory. It loads the 
 
 | Field           | Meaning                                                         |
 | --------------- | --------------------------------------------------------------- |
-| `schemaVersion` | `literature-training-view/2`                                    |
+| `schemaVersion` | `literature-training-view/3`                                    |
 | `datasetSchema` | `literature-dataset/2`                                          |
 | `gameId`        | Complete-game identifier                                        |
 | `dealGroupId`   | Split group; required                                           |
@@ -20,6 +20,9 @@ Python does not rebuild actor inputs, public projection or memory. It loads the 
 | `decisionId`    | Opaque join key                                                 |
 | `input`         | Ego-relative actor input                                        |
 | `targets`       | Separate supervision object                                     |
+| `metadata`      | Policy, decision source, disposition and objective eligibility  |
+
+Metadata stays outside the actor input and is not a model feature. Imitation eligibility is decided per record. Random actions and random fallbacks are never imitation demonstrations. A censored outcome is never value-eligible.
 
 ### Actor input
 

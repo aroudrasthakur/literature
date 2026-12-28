@@ -1,13 +1,24 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { writeTrainingViews } from './loader/compat.ts'
+import {
+  writeTrainingViewDirectory,
+  writeTrainingViews,
+} from './loader/compat.ts'
 import { datasetStatistics } from './record/statistics.ts'
 import { verifyDataset } from './record/verify.ts'
 import { newMasterSeed } from './rng/streams.ts'
 import { everyPhase, resolveConfig } from './runner/config.ts'
 import type { ConfigOverrides } from './runner/config.ts'
+import {
+  corpusStatus,
+  exportCorpusViews,
+  resolveProductionConfig,
+  runCorpus,
+  verifyCorpus,
+} from './runner/corpus.ts'
 import { generateDataset } from './runner/generate.ts'
 import { POLICIES } from './runner/policies.ts'
 
@@ -19,7 +30,11 @@ const HELP = `Literature synthetic game generator
            [--difficulty N]
   replay   --in <dir> [--game <gameId>] [--workers N]
   stats    --in <dir>
-  export-views --in <dir> --out <file.jsonl> [--split train|validation|test|all]
+  export-views --in <dir> --out <file.jsonl|dir> [--split train|validation|test|all]
+  corpus --out <dir> [--games N] [--block-size N] [--workers N] [--seed <64 hex>]
+         [--config <file.json>] [--resume]
+  corpus-verify --in <dir> [--workers N]
+  corpus-status --in <dir>
 
 Without --policy the configured mix of policies plays. --policy seats one
 everywhere: ${Object.keys(POLICIES).join(', ')}.
@@ -31,8 +46,12 @@ one thread per shard at most.
 
 stats reports how games went, overall and for each policy.
 
-export-views writes literature-training-view/2 JSONL from a /2 dataset.
-Python training consumes that file. The tactical holdout is never exported.
+export-views writes literature-training-view/3 from a /2 dataset. A .jsonl path
+writes one streamed file. Any other path writes gzip parts and a manifest.
+Python training consumes those records. The tactical holdout is never exported.
+Decision metadata stays outside the actor input.
+
+corpus writes independent verified blocks and can resume an interrupted run.
 
 Without --seed a new 256-bit master seed is drawn. The seed is written only to
 <dir>/restricted/manifest.json and is never printed.
@@ -67,6 +86,8 @@ async function main(): Promise<number> {
       shards: { type: 'string' },
       difficulty: { type: 'string' },
       split: { type: 'string' },
+      resume: { type: 'boolean' },
+      'block-size': { type: 'string' },
       help: { type: 'boolean' },
     },
   })
@@ -147,6 +168,51 @@ async function main(): Promise<number> {
     return 0
   }
 
+  if (command === 'corpus' && values.out) {
+    const fromFile: Record<string, unknown> = values.config
+      ? JSON.parse(readFileSync(fromCaller(values.config), 'utf8'))
+      : {}
+    const config = resolveProductionConfig({
+      ...fromFile,
+      games: number(values.games) ?? (fromFile.games as number | undefined),
+      blockSize:
+        number(values['block-size']) ??
+        (fromFile.blockSize as number | undefined),
+      corpus: values.corpus ?? (fromFile.corpus as string | undefined),
+    })
+    const started = performance.now()
+    const manifest = await runCorpus({
+      masterSeed: values.seed ?? newMasterSeed(),
+      config,
+      outDir: fromCaller(values.out),
+      workers,
+      resume: values.resume === true,
+    })
+    console.log(
+      JSON.stringify(
+        {
+          games: manifest.games,
+          blocks: manifest.blocks.length,
+          seconds: Number(((performance.now() - started) / 1000).toFixed(2)),
+        },
+        null,
+        2,
+      ),
+    )
+    return 0
+  }
+
+  if (command === 'corpus-verify' && values.in) {
+    const report = await verifyCorpus(fromCaller(values.in), workers)
+    console.log(JSON.stringify(report, null, 2))
+    return report.failures.length === 0 ? 0 : 1
+  }
+
+  if (command === 'corpus-status' && values.in) {
+    console.log(JSON.stringify(corpusStatus(fromCaller(values.in)), null, 2))
+    return 0
+  }
+
   if (command === 'export-views' && values.in && values.out) {
     const split = values.split ?? 'all'
     if (
@@ -157,12 +223,23 @@ async function main(): Promise<number> {
     ) {
       throw new Error(`Unsupported export split: ${split}`)
     }
-    const count = await writeTrainingViews(
-      fromCaller(values.in),
-      fromCaller(values.out),
-      split,
-    )
-    console.log(JSON.stringify({ views: count, split }, null, 2))
+    const input = fromCaller(values.in)
+    const output = fromCaller(values.out)
+    if (
+      existsSync(join(input, 'blocks')) &&
+      existsSync(join(input, 'manifest.json'))
+    ) {
+      const exported = await exportCorpusViews(input, output, split)
+      console.log(JSON.stringify({ views: exported.views, split }, null, 2))
+      return 0
+    }
+    if (output.endsWith('.jsonl')) {
+      const count = await writeTrainingViews(input, output, split)
+      console.log(JSON.stringify({ views: count, split }, null, 2))
+      return 0
+    }
+    const manifest = await writeTrainingViewDirectory(input, output, split)
+    console.log(JSON.stringify({ views: manifest.views, split }, null, 2))
     return 0
   }
 

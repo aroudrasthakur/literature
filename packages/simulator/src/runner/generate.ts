@@ -105,6 +105,8 @@ export interface GenerateOptions {
   readonly config: GenerationConfig
   readonly outDir: string
   readonly workers: number
+  /** Global index of the first game. Later blocks keep the corpus sequence. */
+  readonly firstGame?: number
 }
 
 function writeJson(path: string, value: unknown): void {
@@ -115,6 +117,10 @@ export async function generateDataset(
   options: GenerateOptions,
 ): Promise<PublicManifest> {
   const { config, outDir, workers } = options
+  const firstGame = options.firstGame ?? 0
+  if (!Number.isInteger(firstGame) || firstGame < 0) {
+    throw new Error('firstGame must be a nonnegative integer')
+  }
   const masterSeed = parseMasterSeed(options.masterSeed)
   if (existsSync(outDir) && readdirSync(outDir).length > 0) {
     throw new Error(`Output directory is not empty: ${outDir}`)
@@ -146,6 +152,7 @@ export async function generateDataset(
       }
       add(summary)
     },
+    firstGame,
   )
   const shared = publicConfig(config)
   const files = await Promise.all(writers.map(({ writer }) => writer.close()))

@@ -1,0 +1,34 @@
+{
+  "source": "24-game mixed-policy screens",
+  "rows": [
+    {
+      "rating": 0,
+      "decisions": 15245,
+      "meanHistory": 7.58,
+      "gapRate": 0.984,
+      "unknownPacingRate": 0.883
+    },
+    {
+      "rating": 25,
+      "decisions": 10209,
+      "meanHistory": 14.42,
+      "gapRate": 0.983,
+      "unknownPacingRate": 0.789
+    },
+    {
+      "rating": 50,
+      "decisions": 8231,
+      "meanHistory": 26.11,
+      "gapRate": 0.972,
+      "unknownPacingRate": 0.669
+    },
+    {
+      "rating": 75,
+      "decisions": 6530,
+      "meanHistory": 48.9,
+      "gapRate": 0.95,
+      "unknownPacingRate": 0.571
+    }
+  ],
+  "note": "Retention, belief quality, playing strength, completion and truncation are reported separately. Low ratings forget most later events and often lose declaration pacing."
+}

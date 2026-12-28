@@ -42,6 +42,12 @@ class ActorHistoryEvent:
     target_id: int | None = None
     actor_id: int | None = None
     request_succeeded: bool | None = None
+    ms_ago: int = 0
+    missing_later: int = 0
+    requests_ago: int | None = None
+    card_count_delta: float = 0.0
+    context_code: float = 0.0
+    private: bool = False
 
 
 @dataclass(frozen=True)

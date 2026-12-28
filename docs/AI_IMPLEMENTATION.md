@@ -168,7 +168,7 @@ Behavior-policy log probabilities are recomputed from the stored observation, re
 - Curriculum fixtures describe scenarios and do not prescribe preferred actions. Custom 4-3 tactical starts are not available through the current bridge. Curriculum stages do not currently supply difficulty overrides.
 - Evaluation smoke matches are decision-capped and therefore usually truncated; incomplete matches are reported rather than hidden.
 - Vote tallies are reported only when public `vote_result` events are observed.
-- Production dataset generation remains owned by the separate dataset pipeline. Dataset training consumes `literature-training-view/2` JSONL.
+- Production dataset generation remains owned by the separate dataset pipeline. Dataset training consumes `literature-training-view/3` records. Live inference uses the TypeScript actor input from the same memory implementation.
 - Joint set estimates use logical proof plus bounded capacity-aware sampling, not a calibrated posterior.
 - Possession and near-completion features use Poisson-binomial estimates from card marginals.
 - Declaration assignments are scored as joint legal mappings; the untrained actor has not learned which mapping is correct.

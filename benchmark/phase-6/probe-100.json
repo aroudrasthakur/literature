@@ -1,0 +1,20 @@
+{
+  "games": 100,
+  "blockSize": 25,
+  "workers": 2,
+  "seed": "19bcd0897213e58ce517fe24b8fd1758787baf26e9288be6d82663b83df3a1ed",
+  "corpus": "phase6-probe-100",
+  "generationSeconds": 28.14,
+  "verifyFailures": [],
+  "exportedViews": 14946,
+  "pythonValidation": {
+    "records": 14946,
+    "playerActions": 14946,
+    "train": 11248,
+    "ownership": 14946,
+    "imitation": 9536,
+    "value": 14946,
+    "maxHistory": 381,
+    "recordsPerSecond": 507.3
+  }
+}

@@ -2,7 +2,7 @@
 
 **Version:** 0.9 (approved `/2` training intake)  
 **Date:** 2026-12-28  
-**Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/2`. Python schema version 1 is retired. Production generation still needs a generated and validated dataset.  
+**Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/3`. Python schema version 1 and view `/2` are retired. Production generation still needs owner approval after the Phase 6 pilot.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -371,6 +371,6 @@ Generated data is never committed to Git.
 
 **Approved simulator contract.** The seven `literature-dataset/2` tables are canonical. Histories stay in `public_events` and `seat_events`. Each decision stores retained indices, not a repeated complete history.
 
-**Approved adapter.** `literature-training-view/2` reconstructs actor inputs and targets from those tables. It preserves remaining time, private events, partial-memory snapshots, deal groups, truncation and holdout exclusion.
+**Approved adapter.** `literature-training-view/3` reconstructs actor inputs, targets and decision metadata from those tables. Metadata stays outside the actor input. It preserves remaining time, private events, partial-memory snapshots, deal groups, truncation and holdout exclusion.
 
-**Approved intake.** [DATASET_CONTRACT.md](DATASET_CONTRACT.md) now requires `literature-training-view/2`. Training consumes ego-relative actor inputs. Splits isolate `dealGroupId`. Truncated outcomes stay `censored`. A silent conversion from `/2` to Python schema version 1 remains refused.
+**Approved intake.** [DATASET_CONTRACT.md](DATASET_CONTRACT.md) now requires `literature-training-view/3`. Training consumes ego-relative actor inputs. Splits isolate `dealGroupId`. Truncated outcomes stay `censored`. A silent conversion from `/2` to Python schema version 1 or view `/2` remains refused.

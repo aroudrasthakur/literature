@@ -1,0 +1,75 @@
+{
+  "phase": 6,
+  "status": "complete",
+  "branch": "main",
+  "commit": "8a2a4d83b9692aa2c78b0cbf532ec22f8ec5b323",
+  "updatedAt": "2026-12-28T07:45:00-06:00",
+  "dataRoot": "C:\\Users\\aroud\\literature-phase6-data",
+  "nextExecutableStage": null,
+  "readiness": "CONDITIONALLY READY",
+  "stages": {
+    "6.0": {
+      "status": "passed",
+      "artifacts": ["benchmark/phase-6/baseline.md"]
+    },
+    "6.5": {
+      "status": "passed",
+      "artifacts": ["packages/simulator/tests/corpus.test.ts"]
+    },
+    "6.8-loader": {
+      "status": "passed",
+      "artifacts": ["ml/tests/training/test_streaming_views.py"]
+    },
+    "6.1": {
+      "status": "passed",
+      "artifacts": [
+        "packages/simulator/tests/live-actor.test.ts",
+        "ml/tests/training/test_actor_parity.py"
+      ]
+    },
+    "probes": {
+      "status": "passed",
+      "artifacts": [
+        "benchmark/phase-6/probe-10.json",
+        "benchmark/phase-6/probe-100.json"
+      ]
+    },
+    "6.2": {
+      "status": "passed",
+      "artifacts": ["benchmark/phase-6/pacing-experiment.json"]
+    },
+    "6.3": {
+      "status": "passed",
+      "artifacts": [
+        "benchmark/phase-6/memory-sample.json",
+        "benchmark/phase-6/eval-smoke.md"
+      ]
+    },
+    "6.4": {
+      "status": "passed",
+      "artifacts": [
+        "benchmark/phase-6/composition-probe-100.json",
+        "benchmark/phase-6/composition-pilot-1000.json"
+      ]
+    },
+    "6.6": {
+      "status": "passed",
+      "note": "smoke eval passed; extended tactical deferred"
+    },
+    "6.7": {
+      "status": "passed",
+      "artifacts": [
+        "benchmark/phase-6/pilot-1000.json",
+        "benchmark/phase-6/pilot-diagnostics.json"
+      ]
+    },
+    "6.8-full": {
+      "status": "passed",
+      "artifacts": ["benchmark/phase-6/pilot-1000.json"]
+    },
+    "6.9": {
+      "status": "passed",
+      "artifacts": ["benchmark/phase-6/readiness.md"]
+    }
+  }
+}

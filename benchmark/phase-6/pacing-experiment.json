@@ -1,0 +1,23 @@
+{
+  "seed": "19bcd0897213e58ce517fe24b8fd1758787baf26e9288be6d82663b83df3a1ed",
+  "gamesPerCell": 16,
+  "decision": "retain existing hold behavior; no policy version bump",
+  "reason": "Screening intervals overlap, rating-0 completion remains poor, and mixed-difficulty truncation stays above 5%. Rating-100 games are identical across modes when the corpus name is held fixed.",
+  "rating100Identity": {
+    "floorMatchesHold": true,
+    "lowerMatchesHold": true
+  },
+  "screening": {
+    "rating0": { "hold": 0.6875, "floor": 0.5625, "lowerBound": 0.5625 },
+    "rating25": { "hold": 0.375, "floor": 0.1875, "lowerBound": 0.375 },
+    "rating50": { "hold": 0.1875, "floor": 0.0, "lowerBound": 0.0 },
+    "rating100": { "hold": 0.0, "floor": 0.0, "lowerBound": 0.0 }
+  },
+  "mixedDifficultyScreen": {
+    "gamesPerRating": 24,
+    "rating0": { "truncated": 16, "rate": 0.6667 },
+    "rating25": { "truncated": 7, "rate": 0.2917 },
+    "rating50": { "truncated": 4, "rate": 0.1667 },
+    "rating75": { "truncated": 2, "rate": 0.0833 }
+  }
+}

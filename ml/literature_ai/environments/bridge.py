@@ -54,6 +54,9 @@ class EngineBridge:
     def observe(self, seat: str) -> dict[str, Any]:
         return self.request({"op": "observe", "seat": seat})["observation"]
 
+    def actor_input(self, seat: str) -> dict[str, Any]:
+        return self.request({"op": "actor_input", "seat": seat})["actorInput"]
+
     def legal(self, seat: str) -> dict[str, Any]:
         return self.request({"op": "legal", "seat": seat})["legalActions"]
 

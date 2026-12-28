@@ -12,6 +12,11 @@ from literature_ai.contracts.critic import CriticInput
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.events import event_from_mapping
 from literature_ai.contracts.observation import parse_observation
+from literature_ai.data.training_view import (
+    ego_action_to_engine,
+    enumerate_ego_candidates,
+    parse_actor_input,
+)
 from literature_ai.contracts.seats import SEAT_IDS, team_of
 from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
 from literature_ai.inference.agent import LiteratureAgent
@@ -56,10 +61,12 @@ def score_record(
     record: DecisionRecord,
     device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    observation = parse_observation(record.observation, now_ms=record.now_ms)
     candidates = [
         ActionCandidate(kind=str(payload["type"]), payload=payload) for payload in record.candidates
     ]
+    if "table" in record.observation and "playerId" not in record.observation:
+        return _score_actor_record(policy, record, candidates, device)
+    observation = parse_observation(record.observation, now_ms=record.now_ms)
     encoded = policy.ownership_logits(
         [observation],
         [restore_events(record)],
@@ -79,6 +86,69 @@ def score_record(
         record.difficulty / 100.0,
         candidates,
         device,
+    )
+    stored_mask = torch.tensor(record.action_mask, dtype=torch.bool, device=device).unsqueeze(0)
+    if stored_mask.shape != mask.shape or not torch.equal(stored_mask, mask):
+        raise ContractError("replayed action mask does not match the stored behavior mask")
+    return logits, mask
+
+
+def _score_actor_record(
+    policy: TrainablePolicy,
+    record: DecisionRecord,
+    candidates: list[ActionCandidate],
+    device: torch.device,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    from literature_ai.contracts.observation import PHASES
+    from literature_ai.data.training_view import merged_actor_history
+    from literature_ai.models.actor import encode_candidate
+    from literature_ai.models.embeddings import (
+        PHASE_INDEX,
+        batch_event_tensors,
+        encode_actor_input_vector,
+    )
+
+    actor_input = parse_actor_input(record.observation)
+    history = merged_actor_history(actor_input)
+    vector = encode_actor_input_vector(actor_input, record.difficulty / 100.0)
+    event_batch = batch_event_tensors([history], [len(history)])
+    event_batch = {
+        key: value.to(device) if torch.is_tensor(value) else value
+        for key, value in event_batch.items()
+    }
+    encoded = policy.transformer(
+        torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
+        event_batch,
+    )
+    features = torch.tensor(record.features, dtype=torch.float32, device=device)
+    scores = torch.tensor(
+        [
+            actor_input["table"]["scores"]["own"] / 5.0,
+            actor_input["table"]["scores"]["opponent"] / 5.0,
+        ],
+        dtype=torch.float32,
+        device=device,
+    )
+    candidate_repr = torch.stack(
+        [
+            encode_candidate(candidate, features.cpu(), scores.cpu()).to(device)
+            for candidate in candidates
+        ]
+    ).unsqueeze(0)
+    mask = torch.ones(1, len(candidates), dtype=torch.bool, device=device)
+    phase = torch.zeros(1, len(PHASES), dtype=torch.float32, device=device)
+    phase[0, PHASE_INDEX[actor_input["table"]["phase"]["kind"]]] = 1.0
+    logits = policy.actor(
+        encoded["observation"],
+        encoded["card_representations"],
+        torch.tensor(record.ownership, dtype=torch.float32, device=device).unsqueeze(0),
+        torch.tensor(record.set_beliefs, dtype=torch.float32, device=device).unsqueeze(0),
+        features.unsqueeze(0),
+        phase,
+        scores.unsqueeze(0),
+        torch.tensor([[record.difficulty / 100.0]], dtype=torch.float32, device=device),
+        candidate_repr,
+        mask,
     )
     stored_mask = torch.tensor(record.action_mask, dtype=torch.bool, device=device).unsqueeze(0)
     if stored_mask.shape != mask.shape or not torch.equal(stored_mask, mask):
@@ -168,11 +238,12 @@ def collect_policy_rollout(
             break
         seat = env.agent_selection
         now_ms = int(env._status.get("nowMs", 0))
-        observation_payload = env.observe(seat)
-        observation = parse_observation(observation_payload, now_ms=now_ms)
+        observation_payload = env.actor_input(seat)
+        actor_input = parse_actor_input(observation_payload)
         agent = agents[seat]
-        reconstruction = agent.observe(observation)
-        candidates = enumerate_legal_candidates(observation)
+        reconstruction = agent.observe_actor_input(actor_input)
+        candidates = enumerate_ego_candidates(actor_input["legalActions"])
+        observation = None
         if not candidates:
             env.step(None)
             buffer.timeout_count += 1
@@ -189,7 +260,7 @@ def collect_policy_rollout(
             _record_engine_outcome(buffer, status)
             _record_public_snapshot(buffer, env, status)
             for other in SEAT_IDS:
-                agents[other].observe(env.observe(other), now_ms=status.get("nowMs", 0))
+                agents[other].observe_actor_input(env.actor_input(other))
             if status["finished"] or truncated:
                 buffer.terminated = bool(status["finished"])
                 buffer.truncated = truncated
@@ -208,25 +279,48 @@ def collect_policy_rollout(
             reconstruction.beliefs.set_beliefs, dtype=torch.float32, device=device
         )
         acting_policy = policy if not seat_policies else seat_policies.get(seat, policy)
+        pending = DecisionRecord(
+            game_id=str(env._status.get("gameId", "")),
+            seat_id=seat,
+            team_id=team_of(seat),
+            policy_version="pending",
+            decision_index=decisions,
+            transition_index=int(env._status.get("transitions", 0)),
+            observation=observation_payload,
+            memory_event_ids=(),
+            retained_events=(),
+            forgotten_request=False,
+            constraints=reconstruction.beliefs.constraints.copy(),
+            ownership=reconstruction.beliefs.ownership.copy(),
+            set_beliefs=reconstruction.beliefs.set_beliefs.copy(),
+            set_available=reconstruction.beliefs.set_available.copy(),
+            features=reconstruction.features.values.copy(),
+            candidates=[candidate.payload for candidate in candidates],
+            action_mask=np.ones(len(candidates), dtype=bool),
+            selected_index=0,
+            old_log_prob=0.0,
+            old_value=0.0,
+            critic_input={},
+            difficulty=agent.difficulty.rating,
+            current_policy=True,
+            sample_seed=agent.seed,
+            now_ms=now_ms,
+            behavior_log_prob=0.0,
+            controller_type="pending",
+            policy_id="pending",
+            log_prob_available=True,
+        )
         with torch.no_grad():
-            logits, mask = acting_policy.score_candidates(
-                observation,
-                reconstruction.observation_repr.to(device),
-                reconstruction.card_repr.to(device),
-                ownership,
-                set_beliefs,
-                features,
-                agent.difficulty.normalized,
-                candidates,
-                device,
-            )
+            logits, mask = _score_actor_record(acting_policy, pending, candidates, device)
             log_probs = acting_policy.action_log_probs(logits, mask)[0]
         if (~mask[0, : len(candidates)]).any():
             raise ContractError("legal candidate mask unexpectedly hid a legal action")
         seat_rng = resolved_rngs[seat]
         controller = None if controllers is None else controllers.get(seat)
         if controller is not None and hasattr(controller, "select"):
-            action = controller.select(observation, candidates, seat_rng, reconstruction, device)
+            action = controller.select(
+                observation_payload, candidates, seat_rng, reconstruction, device
+            )
             selected = action.selected_index
             behavior_log_prob = action.log_prob
             controller_type = action.controller_type
@@ -260,19 +354,21 @@ def collect_policy_rollout(
                 .detach()
                 .item()
             )
-        retained = tuple(event_to_mapping(event) for event in agent.memory.events)
         stored_log_prob = 0.0 if behavior_log_prob is None else float(behavior_log_prob)
         record = DecisionRecord(
-            game_id=observation.game_id,
+            game_id=str(env._status.get("gameId", "")),
             seat_id=seat,
             team_id=team_of(seat),
             policy_version=policy_version,
             decision_index=decisions,
             transition_index=int(env._status.get("transitions", 0)),
             observation=observation_payload,
-            memory_event_ids=agent.memory.event_ids(),
-            retained_events=retained,
-            forgotten_request=agent.memory.forgotten_request,
+            memory_event_ids=(),
+            retained_events=(),
+            forgotten_request=any(
+                entry.get("missingLater", 0) > 0
+                for entry in actor_input["history"]
+            ),
             constraints=reconstruction.beliefs.constraints.copy(),
             ownership=reconstruction.beliefs.ownership.copy(),
             set_beliefs=reconstruction.beliefs.set_beliefs.copy(),
@@ -294,7 +390,7 @@ def collect_policy_rollout(
             log_prob_available=behavior_log_prob is not None,
         )
         try:
-            env.step(candidates[selected].payload)
+            env.step(ego_action_to_engine(seat, candidates[selected].payload))
         except Exception:
             buffer.illegal_action_count += 1
             raise
@@ -314,7 +410,7 @@ def collect_policy_rollout(
         record.truncated = truncated
         buffer.add(record)
         for other in SEAT_IDS:
-            agents[other].observe(env.observe(other), now_ms=status.get("nowMs", 0))
+            agents[other].observe_actor_input(env.actor_input(other))
         decisions += 1
         if status["finished"] or truncated:
             buffer.terminated = bool(status["finished"])

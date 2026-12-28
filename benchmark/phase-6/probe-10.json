@@ -1,0 +1,25 @@
+{
+  "games": 10,
+  "blockSize": 5,
+  "workers": 2,
+  "seed": "19bcd0897213e58ce517fe24b8fd1758787baf26e9288be6d82663b83df3a1ed",
+  "corpus": "phase6-probe-10",
+  "generationSeconds": 4.23,
+  "verifyFailures": [],
+  "exportedViews": 1538,
+  "pythonValidation": {
+    "records": 1538,
+    "playerActions": 1538,
+    "train": 1149,
+    "ownership": 1538,
+    "imitation": 1128,
+    "value": 1538,
+    "maxHistory": 368,
+    "recordsPerSecond": 431.1
+  },
+  "notes": [
+    "Default export omits WAIT records.",
+    "Basic-policy actions are ownership-eligible and not imitation-eligible.",
+    "Assignment actions match the legal mask after assignment-order comparison."
+  ]
+}

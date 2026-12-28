@@ -8,6 +8,15 @@ import numpy as np
 import torch
 
 from literature_ai.contracts.actions import ActionCandidate, enumerate_legal_candidates
+from literature_ai.contracts.catalog import CARD_COUNT
+from literature_ai.contracts.outputs import FEATURE_COUNT
+from literature_ai.contracts.seats import PLAYER_COUNT
+from literature_ai.data.training_view import (
+    enumerate_ego_candidates,
+    merged_actor_history,
+    parse_actor_input,
+)
+from literature_ai.reasoning.constraints import POSSIBLE
 from literature_ai.contracts.critic import CriticInput
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.memory import DifficultyConfig, MemoryConfig
@@ -27,6 +36,7 @@ from literature_ai.models.critic import CriticNetwork, encode_critic_input
 from literature_ai.models.embeddings import (
     PHASE_INDEX,
     batch_event_tensors,
+    encode_actor_input_vector,
     encode_observation_vector,
 )
 from literature_ai.models.transformer import OwnershipTransformer
@@ -67,6 +77,7 @@ class LiteratureAgent:
         self.memory = SeatMemory(seat_id, self.difficulty, seed, memory_config)
         self._last_reconstruction: Reconstruction | None = None
         self._last_key: tuple[str, int, int] | None = None
+        self._last_actor_input: dict[str, Any] | None = None
         self.transformer.eval()
         self.actor.eval()
         self.critic.eval()
@@ -107,6 +118,41 @@ class LiteratureAgent:
         self._last_reconstruction = None
         self._last_key = None
 
+    def observe_actor_input(self, payload: dict[str, Any]) -> Reconstruction:
+        actor_input = parse_actor_input(payload)
+        history = merged_actor_history(actor_input)
+        vector = encode_actor_input_vector(actor_input, self.difficulty.normalized)
+        observation_vector = torch.tensor(vector, dtype=torch.float32).unsqueeze(0)
+        event_batch = batch_event_tensors([history], [len(history)])
+        with torch.no_grad():
+            encoded = self.transformer(observation_vector, event_batch)
+        ownership = (
+            torch.softmax(encoded["ownership_logits"][0], dim=-1).cpu().numpy()
+        )
+        reconstruction = Reconstruction(
+            beliefs=BeliefOutput(
+                ownership=ownership,
+                constraints=np.full((CARD_COUNT, PLAYER_COUNT), POSSIBLE, dtype=np.int8),
+                set_beliefs=np.zeros((9, 3), dtype=np.float32),
+                set_available=np.zeros(9, dtype=np.float32),
+                resolved_mask=np.zeros(CARD_COUNT, dtype=bool),
+                relational=(),
+                contradictions=(),
+            ),
+            features=StrategicFeatures(
+                schema_version=2,
+                values=np.zeros((PLAYER_COUNT, 9, FEATURE_COUNT), dtype=np.float32),
+                available=np.zeros((PLAYER_COUNT, 9, FEATURE_COUNT), dtype=bool),
+            ),
+            observation_repr=encoded["observation"],
+            card_repr=encoded["card_representations"],
+            logits=encoded["ownership_logits"],
+            diagnostics={},
+        )
+        self._last_reconstruction = reconstruction
+        self._last_actor_input = actor_input
+        return reconstruction
+
     def observe(
         self, payload: dict[str, Any] | AuthorizedObservation, now_ms: int = 0
     ) -> Reconstruction:
@@ -132,6 +178,60 @@ class LiteratureAgent:
         self._last_reconstruction = reconstruction
         self._last_key = key
         return reconstruction
+
+    def select_actor_input(
+        self, payload: dict[str, Any], deterministic: bool = True
+    ) -> dict[str, Any] | None:
+        reconstruction = self.observe_actor_input(payload)
+        actor_input = self._last_actor_input
+        if actor_input is None:
+            raise ContractError("actor input was not retained")
+        candidates = enumerate_ego_candidates(actor_input["legalActions"])
+        if not candidates:
+            return None
+        features = torch.tensor(reconstruction.features.values, dtype=torch.float32)
+        scores = torch.tensor(
+            [
+                actor_input["table"]["scores"]["own"] / 5.0,
+                actor_input["table"]["scores"]["opponent"] / 5.0,
+            ],
+            dtype=torch.float32,
+        )
+        candidate_repr = torch.stack(
+            [encode_candidate(candidate, features, scores) for candidate in candidates]
+        ).unsqueeze(0)
+        mask = torch.ones(1, len(candidates), dtype=torch.bool)
+        phase = torch.zeros(1, len(PHASES), dtype=torch.float32)
+        phase[0, PHASE_INDEX[actor_input["table"]["phase"]["kind"]]] = 1.0
+        ownership = torch.tensor(
+            reconstruction.beliefs.ownership, dtype=torch.float32
+        ).unsqueeze(0)
+        set_beliefs = torch.tensor(
+            reconstruction.beliefs.set_beliefs, dtype=torch.float32
+        ).unsqueeze(0)
+        difficulty = torch.tensor([[self.difficulty.normalized]], dtype=torch.float32)
+        with torch.no_grad():
+            logits = self.actor(
+                reconstruction.observation_repr,
+                reconstruction.card_repr,
+                ownership,
+                set_beliefs,
+                features.unsqueeze(0),
+                phase,
+                scores.unsqueeze(0),
+                difficulty,
+                candidate_repr,
+                mask,
+            )
+        probabilities = masked_action_distribution(logits, mask)
+        index = int(select_action(probabilities, mask, deterministic).item())
+        chosen = candidates[index]
+        return {
+            "action": chosen.payload,
+            "candidateIndex": index,
+            "candidates": [candidate.payload for candidate in candidates],
+            "probabilities": probabilities.detach().cpu().numpy()[0].tolist(),
+        }
 
     def select_action(
         self,

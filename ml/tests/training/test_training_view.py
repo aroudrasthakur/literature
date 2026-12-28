@@ -36,6 +36,28 @@ def test_schema_version_1_jsonl_is_rejected(tmp_path) -> None:
         load_supervised_jsonl(path)
 
 
+def test_training_view_2_is_rejected() -> None:
+    payload = make_training_view()
+    payload["schemaVersion"] = "literature-training-view/2"
+    with pytest.raises(ContractError, match="training-view/2"):
+        parse_training_view(payload)
+
+
+def test_random_actions_are_not_imitation_examples(tmp_path) -> None:
+    payload = make_training_view()
+    payload["metadata"]["policyId"] = "random-legal/1"
+    payload["metadata"]["decisionSource"] = "random"
+    payload["metadata"]["eligibility"]["imitation"] = True
+    with pytest.raises(ContractError, match="imitation"):
+        parse_training_view(payload)
+    payload["metadata"]["eligibility"]["imitation"] = False
+    path = tmp_path / "views.jsonl"
+    path.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    assert load_supervised_jsonl(path)[0].metadata["decisionSource"] == "random"
+    with pytest.raises(ContractError, match="empty"):
+        load_imitation_jsonl(path)
+
+
 def test_training_view_jsonl_loads_actor_inputs(tmp_path) -> None:
     path = tmp_path / "views.jsonl"
     rows = [
@@ -76,11 +98,13 @@ def test_deal_group_split_is_required_and_isolated() -> None:
         [
             parse_training_view(make_training_view("g1", "deal-1")),
             parse_training_view(make_training_view("g2", "deal-1")),
-            parse_training_view(make_training_view("g3", "deal-2")),
+            parse_training_view(make_training_view("g3", "deal-2", split="validation")),
         ]
     )
     train, validation = split_supervised_by_game(dataset, 0.34, seed=4)
     assert train.deal_group_ids().isdisjoint(validation.deal_group_ids())
+    assert train.deal_group_ids() == {"deal-1"}
+    assert validation.deal_group_ids() == {"deal-2"}
 
 
 def test_truncated_outcome_cannot_be_recorded_as_a_loss() -> None:

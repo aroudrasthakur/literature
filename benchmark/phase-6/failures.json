@@ -1,0 +1,33 @@
+{
+  "issues": [
+    {
+      "id": "backend-rate-limit",
+      "stage": "6.0",
+      "kind": "infrastructure",
+      "summary": "First npm test failed two Convex tests with RATE_LIMITED. Rerun passed.",
+      "status": "resolved-by-rerun",
+      "scope": "out of Phase 6; Convex not modified"
+    },
+    {
+      "id": "python-count",
+      "stage": "6.0",
+      "kind": "expected-discrepancy",
+      "summary": "Baseline Python suite had 166 tests, not the reported 168.",
+      "status": "recorded"
+    },
+    {
+      "id": "assignment-order-validator",
+      "stage": "probes",
+      "kind": "validator-defect",
+      "summary": "The first Python probe validator compared declaration assignments by list order. Training already compared assignment pairs. The validator now uses selected_ego_index.",
+      "status": "corrected"
+    },
+    {
+      "id": "background-shell-abort",
+      "stage": "6.7",
+      "kind": "infrastructure",
+      "summary": "Background commands were aborted by the environment after a few seconds or at the wait limit. Long jobs were rerun in the foreground and completed.",
+      "status": "resolved-by-rerun"
+    }
+  ]
+}

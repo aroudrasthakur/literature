@@ -52,7 +52,7 @@ def make_training_view(
             },
         ]
     payload = {
-        "schemaVersion": "literature-training-view/2",
+        "schemaVersion": "literature-training-view/3",
         "datasetSchema": "literature-dataset/2",
         "gameId": game_id,
         "dealGroupId": deal_group_id or game_id,
@@ -97,6 +97,17 @@ def make_training_view(
             "owners": owners,
             "unknownMask": unknown,
             "outcome": "censored" if truncated else outcome,
+        },
+        "metadata": {
+            "policyId": "heuristic-balanced/1/test",
+            "decisionSource": "policy",
+            "disposition": "ACT",
+            "informationRegime": "authorized",
+            "eligibility": {
+                "ownership": True,
+                "imitation": True,
+                "value": not truncated,
+            },
         },
     }
     parse_training_view(payload)

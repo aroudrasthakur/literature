@@ -18,8 +18,13 @@ export type { ReplayRow, ReplayStep, Versions } from './record/replay.ts'
 export { buildActorInput } from './loader/actor.ts'
 export type { ActorInput } from './loader/actor.ts'
 export { loadActorInputs, readRows, shardPath } from './loader/read.ts'
-export { loadTrainingExamples } from './loader/training.ts'
-export type { Selection, Targets, TrainingExample } from './loader/training.ts'
+export { decisionMetadata, loadTrainingExamples } from './loader/training.ts'
+export type {
+  DecisionMetadata,
+  Selection,
+  Targets,
+  TrainingExample,
+} from './loader/training.ts'
 export {
   acceptDatasetSchema,
   loadTrainingViews,
@@ -27,10 +32,17 @@ export {
   readDatasetSchema,
   toPythonSchemaV1,
   writeTrainingViews,
+  writeTrainingViewDirectory,
+  acceptTrainingViewSchema,
   PYTHON_TRAINING_SCHEMA,
   TRAINING_VIEW_SCHEMA,
+  PREVIOUS_TRAINING_VIEW_SCHEMA,
 } from './loader/compat.ts'
-export type { PythonV1CarryReport, TrainingView } from './loader/compat.ts'
+export type {
+  PythonV1CarryReport,
+  TrainingView,
+  ViewManifest,
+} from './loader/compat.ts'
 export {
   DATASET_SCHEMA,
   SchemaError,
@@ -61,12 +73,28 @@ export { scheduleSeats } from './runner/clock.ts'
 export { DEFAULT_CONFIG, everyPhase, resolveConfig } from './runner/config.ts'
 export type { ConfigOverrides, GenerationConfig } from './runner/config.ts'
 export { opaqueId, playGame, SEATS } from './runner/game.ts'
+export { LiveActorSession } from './runner/live-actor.ts'
 export { policyObservation } from './runner/observation.ts'
 export type { GameRequest, GameResult, GameSummary } from './runner/game.ts'
 export { POLICIES } from './runner/policies.ts'
 export type { RosterRule } from './runner/policies.ts'
 export { createStats, generateDataset } from './runner/generate.ts'
 export type { GenerationStats, PublicManifest } from './runner/generate.ts'
+export {
+  corpusStatus,
+  planBlocks,
+  resolveProductionConfig,
+  runCorpus,
+  verifyCorpus,
+  exportCorpusViews,
+  DEFAULT_BLOCK_SIZE,
+  PRODUCTION_SCHEMA,
+} from './runner/corpus.ts'
+export type {
+  BlockPlan,
+  CorpusManifest,
+  ProductionConfig,
+} from './runner/corpus.ts'
 export { collectVersions } from './version.ts'
 export { detectAll } from './scenarios/detectors.ts'
 export {

@@ -1,0 +1,44 @@
+{
+  "source": "pilot-1000-views",
+  "records": 153568,
+  "playerActions": 153568,
+  "totalDecisions": 155558,
+  "waitRecords": 1990,
+  "train": 124166,
+  "validation": 15427,
+  "test": 13975,
+  "ownershipEligible": 153568,
+  "imitationEligible": 96344,
+  "valueEligible": 153568,
+  "gameSplits": { "train": 799, "validation": 105, "test": 96 },
+  "dealGroups": 1000,
+  "policies": {
+    "heuristic-balanced/1/4c55be1d": 49140,
+    "heuristic-cautious/1/3538c124": 24195,
+    "heuristic-bold/1/339f62ef": 23009,
+    "heuristic-basic/1/f321d86c": 41249,
+    "random-legal/1": 15975
+  },
+  "difficulties": { "100": 153568 },
+  "phases": {
+    "question": 130974,
+    "turn_vote": 5861,
+    "set_selection": 6888,
+    "assignment": 7213,
+    "teammate_selection": 422,
+    "endgame_idle": 497,
+    "endgame_vote": 1713
+  },
+  "actions": {
+    "REQUEST_CARD": 123982,
+    "CAST_VOTE": 6869,
+    "START_DECLARATION": 6992,
+    "SELECT_SET": 6888,
+    "SUBMIT_DECLARATION": 7213,
+    "SELECT_TEAMMATE": 422,
+    "INITIATE_ENDGAME_VOTE": 497,
+    "VOLUNTEER": 705
+  },
+  "maxHistory": 491,
+  "randomNeverImitated": true
+}

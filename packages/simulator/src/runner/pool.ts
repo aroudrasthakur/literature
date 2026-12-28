@@ -13,13 +13,18 @@ export async function playGames(
   shared: Omit<GameRequest, 'gameIndex'>,
   workers: number,
   sink: GameSink,
+  firstGame = 0,
 ): Promise<void> {
   const total = shared.config.games
   if (!Number.isInteger(workers) || workers < 1 || workers > 64) {
     throw new Error('workers must be from 1 to 64')
   }
+  if (!Number.isInteger(firstGame) || firstGame < 0) {
+    throw new Error('firstGame must be a nonnegative integer')
+  }
+  const end = firstGame + total
   if (workers === 1) {
-    for (let gameIndex = 0; gameIndex < total; gameIndex += 1) {
+    for (let gameIndex = firstGame; gameIndex < end; gameIndex += 1) {
       await sink(serializeGame({ ...shared, gameIndex }))
     }
     return
@@ -30,8 +35,8 @@ export async function playGames(
   const pending = new Map<number, SerializedGame>()
   const idle: Worker[] = []
   const pool: Worker[] = []
-  let next = 0
-  let delivered = 0
+  let next = firstGame
+  let delivered = firstGame
 
   await new Promise<void>((resolve, reject) => {
     let writing = Promise.resolve()
@@ -42,7 +47,7 @@ export async function playGames(
     }
 
     function dispatch(worker: Worker): void {
-      if (next < total && next < delivered + window) {
+      if (next < end && next < delivered + window) {
         worker.postMessage(next)
         next += 1
       } else {
@@ -58,7 +63,7 @@ export async function playGames(
         await sink(game)
         delivered += 1
         idle.splice(0).forEach(dispatch)
-        if (delivered === total) resolve()
+        if (delivered === end) resolve()
       }
     }
 
@@ -75,7 +80,7 @@ export async function playGames(
       // A crashed worker fails the run: a dataset must not silently lose games.
       worker.on('error', fail)
       worker.on('exit', (code) => {
-        if (delivered < total && code !== 0) {
+        if (delivered < end && code !== 0) {
           fail(new Error(`Game worker exited with code ${code}`))
         }
       })

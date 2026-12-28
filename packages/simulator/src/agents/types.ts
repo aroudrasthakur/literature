@@ -76,7 +76,7 @@ export type OwnEvent =
 
 /**
  * What the seat remembers, oldest first. It holds only events the seat was
- * allowed to see. Until Phase 4 nothing is forgotten.
+ * allowed to see. Partial memory omits forgotten events.
  */
 export interface PolicyMemory {
   readonly publicEvents: readonly {

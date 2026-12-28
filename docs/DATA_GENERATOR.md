@@ -2,7 +2,7 @@
 
 **Version:** 0.10 (approved `/2` training intake)  
 **Date:** 2026-12-28  
-**Status:** Phases 1 to 5 implemented for restricted rating-100 tactical evaluation. The repaired Phase 4 baseline is in [benchmark/phase-4-baseline.md](../benchmark/phase-4-baseline.md). Training consumes `literature-training-view/2`. Production generation still needs a generated and validated dataset.  
+**Status:** Phases 1 to 5 implemented for restricted rating-100 tactical evaluation. The repaired Phase 4 baseline is in [benchmark/phase-4-baseline.md](../benchmark/phase-4-baseline.md). Training consumes `literature-training-view/3`. Production generation still needs owner approval after the Phase 6 pilot.  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.

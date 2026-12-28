@@ -21,7 +21,9 @@ from literature_ai.models.config import ModelConfig
 
 EVENT_TYPE_INDEX = {name: index for index, name in enumerate(EVENT_TYPES)}
 PHASE_INDEX = {name: index for index, name in enumerate(PHASES)}
-OBSERVATION_DIM = CARD_COUNT + CARD_COUNT + PLAYER_COUNT + 2 + len(PHASES) + PLAYER_COUNT + 4 + 2
+OBSERVATION_DIM = (
+    CARD_COUNT + CARD_COUNT + PLAYER_COUNT + 2 + len(PHASES) + PLAYER_COUNT + 4 + 2 + 2
+)
 
 
 class SinusoidalPosition(nn.Module):
@@ -77,6 +79,7 @@ def encode_observation_vector(observation: AuthorizedObservation, difficulty: fl
                 [difficulty, min(1.0, observation.remaining_ms / 60_000.0)],
                 dtype=np.float32,
             ),
+            np.array([0.0, 0.0], dtype=np.float32),
         ]
     )
     if vector.shape != (OBSERVATION_DIM,):
@@ -100,6 +103,14 @@ def _seat_embedding_index(value: str | int | None) -> int:
     if isinstance(value, int):
         return value + 1
     return seat_index(value) + 1
+
+
+def _pacing_features(pacing: object) -> np.ndarray:
+    if isinstance(pacing, dict) and pacing.get("known") is True:
+        events = pacing.get("events", 0)
+        count = float(events) if isinstance(events, int) else 0.0
+        return np.array([1.0, min(1.0, count / 128.0)], dtype=np.float32)
+    return np.array([0.0, 0.0], dtype=np.float32)
 
 
 def encode_actor_input_vector(actor_input: dict, difficulty: float) -> np.ndarray:
@@ -153,6 +164,7 @@ def encode_actor_input_vector(actor_input: dict, difficulty: float) -> np.ndarra
                 [difficulty, min(1.0, actor_input["remainingMs"] / 60_000.0)],
                 dtype=np.float32,
             ),
+            _pacing_features(actor_input.get("pacing")),
         ]
     )
     if vector.shape != (OBSERVATION_DIM,):
@@ -186,12 +198,14 @@ class EventEmbedding(nn.Module):
         self.seat = nn.Embedding(PLAYER_COUNT + 1, config.seat_embedding_dim)
         self.set_embed = nn.Embedding(SET_COUNT + 1, 8)
         self.outcome = nn.Embedding(3, 4)
+        self.extra = nn.Linear(6, 8)
         self.project = nn.Linear(
             config.event_embedding_dim
             + config.card_embedding_dim
             + config.seat_embedding_dim * 3
             + 8
-            + 4,
+            + 4
+            + 8,
             config.event_embedding_dim,
         )
         self.to_model = nn.Linear(config.event_embedding_dim, config.model_dim)
@@ -207,6 +221,7 @@ class EventEmbedding(nn.Module):
         sets: torch.Tensor,
         outcomes: torch.Tensor,
         positions: torch.Tensor,
+        extras: torch.Tensor | None = None,
     ) -> torch.Tensor:
         pieces = [
             self.event_type(event_types),
@@ -217,6 +232,14 @@ class EventEmbedding(nn.Module):
             self.set_embed(sets),
             self.outcome(outcomes),
         ]
+        if extras is None:
+            extras = torch.zeros(
+                *event_types.shape,
+                6,
+                dtype=torch.float32,
+                device=event_types.device,
+            )
+        pieces.append(torch.relu(self.extra(extras)))
         embedded = self.to_model(torch.relu(self.project(torch.cat(pieces, dim=-1))))
         return embedded + self.position(positions)
 
@@ -236,6 +259,7 @@ def batch_event_tensors(
     outcomes = torch.zeros(batch, max_len, dtype=torch.long)
     positions = torch.zeros(batch, max_len, dtype=torch.long)
     padding = torch.ones(batch, max_len, dtype=torch.bool)
+    extras = torch.zeros(batch, max_len, 6, dtype=torch.float32)
     for row, history in enumerate(histories):
         for col, event in enumerate(history):
             event_types[row, col] = EVENT_TYPE_INDEX[event.event_type]
@@ -250,6 +274,13 @@ def batch_event_tensors(
                 outcomes[row, col] = 2 if event.request_succeeded else 1
             positions[row, col] = event.observation_index
             padding[row, col] = False
+            extras[row, col, 0] = min(1.0, getattr(event, "ms_ago", 0) / 60_000.0)
+            extras[row, col, 1] = min(1.0, getattr(event, "missing_later", 0) / 32.0)
+            requests_ago = getattr(event, "requests_ago", None)
+            extras[row, col, 2] = 0.0 if requests_ago is None else min(1.0, requests_ago / 32.0)
+            extras[row, col, 3] = 0.0 if requests_ago is None else 1.0
+            extras[row, col, 4] = float(getattr(event, "card_count_delta", 0.0))
+            extras[row, col, 5] = float(getattr(event, "context_code", 0.0))
         _ = current_indices[row]
     return {
         "event_types": event_types,
@@ -262,6 +293,7 @@ def batch_event_tensors(
         "positions": positions,
         "padding": padding,
         "max_len": torch.tensor(max_len),
+        "extras": extras,
     }
 
 

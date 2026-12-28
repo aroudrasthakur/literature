@@ -40,6 +40,12 @@ export interface HeuristicSettings {
   readonly danger: number
   /** Requests within this much of the best one may be chosen. */
   readonly spread: number
+  /**
+   * Used only by bounded experiments. Production policies keep `hold`.
+   * `floor` declares at the floor when the last settlement is forgotten.
+   * `lower-bound` uses a remembered-event lower bound on the wait.
+   */
+  readonly unknownPacing?: 'hold' | 'floor' | 'lower-bound'
 }
 
 const BALANCED: HeuristicSettings = {
@@ -104,14 +110,34 @@ function declaration(beliefs: Beliefs, setId: SetId): Assignment {
 }
 
 /** Falls as events pass without a settled set. Uses public facts only. */
+function rememberedWaitLowerBound(memory: PolicyInput['memory']): number {
+  let bound = 0
+  for (const entry of memory.publicEvents) {
+    const missing = entry.missingLater ?? 0
+    if (missing > bound) bound = missing
+  }
+  return bound
+}
+
 function declarationBar(
   settings: HeuristicSettings,
   observation: PlayerObservation,
   beliefs: Beliefs,
   pacing?: PolicyInput['pacing'],
+  memory?: PolicyInput['memory'],
 ): number {
   const { declareAt, declareFloor, patience } = settings
-  if (pacing && !pacing.known) return declareAt
+  const unknownMode = settings.unknownPacing ?? 'hold'
+  if (pacing && !pacing.known) {
+    if (unknownMode === 'hold') return declareAt
+    if (unknownMode === 'floor') return declareFloor
+    const opponent = teamOf(beliefs, beliefs.self) === 'A' ? 'B' : 'A'
+    const pace = observation.public.scores[opponent] >= 4 ? 2 : 1
+    const waitedCount = memory ? rememberedWaitLowerBound(memory) : 0
+    const waited = waitedCount / pace - patience[0]
+    const share = Math.min(1, Math.max(0, waited / (patience[1] - patience[0])))
+    return declareAt - (declareAt - declareFloor) * share
+  }
   const opponent = teamOf(beliefs, beliefs.self) === 'A' ? 'B' : 'A'
   // At four points a wrong declaration loses the game, so wait longer.
   const pace = observation.public.scores[opponent] >= 4 ? 2 : 1
@@ -202,12 +228,13 @@ function question(
   beliefs: Beliefs,
   random: PolicyRandom,
   pacing?: PolicyInput['pacing'],
+  memory?: PolicyInput['memory'],
 ): PolicyDecision {
   if (legal.canStartDeclaration) {
     const sure = bestSets(beliefs, heldSets(observation, beliefs)).chance
     if (
       legal.requests.length === 0 ||
-      sure >= declarationBar(settings, observation, beliefs, pacing)
+      sure >= declarationBar(settings, observation, beliefs, pacing, memory)
     ) {
       return { action: { type: 'START_DECLARATION' }, probability: 1 }
     }
@@ -395,7 +422,15 @@ export function heuristicPolicy(
         case 'none':
           return null
         case 'question':
-          return question(settings, observation, legal, beliefs, random, pacing)
+          return question(
+            settings,
+            observation,
+            legal,
+            beliefs,
+            random,
+            pacing,
+            memory,
+          )
         case 'set_selection':
           return oneOf(
             bestSets(beliefs, legal.eligibleSetIds).setIds.map((setId) => ({

@@ -62,6 +62,7 @@ class OwnershipTransformer(nn.Module):
                 event_batch["sets"],
                 event_batch["outcomes"],
                 event_batch["positions"],
+                event_batch.get("extras"),
             )
             event_padding = event_batch["padding"]
         card_ids = torch.arange(CARD_COUNT, device=observation_vectors.device)

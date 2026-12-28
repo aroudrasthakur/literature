@@ -1,0 +1,117 @@
+{
+  "games": 1000,
+  "duplicateGames": 0,
+  "dealGroups": 1000,
+  "relatedDealGroups": 0,
+  "relatedDealIndexes": 0,
+  "duplicateDealGroupsAcrossSplits": 0,
+  "parentRows": 0,
+  "provenance": {
+    "natural": 1000
+  },
+  "gameIndexMin": 0,
+  "gameIndexMax": 999,
+  "gameIndexes": 1000,
+  "lengths": {
+    "min": 65,
+    "median": 136,
+    "max": 486,
+    "mean": 156.59
+  },
+  "blockStats": [
+    {
+      "block": "block-00000",
+      "games": 250,
+      "finished": 250,
+      "truncated": 0,
+      "transitions": 38330,
+      "minTransitions": 65,
+      "medianTransitions": 136,
+      "maxTransitions": 437,
+      "medianMinutes": 18.7
+    },
+    {
+      "block": "block-00001",
+      "games": 250,
+      "finished": 250,
+      "truncated": 0,
+      "transitions": 37852,
+      "minTransitions": 69,
+      "medianTransitions": 136,
+      "maxTransitions": 486,
+      "medianMinutes": 18.8
+    },
+    {
+      "block": "block-00002",
+      "games": 250,
+      "finished": 250,
+      "truncated": 0,
+      "transitions": 40767,
+      "minTransitions": 73,
+      "medianTransitions": 136,
+      "maxTransitions": 475,
+      "medianMinutes": 18.2
+    },
+    {
+      "block": "block-00003",
+      "games": 250,
+      "finished": 250,
+      "truncated": 0,
+      "transitions": 39642,
+      "minTransitions": 72,
+      "medianTransitions": 136,
+      "maxTransitions": 418,
+      "medianMinutes": 18.7
+    }
+  ],
+  "detectorSample": {
+    "games": 1000,
+    "decisions": 155558,
+    "counts": {
+      "opponent_collection": {
+        "positive": 142277,
+        "negative": 1384,
+        "ambiguous": 5323,
+        "near_boundary": 6574
+      },
+      "opponent_threat": {
+        "positive": 51700,
+        "negative": 23561,
+        "ambiguous": 5559,
+        "near_boundary": 74738
+      },
+      "teammate_opportunity": {
+        "positive": 75824,
+        "negative": 47570,
+        "ambiguous": 0,
+        "near_boundary": 32164
+      },
+      "possible_sacrifice": {
+        "positive": 118452,
+        "negative": 28656,
+        "ambiguous": 0,
+        "near_boundary": 8450
+      },
+      "opponent_control": {
+        "positive": 1717,
+        "negative": 147952,
+        "ambiguous": 0,
+        "near_boundary": 5889
+      },
+      "memory_gap": {
+        "positive": 0,
+        "negative": 155558,
+        "ambiguous": 0,
+        "near_boundary": 0
+      },
+      "endgame_admin": {
+        "positive": 8988,
+        "negative": 135574,
+        "ambiguous": 0,
+        "near_boundary": 10996
+      }
+    },
+    "seconds": 260.77,
+    "note": "Observable detector frequencies on every pilot game. Extended counterfactual annotation remains deferred."
+  }
+}

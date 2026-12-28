@@ -52,6 +52,9 @@ class LiteratureAECEnv(AECEnv):
     def observe(self, agent: str) -> dict[str, Any]:
         return self.bridge.observe(agent)
 
+    def actor_input(self, agent: str) -> dict[str, Any]:
+        return self.bridge.actor_input(agent)
+
     def critic_state(self, agent: str) -> dict[str, Any]:
         return self.bridge.critic(agent)
 

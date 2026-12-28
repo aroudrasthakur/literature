@@ -79,7 +79,7 @@ An action chosen with full memory is not a demonstration for a low-memory agent.
 
 ## 5. Memory and difficulty
 
-**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. The repaired generator is `0.4.1`, memory `symbolic-v1.1` and belief provider `symbolic/1.1`. A versioned adapter reconstructs `literature-training-view/2` from those tables. Training consumes those ego-relative actor inputs. Python schema version 1 is retired. Silent conversion to version 1 is refused. Python does not reimplement projection or memory.
+**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. The generator is `0.5.0`, memory `symbolic-v1.1` and belief provider `symbolic/1.1`. A versioned adapter reconstructs `literature-training-view/3` from those tables. Training consumes those ego-relative actor inputs. Python schema version 1 is retired. Silent conversion to version 1 is refused. Python does not reimplement projection or memory.
 
 - V1 uses symbolic beliefs to bootstrap generation. V2 will use neural beliefs, as AI.md intends. V1 does not limit the final design.
 - Record the memory configuration and provider version for every dataset and checkpoint.

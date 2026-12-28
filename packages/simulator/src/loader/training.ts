@@ -22,10 +22,60 @@ export interface Targets {
   readonly outcome: 'win' | 'loss' | 'censored'
 }
 
+export interface DecisionMetadata {
+  readonly policyId: string
+  readonly decisionSource: 'policy' | 'random'
+  readonly disposition: 'ACT' | 'WAIT'
+  readonly informationRegime: 'authorized' | 'privileged'
+  readonly eligibility: {
+    readonly ownership: boolean
+    readonly imitation: boolean
+    readonly value: boolean
+  }
+}
+
 export interface TrainingExample {
   readonly decisionId: string
   readonly input: ActorInput
   readonly targets: Targets
+  readonly metadata: DecisionMetadata
+}
+
+const IMITATION_PREFIXES = [
+  'heuristic-balanced/',
+  'heuristic-cautious/',
+  'heuristic-bold/',
+]
+
+export function decisionMetadata(
+  behavior: BehaviorRow,
+  game: GameRow,
+): DecisionMetadata {
+  if (behavior.disposition !== 'ACT' && behavior.disposition !== 'WAIT') {
+    throw new SchemaError('a training decision must be ACT or WAIT')
+  }
+  const random = behavior.policyId.startsWith('random-legal/')
+  const decisionSource = random ? 'random' : 'policy'
+  const imitation =
+    behavior.disposition === 'ACT' &&
+    behavior.action !== null &&
+    behavior.informationRegime === 'authorized' &&
+    decisionSource === 'policy' &&
+    IMITATION_PREFIXES.some((prefix) => behavior.policyId.startsWith(prefix))
+  return {
+    policyId: behavior.policyId,
+    decisionSource,
+    disposition: behavior.disposition,
+    informationRegime: behavior.informationRegime,
+    eligibility: {
+      ownership: behavior.informationRegime === 'authorized',
+      imitation,
+      value:
+        game.termination === 'finished' &&
+        game.winner !== null &&
+        game.provenance === 'natural',
+    },
+  }
 }
 
 export interface Selection {
@@ -121,6 +171,7 @@ export async function* loadTrainingExamples(
             decisionId,
             input,
             targets: targetsOf(behavior, label, game),
+            metadata: decisionMetadata(behavior, game),
           }
         }
       }

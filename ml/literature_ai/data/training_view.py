@@ -20,7 +20,8 @@ from literature_ai.contracts.events import EVENT_TYPES, PRIVATE_EVENT_TYPES, Act
 from literature_ai.contracts.observation import PHASES
 from literature_ai.contracts.seats import PLAYER_COUNT, SEAT_IDS
 
-TRAINING_VIEW_SCHEMA = "literature-training-view/2"
+TRAINING_VIEW_SCHEMA = "literature-training-view/3"
+PREVIOUS_TRAINING_VIEW_SCHEMA = "literature-training-view/2"
 DATASET_SCHEMA = "literature-dataset/2"
 PYTHON_SCHEMA_V1 = 1
 OUTCOMES = ("win", "loss", "censored")
@@ -91,7 +92,16 @@ VIEW_FIELDS = {
     "decisionId",
     "input",
     "targets",
+    "metadata",
 }
+METADATA_FIELDS = {
+    "policyId",
+    "decisionSource",
+    "disposition",
+    "informationRegime",
+    "eligibility",
+}
+ELIGIBILITY_FIELDS = {"ownership", "imitation", "value"}
 
 
 @dataclass
@@ -109,6 +119,7 @@ class TrainingViewExample:
     owners: np.ndarray
     unknown_mask: np.ndarray
     unresolved_mask: np.ndarray
+    metadata: dict[str, Any]
     schema_version: str = TRAINING_VIEW_SCHEMA
     dataset_schema: str = DATASET_SCHEMA
 
@@ -126,6 +137,7 @@ class TrainingViewExample:
                 "decisionId": self.decision_id,
                 "input": self.input,
                 "targets": self.targets,
+                "metadata": self.metadata,
             }
         )
 
@@ -133,7 +145,11 @@ class TrainingViewExample:
 def reject_schema_version(version: object) -> None:
     if version == PYTHON_SCHEMA_V1 or version == "1" or version == "literature-dataset/1":
         raise ContractError(
-            "Python schema version 1 is not accepted; training consumes literature-training-view/2"
+            "Python schema version 1 is not accepted; training consumes literature-training-view/3"
+        )
+    if version == PREVIOUS_TRAINING_VIEW_SCHEMA:
+        raise ContractError(
+            "literature-training-view/2 is not accepted; version 3 carries decision metadata"
         )
     if version != TRAINING_VIEW_SCHEMA:
         raise ContractError(f"unsupported training schema version: {version!r}")
@@ -164,10 +180,8 @@ def parse_training_view(payload: dict[str, Any]) -> TrainingViewExample:
         raise ContractError("truncated must match termination")
     actor_input = parse_actor_input(payload.get("input"))
     targets = parse_targets(payload.get("targets"), game_id, truncated)
-    history = [
-        *_history_events(actor_input["history"], private=False),
-        *_history_events(actor_input["privateHistory"], private=True),
-    ]
+    metadata = parse_metadata(payload.get("metadata"), truncated, targets)
+    history = _merged_history(actor_input)
     owners = np.asarray(
         [-1 if owner is None else int(owner) for owner in targets["owners"]],
         dtype=np.int16,
@@ -188,6 +202,7 @@ def parse_training_view(payload: dict[str, Any]) -> TrainingViewExample:
         owners=owners,
         unknown_mask=unknown_mask,
         unresolved_mask=unresolved_mask,
+        metadata=metadata,
     )
 
 
@@ -251,6 +266,43 @@ def parse_actor_input(payload: object) -> dict[str, Any]:
     return payload
 
 
+def parse_metadata(
+    payload: object, truncated: bool, targets: dict[str, Any]
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ContractError("training view metadata must be an object")
+    leaked = PRIVILEGED_KEYS.intersection(payload)
+    if leaked:
+        raise ContractError(f"metadata contains privileged keys: {sorted(leaked)}")
+    _require_keys(payload, METADATA_FIELDS, "metadata")
+    if not isinstance(payload.get("policyId"), str) or not payload["policyId"]:
+        raise ContractError("metadata.policyId is required")
+    if payload.get("decisionSource") not in ("policy", "random"):
+        raise ContractError("decisionSource must be policy or random")
+    if payload.get("disposition") not in ("ACT", "WAIT"):
+        raise ContractError("disposition must be ACT or WAIT")
+    if payload.get("informationRegime") != "authorized":
+        raise ContractError("training views require the authorized information regime")
+    eligibility = payload.get("eligibility")
+    if not isinstance(eligibility, dict):
+        raise ContractError("eligibility must be an object")
+    _require_keys(eligibility, ELIGIBILITY_FIELDS, "eligibility")
+    if any(not isinstance(eligibility[key], bool) for key in ELIGIBILITY_FIELDS):
+        raise ContractError("eligibility flags must be booleans")
+    if eligibility["imitation"] and (
+        payload["decisionSource"] == "random"
+        or payload["disposition"] != "ACT"
+        or targets.get("action") is None
+        or str(payload["policyId"]).startswith("random-legal/")
+    ):
+        raise ContractError("random or waiting decisions cannot be imitation examples")
+    if truncated and eligibility["value"]:
+        raise ContractError("a censored outcome cannot be value-eligible")
+    if eligibility["value"] and targets.get("outcome") == "censored":
+        raise ContractError("a censored outcome cannot be value-eligible")
+    return payload
+
+
 def parse_targets(payload: object, game_id: str, truncated: bool) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ContractError("targets must be an object")
@@ -284,6 +336,47 @@ def parse_targets(payload: object, game_id: str, truncated: bool) -> dict[str, A
     ):
         raise ContractError("actionProbability must be a probability or null")
     return payload
+
+
+def absolute_seat(seat_id: str, relative: int) -> str:
+    return SEAT_IDS[(SEAT_IDS.index(seat_id) + relative) % len(SEAT_IDS)]
+
+
+def ego_action_to_engine(seat_id: str, action: dict[str, Any]) -> dict[str, Any]:
+    kind = action.get("type")
+    if kind == "REQUEST_CARD":
+        return {
+            "type": kind,
+            "cardId": action["cardId"],
+            "targetId": absolute_seat(seat_id, int(action["target"])),
+        }
+    if kind in {"SELECT_SET", "START_DECLARATION", "INITIATE_ENDGAME_VOTE", "VOLUNTEER"}:
+        payload = {"type": kind}
+        if "setId" in action:
+            payload["setId"] = action["setId"]
+        return payload
+    if kind == "SELECT_TEAMMATE":
+        return {
+            "type": kind,
+            "teammateId": absolute_seat(seat_id, int(action["teammate"])),
+        }
+    if kind == "CAST_VOTE":
+        return {
+            "type": kind,
+            "candidateId": absolute_seat(seat_id, int(action["candidate"])),
+        }
+    if kind == "SUBMIT_DECLARATION":
+        return {
+            "type": kind,
+            "assignments": [
+                {
+                    "cardId": item["cardId"],
+                    "ownerId": absolute_seat(seat_id, int(item["owner"])),
+                }
+                for item in action.get("assignments", [])
+            ],
+        }
+    raise ContractError(f"unsupported ego action: {kind}")
 
 
 def enumerate_ego_candidates(legal: dict[str, Any]) -> list[ActionCandidate]:
@@ -426,6 +519,23 @@ def _parse_history(payload: object, *, private: bool) -> None:
         _ = index
 
 
+def merged_actor_history(actor_input: dict[str, Any]) -> list[ActorHistoryEvent]:
+    return _merged_history(actor_input)
+
+
+def _merged_history(actor_input: dict[str, Any]) -> list[ActorHistoryEvent]:
+    tagged: list[tuple[int, int, dict[str, Any], bool]] = []
+    for entry in actor_input["history"]:
+        tagged.append((int(entry["eventsAgo"]), 0, entry, False))
+    for entry in actor_input["privateHistory"]:
+        tagged.append((int(entry["eventsAgo"]), 1, entry, True))
+    tagged.sort(key=lambda item: (-item[0], item[1]))
+    history: list[ActorHistoryEvent] = []
+    for _ago, _order, entry, private in tagged:
+        history.extend(_history_events([entry], private=private))
+    return history
+
+
 def _history_events(entries: list[dict[str, Any]], *, private: bool) -> list[ActorHistoryEvent]:
     parsed: list[ActorHistoryEvent] = []
     for entry in entries:
@@ -434,6 +544,18 @@ def _history_events(entries: list[dict[str, Any]], *, private: bool) -> list[Act
         requester = event.get("requester")
         target = event.get("target", event.get("candidate", event.get("teammate")))
         actor = event.get("seat", event.get("declarer", event.get("activeSeat")))
+        changes = entry.get("cardCountChanges") or []
+        context = entry.get("context") or {}
+        context_code = 0.0
+        if isinstance(context, dict):
+            if context.get("purpose") == "endgame":
+                context_code = 1.0
+            elif context.get("purpose") == "turn":
+                context_code = 0.5
+            if isinstance(context.get("setId"), int):
+                context_code += context["setId"] / 20.0
+            if isinstance(context.get("round"), int):
+                context_code += min(context["round"], 8) / 20.0
         parsed.append(
             ActorHistoryEvent(
                 event_type=kind,
@@ -448,6 +570,16 @@ def _history_events(entries: list[dict[str, Any]], *, private: bool) -> list[Act
                     if event.get("outcome") not in ("success", "failure")
                     else event.get("outcome") == "success"
                 ),
+                ms_ago=int(entry.get("msAgo", 0)),
+                missing_later=int(entry["missingLater"]),
+                requests_ago=(
+                    int(entry["requestsAgo"]) if "requestsAgo" in entry else None
+                ),
+                card_count_delta=(
+                    sum(abs(int(value)) for value in changes) / 12.0 if changes else 0.0
+                ),
+                context_code=context_code,
+                private=private,
             )
         )
         _ = private

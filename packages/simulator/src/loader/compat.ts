@@ -4,20 +4,38 @@
  * The seven simulator tables stay canonical. This adapter reconstructs actor
  * inputs and targets without rewriting histories per decision. It refuses to
  * emit Python schema-version 1 records, because that conversion would drop
- * authorized fields.
+ * authorized fields. Version 3 adds decision metadata outside the actor input.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
+import { createGzip } from 'node:zlib'
 import { canonicalJson } from '../record/canonical.ts'
 import { DATASET_SCHEMA, SchemaError } from '../record/schema.ts'
 import type { GameRow } from '../record/schema.ts'
 import type { ActorInput } from './actor.ts'
 import { gameReader, shardCountOf } from './read.ts'
 import { loadTrainingExamples } from './training.ts'
-import type { Selection, Targets, TrainingExample } from './training.ts'
+import type {
+  DecisionMetadata,
+  Selection,
+  Targets,
+  TrainingExample,
+} from './training.ts'
 
-export const TRAINING_VIEW_SCHEMA = 'literature-training-view/2'
+export const TRAINING_VIEW_SCHEMA = 'literature-training-view/3'
+export const PREVIOUS_TRAINING_VIEW_SCHEMA = 'literature-training-view/2'
 export const PYTHON_TRAINING_SCHEMA = 1
+export const VIEW_PART_ROWS = 10_000
 
 export interface TrainingView {
   readonly schemaVersion: typeof TRAINING_VIEW_SCHEMA
@@ -31,6 +49,7 @@ export interface TrainingView {
   readonly decisionId: string
   readonly input: ActorInput
   readonly targets: Targets
+  readonly metadata: DecisionMetadata
 }
 
 export interface PythonV1CarryReport {
@@ -39,6 +58,20 @@ export interface PythonV1CarryReport {
   readonly silentConversion: false
   readonly canCarry: readonly string[]
   readonly cannotCarry: readonly string[]
+}
+
+export interface ViewFileEntry {
+  readonly path: string
+  readonly rows: number
+  readonly contentSha256: string
+}
+
+export interface ViewManifest {
+  readonly schemaVersion: typeof TRAINING_VIEW_SCHEMA
+  readonly datasetSchema: typeof DATASET_SCHEMA
+  readonly split: GameRow['split'] | 'all'
+  readonly views: number
+  readonly files: readonly ViewFileEntry[]
 }
 
 function reject(detail: string): never {
@@ -53,6 +86,21 @@ export function acceptDatasetSchema(version: unknown): typeof DATASET_SCHEMA {
     )
   }
   reject(`unsupported dataset schema ${String(version)}`)
+}
+
+export function acceptTrainingViewSchema(
+  version: unknown,
+): typeof TRAINING_VIEW_SCHEMA {
+  if (version === TRAINING_VIEW_SCHEMA) return TRAINING_VIEW_SCHEMA
+  if (version === PREVIOUS_TRAINING_VIEW_SCHEMA) {
+    reject(
+      'literature-training-view/2 is not accepted; version 3 carries decision metadata outside the actor input',
+    )
+  }
+  if (version === PYTHON_TRAINING_SCHEMA || version === '1') {
+    reject('Python schema version 1 is not accepted')
+  }
+  reject(`unsupported training view schema ${String(version)}`)
 }
 
 export function readDatasetSchema(directory: string): typeof DATASET_SCHEMA {
@@ -87,6 +135,7 @@ export function pythonV1CarryReport(): PythonV1CarryReport {
       'memoryVersion and beliefProvider',
       'ego-relative actor history',
       'literature-tactical/1 sidecar rows',
+      'decision metadata outside the actor input',
     ],
   }
 }
@@ -131,6 +180,21 @@ export async function* loadTrainingViews(
 
 const EXPORT_SPLITS = ['train', 'validation', 'test'] as const
 
+async function* selectedViews(
+  directory: string,
+  split: GameRow['split'] | 'all',
+): AsyncGenerator<TrainingView> {
+  if (split === 'tactical_holdout') {
+    reject('tactical_holdout is never exported for training')
+  }
+  const splits =
+    split === 'all' ? EXPORT_SPLITS : ([split] as readonly GameRow['split'][])
+  for (const current of splits) {
+    yield* loadTrainingViews(directory, { split: current })
+  }
+}
+
+/** Streams one JSONL file. The whole export is never held in memory. */
 export async function writeTrainingViews(
   directory: string,
   outFile: string,
@@ -139,17 +203,94 @@ export async function writeTrainingViews(
   if (split === 'tactical_holdout') {
     reject('tactical_holdout is never exported for training')
   }
-  const splits =
-    split === 'all' ? EXPORT_SPLITS : ([split] as readonly GameRow['split'][])
-  const lines: string[] = []
-  for (const current of splits) {
-    for await (const view of loadTrainingViews(directory, { split: current })) {
-      lines.push(canonicalJson(view))
-    }
-  }
   mkdirSync(dirname(outFile), { recursive: true })
-  writeFileSync(outFile, lines.length === 0 ? '' : `${lines.join('\n')}\n`)
-  return lines.length
+  const temporary = `${outFile}.tmp`
+  const stream = createWriteStream(temporary)
+  let count = 0
+  try {
+    for await (const view of selectedViews(directory, split)) {
+      const line = `${canonicalJson(view)}\n`
+      if (!stream.write(line)) {
+        await new Promise<void>((resolve) => stream.once('drain', resolve))
+      }
+      count += 1
+    }
+    await new Promise<void>((resolve, rejectWrite) => {
+      stream.end(() => resolve())
+      stream.on('error', rejectWrite)
+    })
+    renameSync(temporary, outFile)
+  } catch (error) {
+    await new Promise<void>((resolve) => {
+      stream.close(() => resolve())
+    })
+    rmSync(temporary, { force: true })
+    throw error
+  }
+  return count
+}
+
+/** Writes gzip view parts and a checksum manifest. */
+export async function writeTrainingViewDirectory(
+  directory: string,
+  outDir: string,
+  split: GameRow['split'] | 'all' = 'all',
+): Promise<ViewManifest> {
+  if (existsSync(outDir) && readdirSync(outDir).length > 0) {
+    throw new Error(`View output directory is not empty: ${outDir}`)
+  }
+  const temporary = `${outDir}.tmp`
+  rmSync(temporary, { recursive: true, force: true })
+  mkdirSync(temporary, { recursive: true })
+  const files: ViewFileEntry[] = []
+  let count = 0
+  let part = 0
+  let rows: string[] = []
+  const flush = async () => {
+    if (rows.length === 0) return
+    const path = `part-${String(part).padStart(5, '0')}.jsonl.gz`
+    const text = rows.join('')
+    const gzip = createGzip()
+    const output = createWriteStream(join(temporary, path))
+    gzip.pipe(output)
+    gzip.end(text)
+    await new Promise<void>((resolve, rejectWrite) => {
+      output.on('finish', resolve)
+      output.on('error', rejectWrite)
+      gzip.on('error', rejectWrite)
+    })
+    files.push({
+      path,
+      rows: rows.length,
+      contentSha256: createHash('sha256').update(text).digest('hex'),
+    })
+    part += 1
+    rows = []
+  }
+  try {
+    for await (const view of selectedViews(directory, split)) {
+      rows.push(`${canonicalJson(view)}\n`)
+      count += 1
+      if (rows.length >= VIEW_PART_ROWS) await flush()
+    }
+    await flush()
+    const manifest: ViewManifest = {
+      schemaVersion: TRAINING_VIEW_SCHEMA,
+      datasetSchema: DATASET_SCHEMA,
+      split,
+      views: count,
+      files,
+    }
+    writeFileSync(
+      join(temporary, 'manifest.json'),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    )
+    renameSync(temporary, outDir)
+    return manifest
+  } catch (error) {
+    rmSync(temporary, { recursive: true, force: true })
+    throw error
+  }
 }
 
 function viewOf(
@@ -169,5 +310,6 @@ function viewOf(
     decisionId,
     input: example.input,
     targets: example.targets,
+    metadata: example.metadata,
   }
 }
