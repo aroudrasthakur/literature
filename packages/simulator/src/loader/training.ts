@@ -41,34 +41,87 @@ export interface TrainingExample {
   readonly metadata: DecisionMetadata
 }
 
-const IMITATION_PREFIXES = [
-  'heuristic-balanced/',
-  'heuristic-cautious/',
-  'heuristic-bold/',
-]
+const APPROVED_IMITATION =
+  /^(heuristic-balanced|heuristic-cautious|heuristic-bold)\/1\/[0-9a-f]{8}$/
+
+/** Counts legal ego-relative actions. One action means the decision is forced. */
+export function countLegalActions(
+  legal: ActorInput['legalActions'] | Record<string, unknown>,
+): number {
+  const kind = legal.kind
+  if (kind === 'question') {
+    const requests = Array.isArray(legal.requests) ? legal.requests.length : 0
+    return requests + (legal.canStartDeclaration === true ? 1 : 0)
+  }
+  if (kind === 'set_selection' || kind === 'endgame_idle') {
+    return Array.isArray(legal.eligibleSetIds) ? legal.eligibleSetIds.length : 0
+  }
+  if (kind === 'teammate_selection') {
+    return Array.isArray(legal.eligibleTeammates)
+      ? legal.eligibleTeammates.length
+      : 0
+  }
+  if (kind === 'voting') {
+    const ballots =
+      legal.canVote === true && Array.isArray(legal.candidates)
+        ? legal.candidates.length
+        : 0
+    return ballots + (legal.canVolunteer === true ? 1 : 0)
+  }
+  if (kind === 'assignment') {
+    if (!Array.isArray(legal.choices) || legal.choices.length === 0) return 1
+    let count = 1
+    for (const choice of legal.choices) {
+      if (
+        typeof choice !== 'object' ||
+        choice === null ||
+        !Array.isArray(choice.ownerOptions) ||
+        choice.ownerOptions.length === 0
+      ) {
+        return 0
+      }
+      count *= choice.ownerOptions.length
+    }
+    return count
+  }
+  return 0
+}
+
+export function approvedImitationPolicy(policyId: string): boolean {
+  return APPROVED_IMITATION.test(policyId)
+}
 
 export function decisionMetadata(
   behavior: BehaviorRow,
   game: GameRow,
+  input?: Pick<ActorInput, 'legalActions'>,
 ): DecisionMetadata {
   if (behavior.disposition !== 'ACT' && behavior.disposition !== 'WAIT') {
     throw new SchemaError('a training decision must be ACT or WAIT')
   }
-  const random = behavior.policyId.startsWith('random-legal/')
+  const random =
+    behavior.policyId.startsWith('random-legal/') ||
+    behavior.policyId.startsWith('random-legal')
   const decisionSource = random ? 'random' : 'policy'
+  const legalCount = input ? countLegalActions(input.legalActions) : 2
+  const forced = legalCount <= 1
   const imitation =
     behavior.disposition === 'ACT' &&
     behavior.action !== null &&
     behavior.informationRegime === 'authorized' &&
     decisionSource === 'policy' &&
-    IMITATION_PREFIXES.some((prefix) => behavior.policyId.startsWith(prefix))
+    approvedImitationPolicy(behavior.policyId) &&
+    !forced &&
+    game.provenance === 'natural'
   return {
     policyId: behavior.policyId,
     decisionSource,
     disposition: behavior.disposition,
     informationRegime: behavior.informationRegime,
     eligibility: {
-      ownership: behavior.informationRegime === 'authorized',
+      ownership:
+        behavior.informationRegime === 'authorized' &&
+        game.provenance === 'natural',
       imitation,
       value:
         game.termination === 'finished' &&
@@ -171,7 +224,7 @@ export async function* loadTrainingExamples(
             decisionId,
             input,
             targets: targetsOf(behavior, label, game),
-            metadata: decisionMetadata(behavior, game),
+            metadata: decisionMetadata(behavior, game, input),
           }
         }
       }

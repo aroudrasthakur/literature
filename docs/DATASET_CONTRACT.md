@@ -1,6 +1,6 @@
 # Literature AI dataset contract
 
-This note records the training-side dataset interface. Production dataset generation is owned separately and is still pending. The owner approved the `/2` training intake on 2026-12-28.
+This note records the training-side dataset interface. Production dataset generation is owned separately and still needs owner approval. The owner approved the `/2` training intake on 2026-12-28.
 
 ## Schema
 
@@ -22,7 +22,7 @@ Python does not rebuild actor inputs, public projection or memory. It loads the 
 | `targets`       | Separate supervision object                                     |
 | `metadata`      | Policy, decision source, disposition and objective eligibility  |
 
-Metadata stays outside the actor input and is not a model feature. Imitation eligibility is decided per record. Random actions and random fallbacks are never imitation demonstrations. A censored outcome is never value-eligible.
+Metadata stays outside the actor input and is not a model feature. Imitation eligibility is decided per record. Approved imitation policies are `heuristic-balanced/1`, `heuristic-cautious/1` and `heuristic-bold/1`. Basic remains conditional and is not imitation-eligible. Random actions, random fallbacks, privileged actions and forced single-legal-action decisions are never default imitation demonstrations. Python recomputes eligibility and rejects conflicting metadata. A censored outcome is never value-eligible.
 
 ### Actor input
 
@@ -44,10 +44,10 @@ A truncated game is included for ownership labels. Its outcome is `censored`, no
 
 ## Splits
 
-Training and validation must be partitioned by `dealGroupId`. A deal group cannot appear in more than one split. The same `gameId` also cannot cross splits. Missing `dealGroupId` is rejected. External validation files and split manifests are supported. Overlap is rejected.
+Training and validation must be partitioned by `dealGroupId`. A deal group cannot appear in more than one split. The same `gameId` also cannot cross splits. Missing `dealGroupId` is rejected. External validation files and split manifests are supported. Overlap is rejected. TypeScript verification also rejects rotational and team-swapped copies that cross splits, including across blocks and corpus directories. Python rejects deal-group, game and decision conflicts in exported views.
 
 ## Coordination
 
 Do not introduce a second competing dataset. The training view is an adapter over the seven `/2` tables, not a replacement for them.
 
-Production dataset validation remains pending until that dataset is generated.
+Production dataset validation remains pending until the owner authorizes generation of that dataset.

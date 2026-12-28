@@ -4,7 +4,6 @@ import json
 import sys
 import time
 from collections import Counter
-from pathlib import Path
 
 from literature_ai.data.dataset import iter_training_views
 from literature_ai.data.training_view import selected_ego_index, value_target

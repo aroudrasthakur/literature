@@ -87,6 +87,8 @@ def iter_training_views(path: str | Path):
         files = [root]
         expected = {}
     seen: set[str] = set()
+    games: dict[str, str] = {}
+    deals: dict[str, str] = {}
     for file_path in files:
         if not file_path.exists():
             raise ContractError(f"view part is missing: {file_path}")
@@ -102,6 +104,16 @@ def iter_training_views(path: str | Path):
                 if view.decision_id in seen:
                     raise ContractError(f"duplicate decision {view.decision_id}")
                 seen.add(view.decision_id)
+                previous_game = games.get(view.game_id)
+                if previous_game is not None and previous_game != view.split:
+                    raise ContractError(
+                        f"game {view.game_id} crosses splits: {previous_game} and {view.split}"
+                    )
+                games[view.game_id] = view.split
+                previous_deal = deals.get(view.deal_group_id)
+                if previous_deal is not None and previous_deal != view.split:
+                    raise ContractError(f"deal group {view.deal_group_id} crosses splits")
+                deals[view.deal_group_id] = view.split
                 yield view
         entry = expected.get(file_path.name)
         if entry is not None:
@@ -111,22 +123,18 @@ def iter_training_views(path: str | Path):
                 raise ContractError(f"{file_path.name}: checksum differs")
 
 
-def load_supervised_jsonl(
-    path: str | Path, split: str | None = None
-) -> InMemorySupervisedDataset:
+def load_supervised_jsonl(path: str | Path, split: str | None = None) -> InMemorySupervisedDataset:
     examples = [
         view
         for view in iter_training_views(path)
-        if split is None or view.split == split
+        if (split is None or view.split == split) and view.metadata["eligibility"]["ownership"]
     ]
     if not examples:
         raise ContractError("supervised dataset is empty")
     return InMemorySupervisedDataset(examples)
 
 
-def load_imitation_jsonl(
-    path: str | Path, split: str | None = None
-) -> InMemoryImitationDataset:
+def load_imitation_jsonl(path: str | Path, split: str | None = None) -> InMemoryImitationDataset:
     examples = []
     for view in iter_training_views(path):
         if split is not None and view.split != split:
@@ -139,6 +147,12 @@ def load_imitation_jsonl(
     if not examples:
         raise ContractError("demonstration dataset is empty")
     return InMemoryImitationDataset(examples)
+
+
+def validate_view_isolation(path: str | Path) -> None:
+    """Reject duplicate decisions and stored splits that cross games or deal groups."""
+    for _view in iter_training_views(path):
+        pass
 
 
 def validate_game_split(
@@ -162,9 +176,7 @@ def split_supervised_by_game(
 ) -> tuple[InMemorySupervisedDataset, InMemorySupervisedDataset]:
     recorded = [getattr(example, "split", None) for example in dataset.examples]
     if all(split in ("train", "validation", "test") for split in recorded):
-        train_examples = [
-            example for example in dataset.examples if example.split == "train"
-        ]
+        train_examples = [example for example in dataset.examples if example.split == "train"]
         validation_examples = [
             example for example in dataset.examples if example.split == "validation"
         ]

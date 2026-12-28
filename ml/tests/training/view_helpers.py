@@ -67,7 +67,10 @@ def make_training_view(
             "ownHand": list(CARD_IDS[:9]),
             "legalActions": {
                 "kind": "question",
-                "requests": [{"cardId": "C:2", "target": 1}],
+                "requests": [
+                    {"cardId": "C:2", "target": 1},
+                    {"cardId": "C:3", "target": 3},
+                ],
                 "canStartDeclaration": False,
             },
             "table": {

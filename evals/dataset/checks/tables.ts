@@ -1,6 +1,7 @@
 /** Schema strictness and split isolation. */
 import {
   dealFingerprint,
+  relatedDealKey,
   sha256Hex,
   splitConflicts,
   splitOf,
@@ -111,15 +112,25 @@ export function splitFailures(games: readonly Game[]) {
     }
   }
 
-  const deals = games.map(({ tables }) => {
+  const deals = games.map(({ replay, tables }) => {
     const { dealGroupId, split } = tables.games[0]
-    return { dealGroupId, split, owners: tables.labels[0].owners }
+    return {
+      gameId: replay.gameId,
+      dealGroupId,
+      split,
+      owners: tables.labels[0].owners,
+    }
   })
-  const entries = deals.map(({ dealGroupId, split, owners }) => ({
-    dealGroupId,
-    split,
-    fingerprint: dealFingerprint(owners.map(Number)),
-  }))
+  const entries = deals.map(({ gameId, dealGroupId, split, owners }) => {
+    const numbers = owners.map(Number)
+    return {
+      gameId,
+      dealGroupId,
+      split,
+      fingerprint: dealFingerprint(numbers),
+      relatedDealKey: relatedDealKey(numbers),
+    }
+  })
   failures.push(...splitConflicts(entries))
   if (new Set(entries.map((entry) => entry.fingerprint)).size !== games.length)
     failures.push('different deals share a fingerprint')
@@ -129,13 +140,25 @@ export function splitFailures(games: readonly Game[]) {
   const other = first.split === 'test' ? 'train' : 'test'
   const turned = deals[0].owners.map((owner) => (Number(owner) + 1) % 6)
   const copies = [
-    { ...first, split: other, dealGroupId: '0'.repeat(32) },
-    { ...first, split: other, fingerprint: '' },
+    {
+      ...first,
+      gameId: '1'.repeat(32),
+      split: other,
+      dealGroupId: '0'.repeat(32),
+    },
+    { ...first, gameId: '2'.repeat(32), split: other, fingerprint: '' },
+    {
+      ...first,
+      gameId: '3'.repeat(32),
+      split: other,
+      dealGroupId: 'f'.repeat(32),
+      fingerprint: 'e'.repeat(64),
+    },
   ]
   if (dealFingerprint(turned) !== first.fingerprint) {
     failures.push('a rotated deal has another fingerprint')
   }
-  if (copies.some((copy) => splitConflicts([first, copy]).length !== 1)) {
+  if (copies.some((copy) => splitConflicts([first, copy]).length === 0)) {
     failures.push('a planted conflict was not caught')
   }
   return { failures, detail: { groups: GROUPS, ...counts } }

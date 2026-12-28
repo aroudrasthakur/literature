@@ -6,7 +6,7 @@ from pathlib import Path
 from torch.utils.data import IterableDataset, get_worker_info
 
 from literature_ai.contracts.errors import ContractError
-from literature_ai.data.dataset import iter_training_views
+from literature_ai.data.dataset import iter_training_views, validate_view_isolation
 from literature_ai.data.training_view import TrainingViewExample
 
 
@@ -18,6 +18,7 @@ class StreamingTrainingViews(IterableDataset):
         self.split = split
 
     def __iter__(self) -> Iterator[TrainingViewExample]:
+        validate_view_isolation(self.path)
         worker = get_worker_info()
         files = _view_files(self.path)
         if worker is not None:

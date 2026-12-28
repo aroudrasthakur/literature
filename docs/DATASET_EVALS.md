@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.9 (approved `/2` training intake)  
+**Version:** 0.10 (Phase 6 final cleanup)  
 **Date:** 2026-12-28  
-**Status:** Phase 1 to 5 checks remain in place. Pre-Phase 6 added schema-adapter, estimator-support and tactical-label isolation checks. Training now consumes `literature-training-view/3`. Tactical smoke and standard profiles still use bounded counterfactual budgets. Extended tactical coverage is designed and is not a release-scale run.  
+**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable release checks. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -93,8 +93,10 @@ The second point is shown more strongly than by swaps: every recorded time is re
 ### 4.6 Splits
 
 - No deal group or normalised deal fingerprint appears in two splits.
+- A team-swapped deal is related even when its rotational fingerprint differs. A related deal in two splits is rejected.
 - Branches, rotations and memory variants stay with their parent.
 - Adding games does not move existing games between splits.
+- Split checks cover blocks, shards and multiple corpus directories. Stored splits stay authoritative.
 - The tactical holdout is absent from every training input list.
 
 ### 4.7 Scenarios
@@ -164,11 +166,11 @@ Train the same model with and without the targeted data. Compare log loss, Brier
 
 ## 7. Profiles
 
-| Profile  | Use                           | Contents                                                                 |
-| -------- | ----------------------------- | ------------------------------------------------------------------------ |
-| Smoke    | During development and in CI  | About 100 games, all correctness checks on a sample, planted leaks       |
-| Standard | Before merging generator work | About 1,000 games, full replay, isolation, memory, splits and randomness |
-| Extended | Before a dataset release      | The release itself, full statistics, scenario coverage and performance   |
+| Profile  | Use                           | Contents                                                                                  |
+| -------- | ----------------------------- | ----------------------------------------------------------------------------------------- |
+| Smoke    | During development and in CI  | About 100 games, all correctness checks on a sample, planted leaks                        |
+| Standard | Before merging generator work | About 1,000 games, full replay, isolation, memory, splits and randomness                  |
+| Extended | Before a dataset release      | Mandatory correctness on the release corpus. Optional tactical annotation stays deferred. |
 
 Game counts are a **Default**. Smoke and standard exist; their counts are in `evals/dataset/configurations`. Extended arrives in Phase 6.
 

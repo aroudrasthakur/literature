@@ -114,7 +114,7 @@ These conflicts are reported rather than silently resolved:
 
 - Split grouping: training intake isolates splits by `dealGroupId`. The same `gameId` also cannot cross splits.
 - Unknown ownership: dataset training uses `unknownMask` from the training view. Live-observation smoke fixtures still carry the older `unknownOwnerMask` field.
-- Memory ownership: dataset training consumes TypeScript-reconstructed actor inputs. Live inference still uses the existing Python observation path. Python does not rebuild `/2` memory.
+- Memory ownership: dataset training and live actor selection consume TypeScript-reconstructed actor inputs. Python does not rebuild `/2` memory. Strategic features on the actor-input path remain zeros.
 - Paired deals: the current bridge deals from a seed tape, so the same evaluation seed produces the same deal. [DATA_GENERATOR.md](DATA_GENERATOR.md) documents that tape as biased, and approved generator streams are not yet the deal source.
 
 ## Tensor dimensions

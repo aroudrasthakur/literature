@@ -9,19 +9,17 @@ import torch
 
 from literature_ai.contracts.actions import ActionCandidate, enumerate_legal_candidates
 from literature_ai.contracts.catalog import CARD_COUNT
-from literature_ai.contracts.outputs import FEATURE_COUNT
+from literature_ai.contracts.critic import CriticInput
+from literature_ai.contracts.errors import ContractError
+from literature_ai.contracts.memory import DifficultyConfig, MemoryConfig
+from literature_ai.contracts.observation import PHASES, AuthorizedObservation, parse_observation
+from literature_ai.contracts.outputs import FEATURE_COUNT, BeliefOutput, StrategicFeatures
 from literature_ai.contracts.seats import PLAYER_COUNT
 from literature_ai.data.training_view import (
     enumerate_ego_candidates,
     merged_actor_history,
     parse_actor_input,
 )
-from literature_ai.reasoning.constraints import POSSIBLE
-from literature_ai.contracts.critic import CriticInput
-from literature_ai.contracts.errors import ContractError
-from literature_ai.contracts.memory import DifficultyConfig, MemoryConfig
-from literature_ai.contracts.observation import PHASES, AuthorizedObservation, parse_observation
-from literature_ai.contracts.outputs import BeliefOutput, StrategicFeatures
 from literature_ai.features.strategic import diagnostic_matrices, extract_strategic_features
 from literature_ai.memory.store import SeatMemory
 from literature_ai.models.actor import (
@@ -41,6 +39,7 @@ from literature_ai.models.embeddings import (
 )
 from literature_ai.models.transformer import OwnershipTransformer
 from literature_ai.reasoning.beliefs import reconstruct_beliefs
+from literature_ai.reasoning.constraints import POSSIBLE
 from literature_ai.reasoning.deduction import deduce_constraints
 
 
@@ -126,9 +125,7 @@ class LiteratureAgent:
         event_batch = batch_event_tensors([history], [len(history)])
         with torch.no_grad():
             encoded = self.transformer(observation_vector, event_batch)
-        ownership = (
-            torch.softmax(encoded["ownership_logits"][0], dim=-1).cpu().numpy()
-        )
+        ownership = torch.softmax(encoded["ownership_logits"][0], dim=-1).cpu().numpy()
         reconstruction = Reconstruction(
             beliefs=BeliefOutput(
                 ownership=ownership,
@@ -203,9 +200,7 @@ class LiteratureAgent:
         mask = torch.ones(1, len(candidates), dtype=torch.bool)
         phase = torch.zeros(1, len(PHASES), dtype=torch.float32)
         phase[0, PHASE_INDEX[actor_input["table"]["phase"]["kind"]]] = 1.0
-        ownership = torch.tensor(
-            reconstruction.beliefs.ownership, dtype=torch.float32
-        ).unsqueeze(0)
+        ownership = torch.tensor(reconstruction.beliefs.ownership, dtype=torch.float32).unsqueeze(0)
         set_beliefs = torch.tensor(
             reconstruction.beliefs.set_beliefs, dtype=torch.float32
         ).unsqueeze(0)

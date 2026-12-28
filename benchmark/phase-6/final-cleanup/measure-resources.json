@@ -1,0 +1,52 @@
+{
+  "samples": [
+    {
+      "workers": 1,
+      "games": 2,
+      "playerActions": 525,
+      "overshoot": 125,
+      "generateSeconds": 4.49,
+      "verifySeconds": 0.64,
+      "exportSeconds": 1.77,
+      "views": 525,
+      "verifyFailures": [],
+      "diskBytes": 1460369,
+      "memoryBefore": {
+        "rss": 68050944,
+        "heapUsed": 13905024,
+        "freePhysical": 3302105088,
+        "totalPhysical": 16849256448
+      },
+      "memoryAfter": {
+        "rss": 300265472,
+        "heapUsed": 104456144,
+        "freePhysical": 2831892480,
+        "totalPhysical": 16849256448
+      }
+    },
+    {
+      "workers": 2,
+      "games": 2,
+      "playerActions": 525,
+      "overshoot": 125,
+      "generateSeconds": 3.25,
+      "verifySeconds": 1.56,
+      "exportSeconds": 2.1,
+      "views": 525,
+      "verifyFailures": [],
+      "diskBytes": 1460369,
+      "memoryBefore": {
+        "rss": 300265472,
+        "heapUsed": 104463456,
+        "freePhysical": 2829438976,
+        "totalPhysical": 16849256448
+      },
+      "memoryAfter": {
+        "rss": 455671808,
+        "heapUsed": 116684896,
+        "freePhysical": 2733932544,
+        "totalPhysical": 16849256448
+      }
+    }
+  ]
+}

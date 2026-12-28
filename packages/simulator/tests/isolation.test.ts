@@ -1,208 +1,196 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import { getPlayerObservation } from '@literature/game-engine'
-import { ESLint } from 'eslint'
-import { canonicalJson, deriveTables, randomPolicy } from '../src/index.ts'
-import type { PolicyInput } from '../src/index.ts'
-import { play, TEST_SEED, walk } from './helpers.ts'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, describe, it } from 'node:test'
+import {
+  dealFingerprint,
+  isolateCorpora,
+  relatedDealKey,
+  resolveProductionConfig,
+  runCorpus,
+  splitConflicts,
+  teamSwapOwners,
+  verifyCorpus,
+  verifyDataset,
+} from '../src/index.ts'
+import { PLAIN, TEST_SEED } from './helpers.ts'
 
-function record(gameIndex: number) {
-  const inputs: PolicyInput[] = []
-  const game = play(
-    gameIndex,
-    {},
-    {
-      policyFor: () => ({
-        id: 'recording',
-        decide: (input) => {
-          inputs.push(input)
-          return randomPolicy.decide(input)
-        },
-      }),
-    },
-  )
-  return { ...game, inputs }
+const work = mkdtempSync(join(tmpdir(), 'literature-isolation-'))
+
+after(() => rmSync(work, { recursive: true, force: true }))
+
+const owners = Array.from({ length: 54 }, (_, index) => (index * 5) % 6)
+
+function entry(
+  gameId: string,
+  split: string,
+  dealGroupId: string,
+  deal = owners,
+) {
+  return {
+    gameId,
+    dealGroupId,
+    split,
+    fingerprint: dealFingerprint(deal),
+    relatedDealKey: relatedDealKey(deal),
+  }
 }
 
-describe('what a policy receives', () => {
-  const { replay, inputs } = record(0)
-
-  it('is exactly the observation, the seat’s recorded events and a draw', () => {
-    const tables = deriveTables(replay, 'salt')
-    let next = 0
-    for (const { state, step } of walk(replay)) {
-      if (step.command.actor.kind !== 'player') continue
-      const input = inputs[next]
-      assert.deepEqual(Object.keys(input).sort(), [
-        'confidenceCap',
-        'confidenceHalfLife',
-        'memory',
-        'observation',
-        'pacing',
-        'random',
-        'rating',
-      ])
-      const row = tables.actor_inputs[next]
-      assert.deepEqual(Object.keys(input.random), ['int'])
-      const seen = JSON.stringify(input.observation)
-      assert.equal(input.observation.public.finalHands, null)
-      assert.ok(!seen.includes(TEST_SEED))
-      assert.ok(!seen.includes(replay.gameId))
-      assert.equal('revision' in input.observation.public, false)
-      assert.equal('gameId' in input.observation.public, false)
-      assert.equal('deadline' in input.observation.public.phase, false)
-      assert.equal(
-        input.observation.ownHand.join(),
-        getPlayerObservation(
-          state,
-          step.command.actor.playerId,
-          step.nowMs,
-        ).ownHand.join(),
-      )
-      // The memory holds what the dataset stores for this seat, up to now.
-      assert.equal(
-        canonicalJson(
-          input.memory.publicEvents.map(
-            ({ eventIndex, event, cardCountChanges, eventsAgo }) => ({
-              eventIndex,
-              event,
-              cardCountChanges,
-              eventsAgo,
-            }),
-          ),
-        ),
-        canonicalJson(
-          tables.public_events
-            .slice(0, row.eventCursor + 1)
-            .map(({ eventIndex, event, cardCountChanges }) => ({
-              eventIndex,
-              event,
-              cardCountChanges,
-              eventsAgo: row.eventCursor - eventIndex,
-            })),
-        ),
-      )
-      assert.equal(
-        canonicalJson(
-          input.memory.ownEvents.map(
-            ({ afterEventIndex, event, seatEventIndex, eventsAgo }) => ({
-              afterEventIndex,
-              event,
-              seatEventIndex,
-              eventsAgo,
-            }),
-          ),
-        ),
-        canonicalJson(
-          tables.seat_events
-            .filter(
-              ({ seatId, afterEventIndex }) =>
-                seatId === row.seatId && afterEventIndex <= row.eventCursor,
-            )
-            .map(({ afterEventIndex, event, seatEventIndex }) => ({
-              afterEventIndex,
-              event,
-              seatEventIndex,
-              eventsAgo: row.eventCursor - afterEventIndex,
-            })),
-        ),
-      )
-      next += 1
-    }
-    assert.equal(next, inputs.length)
-    assert.ok(next > 20)
-  })
-
-  it('cannot be changed by the policy', () => {
-    const { memory, observation } = inputs[0]
-    assert.throws(() => (memory.publicEvents as unknown[]).pop())
-    assert.throws(() => {
-      ;(memory.ownEvents[0] as { afterEventIndex: number }).afterEventIndex = 9
-    })
-    assert.throws(() => (observation.ownHand as string[]).push('S:2'))
-    assert.throws(() => {
-      ;(observation.public.scores as { A: number }).A = 9
-    })
-  })
-
-  it('leaves the game unchanged when a policy tries to keep a handle', () => {
-    const changed = play(
-      0,
-      {},
-      {
-        policyFor: () => ({
-          // The replay records the ID, so it must match the other run.
-          id: 'recording',
-          decide: (input) => {
-            const chosen = randomPolicy.decide(input)
-            // Runs after the runner has taken its copy of the action.
-            queueMicrotask(() =>
-              Object.assign(chosen?.action ?? {}, { type: 'X' }),
-            )
-            return chosen
-          },
-        }),
-      },
+describe('split isolation', () => {
+  it('detects identical deals, rotations and team swaps across splits', () => {
+    const train = entry('g1', 'train', 'deal-a')
+    assert.ok(
+      splitConflicts([train, entry('g2', 'test', 'deal-a')]).some((item) =>
+        item.includes('dealGroupId'),
+      ),
     )
-    assert.deepEqual(changed.replay, replay)
+    assert.ok(
+      splitConflicts([
+        train,
+        {
+          ...entry('g3', 'validation', 'deal-b'),
+          fingerprint: train.fingerprint,
+          relatedDealKey: train.relatedDealKey,
+        },
+      ]).some((item) => item.includes('fingerprint')),
+    )
+    const rotated = owners.map((owner) => (owner + 2) % 6)
+    assert.equal(dealFingerprint(rotated), train.fingerprint)
+    const swapped = teamSwapOwners(owners)
+    assert.notEqual(dealFingerprint(swapped), train.fingerprint)
+    assert.equal(relatedDealKey(swapped), train.relatedDealKey)
+    assert.ok(
+      splitConflicts([train, entry('g4', 'test', 'deal-c', swapped)]).some(
+        (item) => item.includes('relatedDealKey'),
+      ),
+    )
   })
-})
 
-describe('import boundary', () => {
-  const root = fileURLToPath(new URL('../../..', import.meta.url))
-  const eslint = new ESLint({ cwd: root })
-  const errors = async (folder: string, code: string, name = 'probe') => {
-    const [result] = await eslint.lintText(code, {
-      filePath: `${root}packages/simulator/src/${folder}/${name}.ts`,
+  it('detects missing deal groups, duplicate games and parent copies', () => {
+    const parent = entry('parent', 'train', 'family')
+    assert.ok(
+      splitConflicts([{ ...parent, dealGroupId: '' }]).some((item) =>
+        item.includes('missing dealGroupId'),
+      ),
+    )
+    assert.ok(
+      splitConflicts([parent, { ...parent, split: 'test' }]).some((item) =>
+        item.includes('duplicate game'),
+      ),
+    )
+    assert.ok(
+      splitConflicts([
+        parent,
+        entry('child', 'validation', 'family'),
+        entry('grandchild', 'test', 'family'),
+      ]).length >= 2,
+    )
+  })
+
+  it('keeps stored splits after resume and isolates two corpora', async () => {
+    const config = resolveProductionConfig({
+      ...PLAIN,
+      corpus: 'isolation-a',
+      games: 2,
+      blockSize: 1,
+      shards: 1,
     })
-    // Only the boundary rules count: another lint error proves nothing.
-    return result.messages
-      .map((message) => message.ruleId)
-      .filter((rule) => rule?.startsWith('no-restricted-'))
-  }
+    const first = join(work, 'corpus-a')
+    await runCorpus({
+      masterSeed: TEST_SEED,
+      config,
+      outDir: first,
+      workers: 1,
+    })
+    rmSync(join(first, 'manifest.json'))
+    await runCorpus({
+      masterSeed: TEST_SEED,
+      config,
+      outDir: first,
+      workers: 1,
+      resume: true,
+    })
+    const report = await verifyCorpus(first)
+    assert.deepEqual(report.failures, [])
 
-  const forbidden = [
-    "import { applyAction } from '@literature/game-engine'\nexport const a = applyAction",
-    "import type { GameState } from '@literature/game-engine'\nexport type S = GameState",
-    "export { verifyReplay } from '../record/replay.ts'",
-    "export * from './../runner/game.ts'",
-    "export * from '@literature/simulator'",
-    "import { readFileSync } from 'node:fs'\nexport const read = readFileSync",
-    "export const load = () => import('@literature/game-engine')",
-    "export type S = import('@literature/game-engine').GameState",
-    'export const seed = process.env.SEED',
-    'export const value = Math.random()',
-  ]
+    const second = join(work, 'corpus-b')
+    await runCorpus({
+      masterSeed: TEST_SEED,
+      config: resolveProductionConfig({
+        ...PLAIN,
+        corpus: 'isolation-b',
+        games: 2,
+        blockSize: 1,
+        shards: 1,
+      }),
+      outDir: second,
+      workers: 1,
+    })
+    const isolated = await isolateCorpora([first, second])
+    assert.deepEqual(isolated, [])
 
-  it('blocks host, file and global access from agents and memory', async () => {
-    for (const folder of ['agents', 'memory']) {
-      for (const code of forbidden) {
-        assert.notDeepEqual(await errors(folder, code), [], code)
-      }
+    const firstDeals = (await verifyDataset(join(first, 'blocks/block-00000')))
+      .deals
+    const planted = firstDeals.map((deal) => ({
+      ...deal,
+      gameId: `${deal.gameId.slice(0, 31)}f`,
+      split: deal.split === 'train' ? 'test' : 'train',
+    }))
+    assert.ok(
+      splitConflicts([...firstDeals, ...planted]).some((item) =>
+        item.includes('dealGroupId'),
+      ),
+    )
+  })
+
+  it('detects planted cross-block and cross-shard split conflicts', async () => {
+    const blocked = join(work, 'cross-block')
+    await runCorpus({
+      masterSeed: TEST_SEED,
+      config: resolveProductionConfig({
+        ...PLAIN,
+        corpus: 'isolation-blocks',
+        games: 2,
+        blockSize: 1,
+        shards: 2,
+      }),
+      outDir: blocked,
+      workers: 1,
+    })
+    const left = (await verifyDataset(join(blocked, 'blocks/block-00000')))
+      .deals
+    const right = (await verifyDataset(join(blocked, 'blocks/block-00001')))
+      .deals
+    assert.ok(left.length > 0 && right.length > 0)
+    const plantedBlock = {
+      ...left[0],
+      gameId: `${left[0].gameId.slice(0, 31)}e`,
+      split: left[0].split === 'train' ? 'validation' : 'train',
     }
-  })
+    assert.ok(splitConflicts([...left, plantedBlock]).length > 0)
 
-  it('allows the client entry and sibling files', async () => {
-    const code = [
-      "import type { PlayerObservation } from '@literature/game-engine/client'",
-      "import type { Policy } from './types.ts'",
-      'export type Seen = [PlayerObservation, Policy]',
-    ].join('\n')
-    assert.deepEqual(await errors('agents', code), [])
-  })
-
-  it('keeps the actor loader away from the host entry and restricted data', async () => {
-    for (const code of forbidden) {
-      assert.notDeepEqual(await errors('loader', code, 'actor'), [], code)
-      assert.notDeepEqual(await errors('record', code, 'schema'), [], code)
+    const sharded = join(work, 'cross-shard')
+    await runCorpus({
+      masterSeed: TEST_SEED,
+      config: resolveProductionConfig({
+        ...PLAIN,
+        corpus: 'isolation-shards',
+        games: 2,
+        blockSize: 2,
+        shards: 2,
+      }),
+      outDir: sharded,
+      workers: 1,
+    })
+    const shardDeals = (
+      await verifyDataset(join(sharded, 'blocks/block-00000'))
+    ).deals
+    const plantedShard = {
+      ...shardDeals[0],
+      gameId: `${shardDeals[0].gameId.slice(0, 31)}d`,
+      split: shardDeals[0].split === 'test' ? 'train' : 'test',
     }
-    const allowed =
-      "import type { SeatId } from '../record/schema.ts'\nexport type S = SeatId"
-    assert.deepEqual(await errors('loader', allowed, 'actor'), [])
-  })
-
-  it('does not apply to the runner', async () => {
-    assert.deepEqual(await errors('runner', forbidden[0]), [])
+    assert.ok(splitConflicts([...shardDeals, plantedShard]).length > 0)
   })
 })

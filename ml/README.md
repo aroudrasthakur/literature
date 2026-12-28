@@ -24,6 +24,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run python -m compileall -q literature_ai tests ../evals/models/tests
 uv run pytest
+uv run python -m literature_ai.data.validate_views <view-directory>
 ```
 
 ## Initialize an untrained model

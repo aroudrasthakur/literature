@@ -109,6 +109,8 @@ def score_training_view_demonstration(
     device: torch.device,
 ) -> Demonstration:
     example.validate()
+    if not example.metadata["eligibility"]["imitation"]:
+        raise ContractError("imitation loss cannot use an ineligible demonstration")
     candidates = enumerate_ego_candidates(example.input["legalActions"])
     selected = selected_ego_index(example)
     vector = encode_actor_input_vector(example.input, example.difficulty / 100.0)
@@ -229,6 +231,11 @@ def train_behavior_cloning(
         not isinstance(item, (ImitationExample, TrainingViewExample)) for item in demonstrations
     ):
         raise ContractError("imitation training requires demonstration inputs, not cached logits")
+    if any(
+        isinstance(item, TrainingViewExample) and not item.metadata["eligibility"]["imitation"]
+        for item in demonstrations
+    ):
+        raise ContractError("imitation training cannot use an ineligible demonstration")
     resolved_device = device or torch.device(config.device)
     policy.set_train_mode(config.freeze_belief_encoder)
     parameters = list(policy.actor.parameters())

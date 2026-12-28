@@ -12,6 +12,21 @@ export function dealFingerprint(owners: readonly number[]): string {
   return sha256Hex(rotations.sort()[0])
 }
 
+/**
+ * Swaps the two teams while keeping partners: A1↔B1, A2↔B2, A3↔B3.
+ * Seat rotation already covers a one-seat turn, which also changes sides.
+ */
+export function teamSwapOwners(owners: readonly number[]): number[] {
+  return owners.map((owner) => owner ^ 1)
+}
+
+/** Identifies a deal up to rotation and a team swap. */
+export function relatedDealKey(owners: readonly number[]): string {
+  const original = dealFingerprint(owners)
+  const swapped = dealFingerprint(teamSwapOwners(owners))
+  return original < swapped ? original : swapped
+}
+
 export type Split = 'train' | 'validation' | 'test'
 
 const PARTS = 10_000

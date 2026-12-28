@@ -178,9 +178,18 @@ def parse_training_view(payload: dict[str, Any]) -> TrainingViewExample:
         raise ContractError("termination must be finished or truncated")
     if truncated != (termination == "truncated"):
         raise ContractError("truncated must match termination")
+    provenance = payload.get("provenance")
+    if provenance not in ("natural", "authored_deal", "branch", "scripted"):
+        raise ContractError("provenance is missing or unsupported")
     actor_input = parse_actor_input(payload.get("input"))
     targets = parse_targets(payload.get("targets"), game_id, truncated)
-    metadata = parse_metadata(payload.get("metadata"), truncated, targets)
+    metadata = parse_metadata(
+        payload.get("metadata"),
+        truncated,
+        targets,
+        actor_input,
+        str(payload.get("provenance")),
+    )
     history = _merged_history(actor_input)
     owners = np.asarray(
         [-1 if owner is None else int(owner) for owner in targets["owners"]],
@@ -266,8 +275,52 @@ def parse_actor_input(payload: object) -> dict[str, Any]:
     return payload
 
 
+APPROVED_IMITATION_PREFIXES = (
+    "heuristic-balanced/1/",
+    "heuristic-cautious/1/",
+    "heuristic-bold/1/",
+)
+
+
+def count_ego_legal_actions(legal: dict[str, Any]) -> int:
+    return len(enumerate_ego_candidates(legal))
+
+
+def expected_eligibility(
+    metadata: dict[str, Any],
+    targets: dict[str, Any],
+    actor_input: dict[str, Any],
+    provenance: str,
+    truncated: bool,
+) -> dict[str, bool]:
+    authorized = metadata.get("informationRegime") == "authorized"
+    natural = provenance == "natural"
+    random = metadata.get("decisionSource") == "random" or str(
+        metadata.get("policyId", "")
+    ).startswith("random-legal")
+    approved = str(metadata.get("policyId", "")).startswith(APPROVED_IMITATION_PREFIXES)
+    forced = count_ego_legal_actions(actor_input["legalActions"]) <= 1
+    return {
+        "ownership": authorized and natural,
+        "imitation": (
+            authorized
+            and natural
+            and not random
+            and approved
+            and metadata.get("disposition") == "ACT"
+            and targets.get("action") is not None
+            and not forced
+        ),
+        "value": (not truncated) and targets.get("outcome") in ("win", "loss") and natural,
+    }
+
+
 def parse_metadata(
-    payload: object, truncated: bool, targets: dict[str, Any]
+    payload: object,
+    truncated: bool,
+    targets: dict[str, Any],
+    actor_input: dict[str, Any],
+    provenance: str,
 ) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ContractError("training view metadata must be an object")
@@ -289,13 +342,9 @@ def parse_metadata(
     _require_keys(eligibility, ELIGIBILITY_FIELDS, "eligibility")
     if any(not isinstance(eligibility[key], bool) for key in ELIGIBILITY_FIELDS):
         raise ContractError("eligibility flags must be booleans")
-    if eligibility["imitation"] and (
-        payload["decisionSource"] == "random"
-        or payload["disposition"] != "ACT"
-        or targets.get("action") is None
-        or str(payload["policyId"]).startswith("random-legal/")
-    ):
-        raise ContractError("random or waiting decisions cannot be imitation examples")
+    expected = expected_eligibility(payload, targets, actor_input, provenance, truncated)
+    if eligibility != expected:
+        raise ContractError("eligibility metadata conflicts with the decision")
     if truncated and eligibility["value"]:
         raise ContractError("a censored outcome cannot be value-eligible")
     if eligibility["value"] and targets.get("outcome") == "censored":
@@ -320,6 +369,9 @@ def parse_targets(payload: object, game_id: str, truncated: bool) -> dict[str, A
             raise ContractError("owners must be relative seats or null")
     if any(not isinstance(flag, bool) for flag in unknown):
         raise ContractError("unknownMask must contain booleans")
+    for owner, unknown_flag in zip(owners, unknown, strict=True):
+        if unknown_flag and owner is None:
+            raise ContractError("unknownMask cannot mark a resolved card")
     outcome = payload.get("outcome")
     if outcome not in OUTCOMES:
         raise ContractError("outcome must be win, loss or censored")
@@ -572,9 +624,7 @@ def _history_events(entries: list[dict[str, Any]], *, private: bool) -> list[Act
                 ),
                 ms_ago=int(entry.get("msAgo", 0)),
                 missing_later=int(entry["missingLater"]),
-                requests_ago=(
-                    int(entry["requestsAgo"]) if "requestsAgo" in entry else None
-                ),
+                requests_ago=(int(entry["requestsAgo"]) if "requestsAgo" in entry else None),
                 card_count_delta=(
                     sum(abs(int(value)) for value in changes) / 12.0 if changes else 0.0
                 ),

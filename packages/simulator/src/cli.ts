@@ -13,6 +13,7 @@ import { newMasterSeed } from './rng/streams.ts'
 import { everyPhase, resolveConfig } from './runner/config.ts'
 import type { ConfigOverrides } from './runner/config.ts'
 import {
+  corpusStatistics,
   corpusStatus,
   exportCorpusViews,
   resolveProductionConfig,
@@ -31,10 +32,11 @@ const HELP = `Literature synthetic game generator
   replay   --in <dir> [--game <gameId>] [--workers N]
   stats    --in <dir>
   export-views --in <dir> --out <file.jsonl|dir> [--split train|validation|test|all]
-  corpus --out <dir> [--games N] [--block-size N] [--workers N] [--seed <64 hex>]
-         [--config <file.json>] [--resume]
+  corpus --out <dir> [--games N | --player-actions N] [--block-size N]
+         [--workers N] [--seed <64 hex>] [--config <file.json>] [--resume]
   corpus-verify --in <dir> [--workers N]
   corpus-status --in <dir>
+  corpus-stats --in <dir>
 
 Without --policy the configured mix of policies plays. --policy seats one
 everywhere: ${Object.keys(POLICIES).join(', ')}.
@@ -52,6 +54,9 @@ Python training consumes those records. The tactical holdout is never exported.
 Decision metadata stays outside the actor input.
 
 corpus writes independent verified blocks and can resume an interrupted run.
+--games stops after that many complete games. --player-actions stops after the
+first complete block that reaches the ACT count. WAIT rows are not counted.
+The last block is kept whole, so the corpus may overshoot.
 
 Without --seed a new 256-bit master seed is drawn. The seed is written only to
 <dir>/restricted/manifest.json and is never printed.
@@ -88,6 +93,7 @@ async function main(): Promise<number> {
       split: { type: 'string' },
       resume: { type: 'boolean' },
       'block-size': { type: 'string' },
+      'player-actions': { type: 'string' },
       help: { type: 'boolean' },
     },
   })
@@ -172,9 +178,20 @@ async function main(): Promise<number> {
     const fromFile: Record<string, unknown> = values.config
       ? JSON.parse(readFileSync(fromCaller(values.config), 'utf8'))
       : {}
+    const gamesFlag = number(values.games)
+    const playerActionsFlag = number(values['player-actions'])
+    const fileGames = fromFile.games as number | undefined
+    const filePlayerActions = fromFile.playerActions as number | undefined
+    if (
+      (gamesFlag !== undefined || fileGames !== undefined) &&
+      (playerActionsFlag !== undefined || filePlayerActions !== undefined)
+    ) {
+      throw new Error('specify either --games or --player-actions, not both')
+    }
     const config = resolveProductionConfig({
       ...fromFile,
-      games: number(values.games) ?? (fromFile.games as number | undefined),
+      games: gamesFlag ?? fileGames,
+      playerActions: playerActionsFlag ?? filePlayerActions,
       blockSize:
         number(values['block-size']) ??
         (fromFile.blockSize as number | undefined),
@@ -192,6 +209,8 @@ async function main(): Promise<number> {
       JSON.stringify(
         {
           games: manifest.games,
+          playerActions: manifest.playerActions,
+          overshoot: manifest.overshoot,
           blocks: manifest.blocks.length,
           seconds: Number(((performance.now() - started) / 1000).toFixed(2)),
         },
@@ -210,6 +229,13 @@ async function main(): Promise<number> {
 
   if (command === 'corpus-status' && values.in) {
     console.log(JSON.stringify(corpusStatus(fromCaller(values.in)), null, 2))
+    return 0
+  }
+
+  if (command === 'corpus-stats' && values.in) {
+    console.log(
+      JSON.stringify(await corpusStatistics(fromCaller(values.in)), null, 2),
+    )
     return 0
   }
 

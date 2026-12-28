@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.9 (approved `/2` training intake)  
+**Version:** 0.10 (Phase 6 final cleanup)  
 **Date:** 2026-12-28  
-**Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/3`. Python schema version 1 and view `/2` are retired. Production generation still needs owner approval after the Phase 6 pilot.  
+**Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/3`. Python schema version 1 and view `/2` are retired. Production generation still needs owner approval. The generator can stop at a player-action target.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -256,7 +256,7 @@ Deadline expiry is an engine transition in `replays`, not a player decision. Its
 
 A turn that overran is stored as `SUPERSEDED` when another seat acted in time, because the overrun never took effect. A seat with no legal action is always `NO_LEGAL_ACTION`. After any accepted action, each seat that may still act has a new turn. The replay check compares all of this with the engine.
 
-`WAIT` rows are excluded from initial imitation and kept for later policy training and evaluation. The training loader returns them only when asked.
+`WAIT` rows are excluded from initial imitation and kept for later policy training and evaluation. The training loader returns them only when asked. Forced decisions with one legal action stay in the export for ownership and value use, and are excluded from default imitation.
 
 ## 7. Provenance and selection
 
@@ -293,6 +293,8 @@ Tactical estimates are stored in a restricted `literature-tactical/1` sidecar, n
 
 - Split by `dealGroupId`, never by game or decision. **Approved.**
 - Seat rotations, branches, memory variants, relabelled copies and replays of a deal share its group.
+- Verification also treats a team-swapped deal as related. A related deal in two splits is rejected. Stored splits are not rewritten.
+- The same isolation check applies across blocks, shards and corpus directories. Conflicting stored splits are rejected rather than reshuffled.
 - Ratio: 80% train, 10% validation, 10% test. **Default.**
 - A game's split is a hash of its group ID and a fixed salt, so adding games never moves existing ones.
 - The tactical holdout uses its own seed namespace and authored deals. It is never used for training, tuning or threshold selection. Deal fingerprints, normalised for seat rotation, are checked against every other split.

@@ -25,6 +25,7 @@ export interface VerifyReport {
   readonly tables: Readonly<Record<TableName, TableStats>>
   readonly gamesBySplit: Readonly<Record<string, number>>
   readonly distinctDeals: number
+  readonly deals: readonly DealEntry[]
   readonly failures: readonly string[]
   /** False when the installed engine differs from the one that generated. */
   readonly engineMatches: boolean
@@ -35,17 +36,39 @@ export interface VerifyOptions {
   readonly workers?: number
 }
 
-/** Deal groups, and deals up to rotation, that appear in more than one split. */
+/**
+ * Deal groups, identical games, rotations and team swaps that appear in more
+ * than one split. Stored splits stay authoritative: a conflict is reported,
+ * never repaired by moving a game.
+ */
 export function splitConflicts(games: readonly DealEntry[]): string[] {
   const failures: string[] = []
-  for (const key of ['dealGroupId', 'fingerprint'] as const) {
+  const gamesSeen = new Map<string, string>()
+  for (const game of games) {
+    if (!game.dealGroupId) {
+      failures.push(`${game.gameId || 'unknown game'}: missing dealGroupId`)
+    }
+    const previousGame = gamesSeen.get(game.gameId)
+    if (previousGame !== undefined) {
+      failures.push(`duplicate game ${game.gameId}`)
+      if (previousGame !== game.split) {
+        failures.push(
+          `game ${game.gameId} is in both ${previousGame} and ${game.split}`,
+        )
+      }
+    }
+    gamesSeen.set(game.gameId, game.split)
+  }
+  for (const key of ['dealGroupId', 'fingerprint', 'relatedDealKey'] as const) {
     const seen = new Map<string, string>()
     for (const game of games) {
-      const split = seen.get(game[key])
+      const value = game[key]
+      if (!value) continue
+      const split = seen.get(value)
       if (split !== undefined && split !== game.split) {
         failures.push(`one ${key} is in both ${split} and ${game.split}`)
       }
-      seen.set(game[key], game.split)
+      seen.set(value, game.split)
     }
   }
   return failures
@@ -195,6 +218,7 @@ export async function verifyDataset(
     tables,
     gamesBySplit,
     distinctDeals: new Set(deals.map((deal) => deal.fingerprint)).size,
+    deals,
     failures,
     engineMatches:
       manifest.versions.engineSourceHash === collectVersions().engineSourceHash,

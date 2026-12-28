@@ -4,7 +4,6 @@ import copy
 
 import numpy as np
 import torch
-
 from literature_ai.data.training_view import merged_actor_history, parse_training_view
 from literature_ai.models.embeddings import (
     batch_event_tensors,
