@@ -3,7 +3,11 @@
  * waits and memory match. One legal action is then replaced. Lineage stays
  * outside `literature-dataset/2`, whose parent field remains null.
  */
-import { getPlayerObservation, initializeGame, applyAction } from '@literature/game-engine'
+import {
+  getPlayerObservation,
+  initializeGame,
+  applyAction,
+} from '@literature/game-engine'
 import type { GameState } from '@literature/game-engine'
 import type { PlayerId } from '@literature/game-engine/client'
 import { listActions } from '../agents/legal.ts'
@@ -111,7 +115,11 @@ export function branchGame(
   }
 }
 
-export function prefixMatches(parent: ReplayRow, child: ReplayRow, stepIndex: number) {
+export function prefixMatches(
+  parent: ReplayRow,
+  child: ReplayRow,
+  stepIndex: number,
+) {
   if (parent.init.randomWords.join() !== child.init.randomWords.join()) {
     return false
   }

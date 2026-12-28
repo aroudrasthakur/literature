@@ -75,7 +75,10 @@ function alternativesOf(
   })
   push(decided?.action)
   if (observation.legalActions.kind === 'assignment') {
-    if (original.type === 'SUBMIT_DECLARATION' && original.assignments.length >= 2) {
+    if (
+      original.type === 'SUBMIT_DECLARATION' &&
+      original.assignments.length >= 2
+    ) {
       const left = original.assignments[0]
       const right = original.assignments[1]
       const leftChoice = observation.legalActions.choices.find(
@@ -172,7 +175,11 @@ for (const policy of ['heuristic-balanced', 'heuristic-cautious'] as const) {
       if (found.length >= 80) break
       const step = replay.steps[decision.stepIndex]
       if (!step || step.command.actor.kind !== 'player') continue
-      const memory = decisionMemory(replay, decision.stepIndex, decision.actorId)
+      const memory = decisionMemory(
+        replay,
+        decision.stepIndex,
+        decision.actorId,
+      )
       const walked = [...walk(replay)][decision.stepIndex]
       const observation = getPlayerObservation(
         walked.state,

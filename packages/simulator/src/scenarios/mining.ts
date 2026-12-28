@@ -11,7 +11,11 @@ import {
 import type { GameState } from '@literature/game-engine'
 import type { CardId, PlayerId } from '@literature/game-engine/client'
 import type { OwnEvent, PolicyMemory } from '../agents/types.ts'
-import { contextFromView, privateEvidence, publicEvidence } from '../memory/evidence.ts'
+import {
+  contextFromView,
+  privateEvidence,
+  publicEvidence,
+} from '../memory/evidence.ts'
 import { buildMemoryView } from '../memory/view.ts'
 import type { Evidence } from '../memory/types.ts'
 import { projectPrivate, projectPublic } from '../record/project.ts'
@@ -256,9 +260,7 @@ function memoryAt(
           .map((row) => row.eventIndex)
       : snapshot.public.filter((index) => index <= cursor)
   const keptOwn =
-    snapshot.own === 'all'
-      ? privateRows.map((_, index) => index)
-      : snapshot.own
+    snapshot.own === 'all' ? privateRows.map((_, index) => index) : snapshot.own
   const entries: Evidence[] = []
   for (const index of keptPublic) {
     const row = publicRows[index]
@@ -279,7 +281,9 @@ function memoryAt(
     entries.push(privateEvidence(index, row.afterEventIndex, row.event, 0))
   }
   const view = buildMemoryView(entries, cursor, awarded)
-  const publicById = new Map(view.publicEntries.map((entry) => [entry.id, entry]))
+  const publicById = new Map(
+    view.publicEntries.map((entry) => [entry.id, entry]),
+  )
   const privateById = new Map(
     view.privateEntries.map((entry) => [entry.id, entry]),
   )

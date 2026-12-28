@@ -24,16 +24,16 @@ The public test seed was used. It is not repeated here.
 
 ## Check results
 
-| Command | Result | Recorded time |
-| --- | --- | --- |
-| `npm run typecheck -w @literature/simulator` | Passed | 6.6 s, with dataset-eval typecheck |
-| `npm run typecheck -w @literature/dataset-evals` | Passed | Included above |
-| `npm run test:simulator` | Passed. Simulator 117 tests, dataset evals 15 tests | Simulator 102.0 s, dataset evals 43.0 s |
-| `npm run eval:dataset -- --profile smoke` | Passed | 275.8 s |
-| `npm run eval:dataset -- --profile standard` | Passed | 1475.1 s |
-| Rating-100 golden comparison, 100 games | 0 action or outcome mismatches against unrepaired Phase 4 | About 2 minutes, including the prior ablation |
-| Rating-100 golden comparison, 440 games | 0 mismatches against unrepaired Phase 4 | 1517.3 s |
-| Rating-100 comparison with Phase 3 golden, memory stripped from turns | 440 of 440 match | 429.5 s |
+| Command                                                               | Result                                                    | Recorded time                                 |
+| --------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- |
+| `npm run typecheck -w @literature/simulator`                          | Passed                                                    | 6.6 s, with dataset-eval typecheck            |
+| `npm run typecheck -w @literature/dataset-evals`                      | Passed                                                    | Included above                                |
+| `npm run test:simulator`                                              | Passed. Simulator 117 tests, dataset evals 15 tests       | Simulator 102.0 s, dataset evals 43.0 s       |
+| `npm run eval:dataset -- --profile smoke`                             | Passed                                                    | 275.8 s                                       |
+| `npm run eval:dataset -- --profile standard`                          | Passed                                                    | 1475.1 s                                      |
+| Rating-100 golden comparison, 100 games                               | 0 action or outcome mismatches against unrepaired Phase 4 | About 2 minutes, including the prior ablation |
+| Rating-100 golden comparison, 440 games                               | 0 mismatches against unrepaired Phase 4                   | 1517.3 s                                      |
+| Rating-100 comparison with Phase 3 golden, memory stripped from turns | 440 of 440 match                                          | 429.5 s                                       |
 
 Smoke batches at the default rating of 100:
 
@@ -43,12 +43,12 @@ Smoke batches at the default rating of 100:
 
 Smoke strength against `random-legal`, 20 deals each, rating 100:
 
-| Policy | Win rate | Interval |
-| --- | --- | --- |
-| `heuristic-basic` | 0.975 | 0.800 to 0.997 |
-| `heuristic-cautious` | 1.000 | 0.839 to 1.000 |
-| `heuristic-bold` | 0.900 | 0.699 to 0.972 |
-| `heuristic-balanced` | 1.000 | 0.839 to 1.000 |
+| Policy               | Win rate | Interval       |
+| -------------------- | -------- | -------------- |
+| `heuristic-basic`    | 0.975    | 0.800 to 0.997 |
+| `heuristic-cautious` | 1.000    | 0.839 to 1.000 |
+| `heuristic-bold`     | 0.900    | 0.699 to 0.972 |
+| `heuristic-balanced` | 1.000    | 0.839 to 1.000 |
 
 These intervals are wide. They show that each heuristic beat random play at rating 100. They do not rank the heuristics against each other.
 
@@ -62,15 +62,15 @@ Profile time: 1475.1 s. Result: passed. Workers: 8.
 
 Strength, 300 deals each, rating 100:
 
-| Comparison | Win rate | Interval |
-| --- | --- | --- |
-| `heuristic-basic` vs `random-legal` | 0.9967 | 0.9814 to 0.9994 |
-| `heuristic-cautious` vs `random-legal` | 1.0000 | 0.9874 to 1.0000 |
-| `heuristic-bold` vs `random-legal` | 0.9133 | 0.8760 to 0.9402 |
-| `heuristic-balanced` vs `random-legal` | 1.0000 | 0.9874 to 1.0000 |
-| `heuristic-balanced` vs `heuristic-basic` | 0.9850 | 0.9639 to 0.9938 |
-| `heuristic-balanced` vs `heuristic-bold` | 0.6150 | 0.5588 to 0.6683 |
-| `heuristic-balanced` vs `heuristic-cautious` | 0.5383 | 0.4818 to 0.5939 |
+| Comparison                                   | Win rate | Interval         |
+| -------------------------------------------- | -------- | ---------------- |
+| `heuristic-basic` vs `random-legal`          | 0.9967   | 0.9814 to 0.9994 |
+| `heuristic-cautious` vs `random-legal`       | 1.0000   | 0.9874 to 1.0000 |
+| `heuristic-bold` vs `random-legal`           | 0.9133   | 0.8760 to 0.9402 |
+| `heuristic-balanced` vs `random-legal`       | 1.0000   | 0.9874 to 1.0000 |
+| `heuristic-balanced` vs `heuristic-basic`    | 0.9850   | 0.9639 to 0.9938 |
+| `heuristic-balanced` vs `heuristic-bold`     | 0.6150   | 0.5588 to 0.6683 |
+| `heuristic-balanced` vs `heuristic-cautious` | 0.5383   | 0.4818 to 0.5939 |
 
 The balanced-versus-cautious interval includes one half. That comparison does not show a clear ranking. These figures are rating-100 policy results. They are not a memory-rating ranking.
 
@@ -80,14 +80,14 @@ A separate 1-worker versus 8-worker generation corpus was not regenerated after 
 
 Three games were played for each of 5 policies and 14 ratings: 0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 99 and 100. The unrepaired tree is commit `348dcfc`. The repaired tree is the stage 5.0 working tree.
 
-| Measure | Before repair | After repair |
-| --- | --- | --- |
-| Games | 210 | 210 |
-| Crashes | 45 | 0 |
-| Finished | 88 | 162 |
-| Truncated | 77 | 48 |
+| Measure                | Before repair            | After repair               |
+| ---------------------- | ------------------------ | -------------------------- |
+| Games                  | 210                      | 210                        |
+| Crashes                | 45                       | 0                          |
+| Finished               | 88                       | 162                        |
+| Truncated              | 77                       | 48                         |
 | True owner at chance 0 | present below rating 100 | 0 of 2,702,826 card checks |
-| Wrong hard owner | present below rating 100 | 0 of 2,702,826 card checks |
+| Wrong hard owner       | present below rating 100 | 0 of 2,702,826 card checks |
 
 Crash messages before repair were `A card has no remaining candidate` and `A live card has no allowed seat`. After repair, every finished or truncated game replayed.
 
@@ -109,22 +109,22 @@ A later mixed-difficulty probe played 16 games, four policies against `random-le
 
 Capacity is unchanged from the approved Phase 4 formula:
 
-| Rating | Capacity |
-| --- | --- |
-| 0 | 8 |
-| 10 | 11 |
-| 20 | 14 |
-| 25 | 16 |
-| 30 | 18 |
-| 40 | 24 |
-| 50 | 32 |
-| 60 | 42 |
-| 70 | 56 |
-| 75 | 64 |
-| 80 | 85 |
-| 90 | 152 |
-| 99 | 256 |
-| 100 | unlimited |
+| Rating | Capacity  |
+| ------ | --------- |
+| 0      | 8         |
+| 10     | 11        |
+| 20     | 14        |
+| 25     | 16        |
+| 30     | 18        |
+| 40     | 24        |
+| 50     | 32        |
+| 60     | 42        |
+| 70     | 56        |
+| 75     | 64        |
+| 80     | 85        |
+| 90     | 152       |
+| 99     | 256       |
+| 100    | unlimited |
 
 Mean retained public entries in the repaired `random-legal` sweep rose from 7.5 at rating 0 to 113.3 at rating 99. Rating 100 keeps the complete authorized history, so the sweep recorded no partial snapshot size there. Capacity hits were common at low ratings and rare near rating 99. Retention describes memory, not playing strength.
 
@@ -137,11 +137,11 @@ The forgetting pass was recomputing set control, claim value and reinforcement f
 After that change, one profiled game took:
 
 | Rating | `random-legal` play | `heuristic-balanced` play | Belief reconstruction |
-| --- | --- | --- | --- |
-| 0 | 474 ms | 1,473 ms | 340 ms |
-| 50 | 548 ms | 1,514 ms | 202 ms |
-| 99 | 2,087 ms | 2,127 ms | 88 ms |
-| 100 | 324 ms | 394 ms | 67 ms |
+| ------ | ------------------- | ------------------------- | --------------------- |
+| 0      | 474 ms              | 1,473 ms                  | 340 ms                |
+| 50     | 548 ms              | 1,514 ms                  | 202 ms                |
+| 99     | 2,087 ms            | 2,127 ms                  | 88 ms                 |
+| 100    | 324 ms              | 394 ms                    | 67 ms                 |
 
 Engine transitions, observation projection, replay validation and serialization stayed well below the play time. Rating 99 is still slower than rating 100 because capacity is 256 and every request still scores the retained entries. That remaining gap is a performance limit, not a correctness failure.
 
@@ -152,11 +152,11 @@ In the repaired three-game sweep, `random-legal` took about 3.2 s per game at ra
 The experimental prior was left in place. On three `heuristic-balanced` games, ownership log loss with and without the prior was:
 
 | Rating | With prior | Without prior |
-| --- | --- | --- |
-| 0 | 1.0925 | 1.0925 |
-| 50 | 0.8651 | 0.8651 |
-| 80 | 0.9780 | 0.9781 |
-| 100 | 0.9195 | 0.9195 |
+| ------ | ---------- | ------------- |
+| 0      | 1.0925     | 1.0925        |
+| 50     | 0.8651     | 0.8651        |
+| 80     | 0.9780     | 0.9781        |
+| 100    | 0.9195     | 0.9195        |
 
 The measured difference is negligible. Removing the prior is an approval decision, not a silent change.
 

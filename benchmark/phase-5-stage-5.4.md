@@ -83,12 +83,12 @@ The old effective-sample-size field is gone. Enumeration reports the compatible-
 
 Default budgets: 1,000,000 nodes, 8,000 ms, 20,000 solutions.
 
-| Position | Result | Search | Verify |
-| --- | --- | --- | --- |
-| Opening, 24 samples | ok | 0 ms | about 4 ms |
-| Balanced game 4, last decision | 24 deals | 47 ms | 306 ms |
-| Balanced game 2, last decision | 55 deals | 2,220 ms | 4,450 ms |
-| Balanced game 3, last decision | inconclusive | 8,001 ms | 0 ms |
+| Position                       | Result       | Search   | Verify     |
+| ------------------------------ | ------------ | -------- | ---------- |
+| Opening, 24 samples            | ok           | 0 ms     | about 4 ms |
+| Balanced game 4, last decision | 24 deals     | 47 ms    | 306 ms     |
+| Balanced game 2, last decision | 55 deals     | 2,220 ms | 4,450 ms   |
+| Balanced game 3, last decision | inconclusive | 8,001 ms | 0 ms       |
 
 Peak heap on the coverage run was about 178 MB. The largest completed search used 9,338 nodes. The largest observed search used 62,261 nodes before the solution budget stopped an early position.
 
@@ -96,12 +96,12 @@ Peak heap on the coverage run was about 178 MB. The largest completed search use
 
 The coverage run used the public test seed, games 0 to 5, Balanced and Cautious, and four decisions per game: opening, early, middle, and late. 48 positions.
 
-| Stage | Supported | Inconclusive |
-| --- | --- | --- |
-| Opening | 12 / 12 | 0 |
-| Early | 0 / 12 | 12 |
-| Middle | 0 / 12 | 12 |
-| Late | 9 / 12 | 3 |
+| Stage   | Supported | Inconclusive |
+| ------- | --------- | ------------ |
+| Opening | 12 / 12   | 0            |
+| Early   | 0 / 12    | 12           |
+| Middle  | 0 / 12    | 12           |
+| Late    | 9 / 12    | 3            |
 
 Supported means the sampler returned `ok`. Early and middle positions exceeded the enumeration budget. The sampled natural decisions were questions, one set selection, and late assignments. They did not include a voting phase or an endgame assignment. Positive detector hits in the sample were `possible_sacrifice`, `opponent_collection`, `teammate_opportunity`, and `opponent_threat`.
 
@@ -137,11 +137,11 @@ The remaining authored checks, independent enumeration comparisons, uniform-sele
 
 ## Tests
 
-| Command | Result |
-| --- | --- |
-| Simulator typecheck | Passed |
-| Simulator tests | 145 passed |
-| Dataset-eval tests | 15 passed |
-| ESLint on sampler files | Passed |
+| Command                 | Result     |
+| ----------------------- | ---------- |
+| Simulator typecheck     | Passed     |
+| Simulator tests         | 145 passed |
+| Dataset-eval tests      | 15 passed  |
+| ESLint on sampler files | Passed     |
 
 Nothing was committed or pushed.

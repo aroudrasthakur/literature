@@ -12,10 +12,7 @@ import type { PolicyMemory } from '../agents/types.ts'
 
 export type EvidenceRegime = 'observable' | 'privileged'
 export type DetectorPolarity =
-  | 'positive'
-  | 'negative'
-  | 'ambiguous'
-  | 'near_boundary'
+  'positive' | 'negative' | 'ambiguous' | 'near_boundary'
 
 export type ConceptId =
   | 'opponent_collection'
@@ -68,10 +65,7 @@ export interface MiningReport {
   readonly decisions: number
   readonly hits: readonly MinedDecision[]
   readonly counts: Readonly<
-    Record<
-      ConceptId,
-      Readonly<Record<DetectorPolarity, number>>
-    >
+    Record<ConceptId, Readonly<Record<DetectorPolarity, number>>>
   >
 }
 

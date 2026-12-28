@@ -29,7 +29,11 @@ for (const policy of policies) {
     ])
     for (const minedIndex of picks) {
       const decision = mined[minedIndex]
-      const memory = decisionMemory(replay, decision.stepIndex, decision.actorId)
+      const memory = decisionMemory(
+        replay,
+        decision.stepIndex,
+        decision.actorId,
+      )
       const walked = [...walk(replay)][decision.stepIndex]
       const observation = getPlayerObservation(
         walked.state,
@@ -111,7 +115,7 @@ for (let seed = 1; seed <= 5; seed += 1) {
     },
   })
   const card = observation.ownHand.length
-    ? [...observation.public.players ? [] : []].length
+    ? [...(observation.public.players ? [] : [])].length
     : 0
   void card
   const probe = report.samples[0]
@@ -119,11 +123,14 @@ for (let seed = 1; seed <= 5; seed += 1) {
         .flat()
         .find((cardId) => !observation.ownHand.includes(cardId))
     : null
-  const seat = replay.init.seats.find((entry) => entry.playerId !== mined.actorId)
+  const seat = replay.init.seats.find(
+    (entry) => entry.playerId !== mined.actorId,
+  )
   const freq =
     probe && seat
-      ? report.samples.filter((world) => world.hands[seat.playerId]?.includes(probe))
-          .length / report.samples.length
+      ? report.samples.filter((world) =>
+          world.hands[seat.playerId]?.includes(probe),
+        ).length / report.samples.length
       : 0
   openingFreq.push(freq)
 }

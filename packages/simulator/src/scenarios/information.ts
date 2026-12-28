@@ -265,7 +265,12 @@ export function sampleInformationSet(input: {
       )
       if (!checked.ok) {
         return {
-          ...emptyReport('failed', checked.reason ?? 'opening verification failed', 100, started),
+          ...emptyReport(
+            'failed',
+            checked.reason ?? 'opening verification failed',
+            100,
+            started,
+          ),
           compileMs,
           authorizedKey: compiled.key,
         }

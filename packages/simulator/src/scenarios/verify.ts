@@ -105,7 +105,11 @@ function tryAction(
   step: number,
   words: readonly number[],
   expected: PolicyMemory['publicEvents'][number],
-): { state: GameState; seatId: PlayerId | null; event: ReturnType<typeof projectPrivate> } | null {
+): {
+  state: GameState
+  seatId: PlayerId | null
+  event: ReturnType<typeof projectPrivate>
+} | null {
   const timer = action.type === 'TIMER_EXPIRED'
   const nowMs = actionTime(state, timer)
   const before = getPublicState(state)
@@ -132,7 +136,9 @@ function votingTeam(state: GameState): readonly PlayerId[] {
         ? phase.remainingTeamId
         : null
   if (!team) return []
-  return SEATS.filter((seat) => seat.teamId === team).map((seat) => seat.playerId)
+  return SEATS.filter((seat) => seat.teamId === team).map(
+    (seat) => seat.playerId,
+  )
 }
 
 function legalAssignments(
@@ -226,7 +232,11 @@ export function verifyDeal(
   try {
     words = wordsForHands(ordered, starter)
   } catch {
-    return { ok: false, reason: 'deal cannot be initialized', privateHistory: 'none' }
+    return {
+      ok: false,
+      reason: 'deal cannot be initialized',
+      privateHistory: 'none',
+    }
   }
   const started = initializeGame(
     { gameId, seats: SEATS },
@@ -235,7 +245,9 @@ export function verifyDeal(
   if (!started.ok) {
     return { ok: false, reason: started.error.code, privateHistory: 'none' }
   }
-  const actorHand = started.state.hands.find((hand) => hand.playerId === actorId)
+  const actorHand = started.state.hands.find(
+    (hand) => hand.playerId === actorId,
+  )
   const initial = memory.ownEvents.find(
     (entry) => entry.event.kind === 'initial_hand',
   )
@@ -256,7 +268,11 @@ export function verifyDeal(
   if (
     canonicalJson(first.event) !== canonicalJson(memory.publicEvents[0]?.event)
   ) {
-    return { ok: false, reason: 'public start mismatch', privateHistory: 'none' }
+    return {
+      ok: false,
+      reason: 'public start mismatch',
+      privateHistory: 'none',
+    }
   }
 
   let state = started.state
@@ -307,7 +323,9 @@ export interface AuthorizedReplay {
   readonly reason: string | null
   readonly state: GameState | null
   readonly privateHistory: VerifyResult['privateHistory']
-  readonly ownEvents: Readonly<Record<string, PolicyMemory['ownEvents'][number][]>>
+  readonly ownEvents: Readonly<
+    Record<string, PolicyMemory['ownEvents'][number][]>
+  >
 }
 
 /** Replay a feasible public history. Unique private events are recorded. Ambiguous ones are not. */
@@ -405,7 +423,11 @@ export function replayAuthorized(
     ok: true,
     reason: null,
     state,
-    privateHistory: !sawPrivate ? 'none' : ambiguous ? 'ambiguous' : 'determined',
+    privateHistory: !sawPrivate
+      ? 'none'
+      : ambiguous
+        ? 'ambiguous'
+        : 'determined',
     ownEvents,
   }
 }
@@ -461,13 +483,17 @@ function advance(
       action: { type: 'SELECT_SET', setId: event.setId },
       words: [],
     })
-  } else if (event.kind === 'declaration_result' && phase.kind === 'assignment') {
+  } else if (
+    event.kind === 'declaration_result' &&
+    phase.kind === 'assignment'
+  ) {
     return advanceDeclaration(state, expected, event, memory, actorId, step)
   } else if (event.kind === 'ballot_counted') {
     const purpose = phase.kind === 'endgame_vote' ? 'endgame' : 'turn'
-    const round = phase.kind === 'turn_vote' || phase.kind === 'endgame_vote'
-      ? phase.vote.round
-      : 0
+    const round =
+      phase.kind === 'turn_vote' || phase.kind === 'endgame_vote'
+        ? phase.vote.round
+        : 0
     for (const voter of votingTeam(state)) {
       if (
         (phase.kind === 'turn_vote' || phase.kind === 'endgame_vote') &&
@@ -580,7 +606,8 @@ function advance(
   if (successes.length === 0) return null
   const privateCommand =
     event.kind === 'ballot_counted' ||
-    (event.kind === 'declaration_result' && event.outcome !== 'assignment_timeout')
+    (event.kind === 'declaration_result' &&
+      event.outcome !== 'assignment_timeout')
   return {
     state: successes[0].state,
     alternatives: privateCommand ? successes.length : 0,
@@ -652,10 +679,12 @@ function advanceDeclaration(
     if (next) successes.push(next)
   }
   if (successes.length === 0) return null
-  const unique = declaration.outcome !== 'assignment_timeout' && successes.length === 1
+  const unique =
+    declaration.outcome !== 'assignment_timeout' && successes.length === 1
   return {
     state: successes[0].state,
-    alternatives: declaration.outcome === 'assignment_timeout' ? 0 : successes.length,
+    alternatives:
+      declaration.outcome === 'assignment_timeout' ? 0 : successes.length,
     seatId: successes[0].seatId,
     event: unique ? successes[0].event : null,
   }

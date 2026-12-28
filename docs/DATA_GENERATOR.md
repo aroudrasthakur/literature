@@ -277,21 +277,21 @@ For each authorized event, per seat:
 
 For retained entry `i`, with `d = rating / 100`, `a` = events since it was observed, and `u` = events since the newest retained evidence in the same set:
 
-| Term                  | Definition                                                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Intensity             | `lambda(d) = 0.08 * (1 - d)^1.5`, so `lambda(1) = 0`                                                             |
-| Age factor            | `a / (a + 16)`                                                                                                   |
-| Set inactivity factor | `u / (u + 12)`                                                                                                   |
-| Personal relevance    | 0.5 if the seat was requester or target, plus 0.5 if it holds a card in the set                                  |
-| Set activity          | `min(1, n / 3)`, where `n` counts other retained same-set events from the last 12                                |
-| Information gain      | `(without - with) / (without - 1)`: seats possible for the card without and with this entry. 0 if `without` is 1 |
-| Reinforcement         | `1 - exp(-sum over other entries j of relationship(i, j) * 2^(-age(j) / 16))`                                    |
-| Event salience        | 1.0 for a transfer or settled set, 0.5 for a failed request, 0.3 otherwise                                       |
-| Event type factor     | 1.5 for a failed request, 1.0 otherwise                                                                          |
-| Epsilon               | 0.05                                                                                                             |
+| Term                  | Definition                                                                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Intensity             | `lambda(d) = 0.08 * (1 - d)^1.5`, so `lambda(1) = 0`                                                                                                                                                         |
+| Age factor            | `a / (a + 16)`                                                                                                                                                                                               |
+| Set inactivity factor | `u / (u + 12)`                                                                                                                                                                                               |
+| Personal relevance    | 0.5 if the seat was requester or target, plus 0.5 if it holds a card in the set                                                                                                                              |
+| Set activity          | `min(1, n / 3)`, where `n` counts other retained same-set events from the last 12                                                                                                                            |
+| Information gain      | `(without - with) / (without - 1)`: seats possible for the card without and with this entry. 0 if `without` is 1                                                                                             |
+| Reinforcement         | `1 - exp(-sum over other entries j of relationship(i, j) * 2^(-age(j) / 16))`                                                                                                                                |
+| Event salience        | 1.0 for a transfer or settled set, 0.5 for a failed request, 0.3 otherwise                                                                                                                                   |
+| Event type factor     | 1.5 for a failed request, 1.0 otherwise                                                                                                                                                                      |
+| Epsilon               | 0.05                                                                                                                                                                                                         |
 | Strategic multiplier  | 2 for a settled set, 2.5 for a proven opponent-controlled set, 1.5 for a suspected one, otherwise 1. The proven and suspected values fall back to 1 when the opponents have four points or the set is locked |
-| Confidence            | `min(0.98, 2^(-(1 - d) * a / 24))` with the configured cap and half-life                                         |
-| Capacity              | Interpolated on a log scale through AI.md's values: 8, 16, 32, 64 and 256 at 0, 25, 50, 75 and 99                |
+| Confidence            | `min(0.98, 2^(-(1 - d) * a / 24))` with the configured cap and half-life                                                                                                                                     |
+| Capacity              | Interpolated on a log scale through AI.md's values: 8, 16, 32, 64 and 256 at 0, 25, 50, 75 and 99                                                                                                            |
 
 Importance is the approved three-term V1 formula, not the five-term AI.md hypothesis:
 

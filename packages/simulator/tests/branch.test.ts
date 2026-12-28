@@ -7,7 +7,10 @@ import {
   prefixMatches,
   restoreState,
 } from '../src/scenarios/branch.ts'
-import { initializeAuthoredDeal, handsFromState } from '../src/scenarios/deal.ts'
+import {
+  initializeAuthoredDeal,
+  handsFromState,
+} from '../src/scenarios/deal.ts'
 import { playGame, SEATS } from '../src/runner/game.ts'
 import { resolveConfig } from '../src/runner/config.ts'
 import { play, PLAIN, TEST_SEED, VERSIONS, walk } from './helpers.ts'
@@ -37,12 +40,16 @@ describe('branching', () => {
       (step) => step.command.actor.kind === 'player',
     )
     const action = parent.steps[stepIndex].command.action
-    if (action.type === 'TIMER_EXPIRED') throw new Error('expected a player action')
+    if (action.type === 'TIMER_EXPIRED')
+      throw new Error('expected a player action')
     const child = branchGame(request(0), parent, stepIndex, action)
     assert.equal(child.game.replay.steps.length, parent.steps.length)
-    assert.equal(child.game.summary.winner, play(0, {
-      rosterMix: [{ weight: 1, seats: ['heuristic-balanced'] }],
-    }).summary.winner)
+    assert.equal(
+      child.game.summary.winner,
+      play(0, {
+        rosterMix: [{ weight: 1, seats: ['heuristic-balanced'] }],
+      }).summary.winner,
+    )
     assert.equal(child.game.replay.provenance, 'branch')
     assert.equal(child.game.replay.parent, null)
     assert.equal(child.lineage.parentGameId, parent.gameId)
@@ -151,7 +158,10 @@ describe('branching', () => {
       },
     })
     assert.equal(played.replay.provenance, 'authored_deal')
-    assert.equal(played.replay.init.randomWords.join(), authored.randomWords.join())
+    assert.equal(
+      played.replay.init.randomWords.join(),
+      authored.randomWords.join(),
+    )
     assert.equal(SEATS.length, 6)
   })
 })

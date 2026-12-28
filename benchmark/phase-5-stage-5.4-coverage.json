@@ -1,12 +1,6 @@
 {
   "peakHeap": 177962952,
-  "openingFreq": [
-    0.205,
-    0.21,
-    0.215,
-    0.2175,
-    0.175
-  ],
+  "openingFreq": [0.205, 0.21, 0.215, 0.2175, 0.175],
   "rows": [
     {
       "policy": "heuristic-balanced",
@@ -24,9 +18,7 @@
       "searchMs": 0,
       "verifyMs": 4,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -44,9 +36,7 @@
       "searchMs": 338,
       "verifyMs": 0,
       "nodes": 40036,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -64,10 +54,7 @@
       "searchMs": 8001,
       "verifyMs": 0,
       "nodes": 44722,
-      "concepts": [
-        "opponent_collection",
-        "possible_sacrifice"
-      ]
+      "concepts": ["opponent_collection", "possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -85,9 +72,7 @@
       "searchMs": 49,
       "verifyMs": 72,
       "nodes": 155,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     },
     {
       "policy": "heuristic-balanced",
@@ -105,9 +90,7 @@
       "searchMs": 0,
       "verifyMs": 2,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -125,9 +108,7 @@
       "searchMs": 527,
       "verifyMs": 0,
       "nodes": 38840,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -167,10 +148,7 @@
       "searchMs": 27,
       "verifyMs": 212,
       "nodes": 127,
-      "concepts": [
-        "opponent_collection",
-        "teammate_opportunity"
-      ]
+      "concepts": ["opponent_collection", "teammate_opportunity"]
     },
     {
       "policy": "heuristic-balanced",
@@ -188,9 +166,7 @@
       "searchMs": 0,
       "verifyMs": 2,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -208,9 +184,7 @@
       "searchMs": 319,
       "verifyMs": 0,
       "nodes": 40075,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -228,10 +202,7 @@
       "searchMs": 7761,
       "verifyMs": 0,
       "nodes": 52155,
-      "concepts": [
-        "opponent_collection",
-        "possible_sacrifice"
-      ]
+      "concepts": ["opponent_collection", "possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -249,9 +220,7 @@
       "searchMs": 2220,
       "verifyMs": 4450,
       "nodes": 9338,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     },
     {
       "policy": "heuristic-balanced",
@@ -269,9 +238,7 @@
       "searchMs": 0,
       "verifyMs": 1,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -289,9 +256,7 @@
       "searchMs": 322,
       "verifyMs": 0,
       "nodes": 40036,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -309,10 +274,7 @@
       "searchMs": 4606,
       "verifyMs": 0,
       "nodes": 48573,
-      "concepts": [
-        "opponent_collection",
-        "teammate_opportunity"
-      ]
+      "concepts": ["opponent_collection", "teammate_opportunity"]
     },
     {
       "policy": "heuristic-balanced",
@@ -330,10 +292,7 @@
       "searchMs": 8001,
       "verifyMs": 0,
       "nodes": 54559,
-      "concepts": [
-        "opponent_collection",
-        "teammate_opportunity"
-      ]
+      "concepts": ["opponent_collection", "teammate_opportunity"]
     },
     {
       "policy": "heuristic-balanced",
@@ -351,9 +310,7 @@
       "searchMs": 0,
       "verifyMs": 2,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -371,9 +328,7 @@
       "searchMs": 644,
       "verifyMs": 0,
       "nodes": 62261,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -391,10 +346,7 @@
       "searchMs": 6854,
       "verifyMs": 0,
       "nodes": 38263,
-      "concepts": [
-        "opponent_collection",
-        "possible_sacrifice"
-      ]
+      "concepts": ["opponent_collection", "possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -412,9 +364,7 @@
       "searchMs": 47,
       "verifyMs": 306,
       "nodes": 117,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     },
     {
       "policy": "heuristic-balanced",
@@ -432,9 +382,7 @@
       "searchMs": 0,
       "verifyMs": 4,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -452,9 +400,7 @@
       "searchMs": 414,
       "verifyMs": 0,
       "nodes": 40036,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-balanced",
@@ -472,10 +418,7 @@
       "searchMs": 3259,
       "verifyMs": 0,
       "nodes": 37614,
-      "concepts": [
-        "opponent_collection",
-        "teammate_opportunity"
-      ]
+      "concepts": ["opponent_collection", "teammate_opportunity"]
     },
     {
       "policy": "heuristic-balanced",
@@ -493,9 +436,7 @@
       "searchMs": 8001,
       "verifyMs": 0,
       "nodes": 35656,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     },
     {
       "policy": "heuristic-cautious",
@@ -513,9 +454,7 @@
       "searchMs": 0,
       "verifyMs": 1,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -533,9 +472,7 @@
       "searchMs": 580,
       "verifyMs": 0,
       "nodes": 40036,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -553,10 +490,7 @@
       "searchMs": 8001,
       "verifyMs": 0,
       "nodes": 40817,
-      "concepts": [
-        "opponent_collection",
-        "possible_sacrifice"
-      ]
+      "concepts": ["opponent_collection", "possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -574,10 +508,7 @@
       "searchMs": 106,
       "verifyMs": 53,
       "nodes": 179,
-      "concepts": [
-        "opponent_collection",
-        "teammate_opportunity"
-      ]
+      "concepts": ["opponent_collection", "teammate_opportunity"]
     },
     {
       "policy": "heuristic-cautious",
@@ -595,9 +526,7 @@
       "searchMs": 0,
       "verifyMs": 2,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -615,9 +544,7 @@
       "searchMs": 518,
       "verifyMs": 0,
       "nodes": 38840,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -635,10 +562,7 @@
       "searchMs": 7464,
       "verifyMs": 0,
       "nodes": 51799,
-      "concepts": [
-        "opponent_collection",
-        "possible_sacrifice"
-      ]
+      "concepts": ["opponent_collection", "possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -656,9 +580,7 @@
       "searchMs": 409,
       "verifyMs": 4300,
       "nodes": 1641,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     },
     {
       "policy": "heuristic-cautious",
@@ -676,9 +598,7 @@
       "searchMs": 0,
       "verifyMs": 2,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -696,9 +616,7 @@
       "searchMs": 553,
       "verifyMs": 0,
       "nodes": 40075,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -738,10 +656,7 @@
       "searchMs": 945,
       "verifyMs": 3523,
       "nodes": 3769,
-      "concepts": [
-        "opponent_collection",
-        "teammate_opportunity"
-      ]
+      "concepts": ["opponent_collection", "teammate_opportunity"]
     },
     {
       "policy": "heuristic-cautious",
@@ -759,9 +674,7 @@
       "searchMs": 0,
       "verifyMs": 2,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -779,9 +692,7 @@
       "searchMs": 473,
       "verifyMs": 0,
       "nodes": 40036,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -799,10 +710,7 @@
       "searchMs": 8001,
       "verifyMs": 0,
       "nodes": 57547,
-      "concepts": [
-        "opponent_collection",
-        "possible_sacrifice"
-      ]
+      "concepts": ["opponent_collection", "possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -820,9 +728,7 @@
       "searchMs": 8001,
       "verifyMs": 0,
       "nodes": 34259,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     },
     {
       "policy": "heuristic-cautious",
@@ -840,9 +746,7 @@
       "searchMs": 0,
       "verifyMs": 2,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -860,9 +764,7 @@
       "searchMs": 646,
       "verifyMs": 0,
       "nodes": 62261,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -903,9 +805,7 @@
       "searchMs": 19,
       "verifyMs": 23,
       "nodes": 57,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     },
     {
       "policy": "heuristic-cautious",
@@ -923,9 +823,7 @@
       "searchMs": 0,
       "verifyMs": 3,
       "nodes": 0,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -943,9 +841,7 @@
       "searchMs": 469,
       "verifyMs": 0,
       "nodes": 40036,
-      "concepts": [
-        "possible_sacrifice"
-      ]
+      "concepts": ["possible_sacrifice"]
     },
     {
       "policy": "heuristic-cautious",
@@ -985,9 +881,7 @@
       "searchMs": 194,
       "verifyMs": 164,
       "nodes": 514,
-      "concepts": [
-        "opponent_collection"
-      ]
+      "concepts": ["opponent_collection"]
     }
   ]
 }

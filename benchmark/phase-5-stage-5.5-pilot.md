@@ -26,10 +26,10 @@ Authored fixtures covered:
 
 Complete enumerated sets were compared with an independent brute-force reference on three tractable problems:
 
-| Problem | Result |
-| --- | --- |
-| Balanced game 4, last decision | matched |
-| Cautious game 4, last decision | matched |
+| Problem                                          | Result  |
+| ------------------------------------------------ | ------- |
+| Balanced game 4, last decision                   | matched |
+| Cautious game 4, last decision                   | matched |
 | Authored late position after legal card movement | matched |
 
 The independent reference uses the actor hand, first successful requests, failed requests before the first move, and empty-seat exclusions for cards still in play. It does not call the constraint compiler.
@@ -72,30 +72,30 @@ Seat memories are rebuilt from the sampled deal. Unique private events are resto
 
 ## Predeclared pilot budget
 
-| Item | Value |
-| --- | --- |
-| Positions | at most 16 |
-| World budget | exhaustive, 1 to 64 deals |
-| Alternatives | original action plus at most 2 |
-| Replicates | 4 when worlds <= 8, otherwise 2 |
-| Transition limit | 200 from the decision |
-| Primary continuation | Balanced |
-| Robustness continuation | Cautious on the first 4 positions |
-| Practical margin | 2 percentage points |
-| Insufficient evidence | fewer than 8 finished pairs, or truncation above 20 percent |
+| Item                    | Value                                                       |
+| ----------------------- | ----------------------------------------------------------- |
+| Positions               | at most 16                                                  |
+| World budget            | exhaustive, 1 to 64 deals                                   |
+| Alternatives            | original action plus at most 2                              |
+| Replicates              | 4 when worlds <= 8, otherwise 2                             |
+| Transition limit        | 200 from the decision                                       |
+| Primary continuation    | Balanced                                                    |
+| Robustness continuation | Cautious on the first 4 positions                           |
+| Practical margin        | 2 percentage points                                         |
+| Insufficient evidence   | fewer than 8 finished pairs, or truncation above 20 percent |
 
 The scan used the public test seed, Balanced and Cautious games 0 to 11, and the last six mined decisions of each game. Supported means sampler `ok`, continuation supported, and a retained set of 1 to 64 deals. 55 such positions were found. Selection preferred one position per game and policy, then filled remaining slots from the same late games.
 
 ## Scenario coverage
 
-| Concept | Supported position found |
-| --- | --- |
-| Ordinary request | yes |
-| Dangerous opponent request | yes, using the `opponent_threat` hint |
-| Teammate opportunity | yes |
-| Potential strategic sacrifice | yes, using the `possible_sacrifice` hint |
-| Game-winning declaration | yes |
-| Immediately losing declaration | no supported position in the scan |
+| Concept                        | Supported position found                 |
+| ------------------------------ | ---------------------------------------- |
+| Ordinary request               | yes                                      |
+| Dangerous opponent request     | yes, using the `opponent_threat` hint    |
+| Teammate opportunity           | yes                                      |
+| Potential strategic sacrifice  | yes, using the `possible_sacrifice` hint |
+| Game-winning declaration       | yes                                      |
+| Immediately losing declaration | no supported position in the scan        |
 
 The immediately losing declaration gap is reported as missing coverage. No position was manufactured to fill it.
 
@@ -137,15 +137,15 @@ Balanced classifications on the 16 positions: 0 supported, 9 harmful, 4 ambiguou
 
 ## Runtime measurements
 
-| Measurement | Value |
-| --- | --- |
-| Scan time | 1,102,801 ms |
-| Selected-position sampling time | 11,472 ms |
-| Selected-position validation time | 25,316 ms |
-| Candidate-action evaluation time | 8,352 ms |
-| Unique worlds across selected positions | 223 |
-| Balanced continuations | 1,060 |
-| Truncated Balanced continuations | 0 |
+| Measurement                             | Value        |
+| --------------------------------------- | ------------ |
+| Scan time                               | 1,102,801 ms |
+| Selected-position sampling time         | 11,472 ms    |
+| Selected-position validation time       | 25,316 ms    |
+| Candidate-action evaluation time        | 8,352 ms     |
+| Unique worlds across selected positions | 223          |
+| Balanced continuations                  | 1,060        |
+| Truncated Balanced continuations        | 0            |
 
 The scan dominates runtime because each late position is enumerated and verified before selection. Evaluation of a retained late set is comparatively cheap.
 
@@ -179,11 +179,11 @@ Stage 5.6 has not started.
 
 ## Tests
 
-| Command | Result |
-| --- | --- |
-| Simulator typecheck | Passed |
-| Simulator tests | 158 passed |
-| Dataset-eval tests | 15 passed |
-| ESLint on changed sampler and pilot files | Passed |
+| Command                                   | Result     |
+| ----------------------------------------- | ---------- |
+| Simulator typecheck                       | Passed     |
+| Simulator tests                           | 158 passed |
+| Dataset-eval tests                        | 15 passed  |
+| ESLint on changed sampler and pilot files | Passed     |
 
 Nothing was committed or pushed.

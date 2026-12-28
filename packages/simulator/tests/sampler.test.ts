@@ -25,7 +25,8 @@ function openingMemory(gameIndex: number) {
     { nowMs: replay.init.startTimeMs, randomWords: replay.init.randomWords },
   )
   if (!started.ok) throw new Error(started.error.code)
-  if (started.state.phase.kind !== 'question') throw new Error('expected question')
+  if (started.state.phase.kind !== 'question')
+    throw new Error('expected question')
   const actorId = started.state.phase.activePlayerId
   const observation = getPlayerObservation(
     started.state,
@@ -79,7 +80,8 @@ const BUDGET = {
 
 function worldKey(hands: Record<string, readonly string[]>) {
   return SEATS.map(
-    (seat) => `${seat.playerId}:${[...(hands[seat.playerId] ?? [])].sort().join(',')}`,
+    (seat) =>
+      `${seat.playerId}:${[...(hands[seat.playerId] ?? [])].sort().join(',')}`,
   ).join('|')
 }
 
@@ -151,7 +153,9 @@ describe('information-set sampler', () => {
         started.state.hands.map((hand) => [hand.playerId, hand.cards]),
       ),
     )
-    assert.ok(report.samples.some((world) => worldKey(world.hands) !== original))
+    assert.ok(
+      report.samples.some((world) => worldKey(world.hands) !== original),
+    )
   })
 
   it('enumerates a later position and retains a small information set', () => {
@@ -343,7 +347,10 @@ describe('information-set sampler', () => {
       budget: BUDGET,
     })
     assert.equal(leftReport.authorizedKey, rightReport.authorizedKey)
-    assert.equal(leftReport.compatibleDealCount, rightReport.compatibleDealCount)
+    assert.equal(
+      leftReport.compatibleDealCount,
+      rightReport.compatibleDealCount,
+    )
   })
 })
 
@@ -366,7 +373,10 @@ function independentDomains(
   )
   const moved = new Set<string>()
   for (const entry of memory.publicEvents) {
-    if (entry.event.kind !== 'request_resolved' || moved.has(entry.event.cardId)) {
+    if (
+      entry.event.kind !== 'request_resolved' ||
+      moved.has(entry.event.cardId)
+    ) {
       continue
     }
     const request = entry.event

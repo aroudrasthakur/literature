@@ -29,9 +29,7 @@
           "rosterMix": [
             {
               "weight": 1,
-              "seats": [
-                "random-legal"
-              ]
+              "seats": ["random-legal"]
             }
           ]
         }
@@ -44,9 +42,7 @@
           "rosterMix": [
             {
               "weight": 1,
-              "seats": [
-                "random-legal"
-              ]
+              "seats": ["random-legal"]
             }
           ],
           "waitPerMille": {
@@ -747,10 +743,7 @@
       "mandatory": true,
       "seconds": 20.5,
       "detail": {
-        "workers": [
-          1,
-          8
-        ],
+        "workers": [1, 8],
         "games": 60
       }
     },
@@ -849,10 +842,7 @@
       "seconds": 8.3,
       "detail": [
         {
-          "policies": [
-            "heuristic-basic",
-            "random-legal"
-          ],
+          "policies": ["heuristic-basic", "random-legal"],
           "deals": 20,
           "games": 40,
           "winRate": 0.975,
@@ -863,10 +853,7 @@
           "meanTransitions": 163
         },
         {
-          "policies": [
-            "heuristic-cautious",
-            "random-legal"
-          ],
+          "policies": ["heuristic-cautious", "random-legal"],
           "deals": 20,
           "games": 40,
           "winRate": 1,
@@ -877,10 +864,7 @@
           "meanTransitions": 99
         },
         {
-          "policies": [
-            "heuristic-bold",
-            "random-legal"
-          ],
+          "policies": ["heuristic-bold", "random-legal"],
           "deals": 20,
           "games": 40,
           "winRate": 0.9,
@@ -891,10 +875,7 @@
           "meanTransitions": 94
         },
         {
-          "policies": [
-            "heuristic-balanced",
-            "random-legal"
-          ],
+          "policies": ["heuristic-balanced", "random-legal"],
           "deals": 20,
           "games": 40,
           "winRate": 1,

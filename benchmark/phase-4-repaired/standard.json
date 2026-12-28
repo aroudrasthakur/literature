@@ -29,9 +29,7 @@
           "rosterMix": [
             {
               "weight": 1,
-              "seats": [
-                "random-legal"
-              ]
+              "seats": ["random-legal"]
             }
           ]
         }
@@ -44,9 +42,7 @@
           "rosterMix": [
             {
               "weight": 1,
-              "seats": [
-                "random-legal"
-              ]
+              "seats": ["random-legal"]
             }
           ],
           "waitPerMille": {
@@ -76,18 +72,9 @@
       "heuristic-balanced"
     ],
     "comparisons": [
-      [
-        "heuristic-balanced",
-        "heuristic-basic"
-      ],
-      [
-        "heuristic-balanced",
-        "heuristic-bold"
-      ],
-      [
-        "heuristic-balanced",
-        "heuristic-cautious"
-      ]
+      ["heuristic-balanced", "heuristic-basic"],
+      ["heuristic-balanced", "heuristic-bold"],
+      ["heuristic-balanced", "heuristic-cautious"]
     ],
     "workers": 8
   },
@@ -775,10 +762,7 @@
       "mandatory": true,
       "seconds": 150.2,
       "detail": {
-        "workers": [
-          1,
-          8
-        ],
+        "workers": [1, 8],
         "games": 600
       }
     },
@@ -877,10 +861,7 @@
       "seconds": 160.8,
       "detail": [
         {
-          "policies": [
-            "heuristic-basic",
-            "random-legal"
-          ],
+          "policies": ["heuristic-basic", "random-legal"],
           "deals": 300,
           "games": 600,
           "winRate": 0.9967,
@@ -891,10 +872,7 @@
           "meanTransitions": 158
         },
         {
-          "policies": [
-            "heuristic-cautious",
-            "random-legal"
-          ],
+          "policies": ["heuristic-cautious", "random-legal"],
           "deals": 300,
           "games": 600,
           "winRate": 1,
@@ -905,10 +883,7 @@
           "meanTransitions": 94
         },
         {
-          "policies": [
-            "heuristic-bold",
-            "random-legal"
-          ],
+          "policies": ["heuristic-bold", "random-legal"],
           "deals": 300,
           "games": 600,
           "winRate": 0.9133,
@@ -919,10 +894,7 @@
           "meanTransitions": 96
         },
         {
-          "policies": [
-            "heuristic-balanced",
-            "random-legal"
-          ],
+          "policies": ["heuristic-balanced", "random-legal"],
           "deals": 300,
           "games": 600,
           "winRate": 1,
@@ -933,10 +905,7 @@
           "meanTransitions": 93
         },
         {
-          "policies": [
-            "heuristic-balanced",
-            "heuristic-basic"
-          ],
+          "policies": ["heuristic-balanced", "heuristic-basic"],
           "deals": 300,
           "games": 600,
           "winRate": 0.985,
@@ -947,10 +916,7 @@
           "meanTransitions": 142
         },
         {
-          "policies": [
-            "heuristic-balanced",
-            "heuristic-bold"
-          ],
+          "policies": ["heuristic-balanced", "heuristic-bold"],
           "deals": 300,
           "games": 600,
           "winRate": 0.615,
@@ -961,10 +927,7 @@
           "meanTransitions": 123
         },
         {
-          "policies": [
-            "heuristic-balanced",
-            "heuristic-cautious"
-          ],
+          "policies": ["heuristic-balanced", "heuristic-cautious"],
           "deals": 300,
           "games": 600,
           "winRate": 0.5383,

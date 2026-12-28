@@ -17,7 +17,11 @@
  * Deferred: probabilities of unseen private commands. Those commands are
  * feasibility constraints, not a behavioural posterior.
  */
-import { canonicalCardIds, cardsInSet, setIdOf } from '@literature/game-engine/client'
+import {
+  canonicalCardIds,
+  cardsInSet,
+  setIdOf,
+} from '@literature/game-engine/client'
 import type { CardId, PlayerId, SetId } from '@literature/game-engine/client'
 import type { PlayerObservation } from '@literature/game-engine/client'
 import type { PolicyMemory } from '../agents/types.ts'
@@ -27,11 +31,7 @@ export const CARD_IDS = canonicalCardIds()
 export const HAND_SIZE = 9
 export const SEAT_COUNT = 6
 
-export type ConstraintKind =
-  | 'request'
-  | 'holds_set'
-  | 'declaration'
-  | 'settle'
+export type ConstraintKind = 'request' | 'holds_set' | 'declaration' | 'settle'
 
 export interface RequestConstraint {
   readonly kind: 'request'

@@ -58,7 +58,11 @@ export { createStats, generateDataset } from './runner/generate.ts'
 export type { GenerationStats, PublicManifest } from './runner/generate.ts'
 export { collectVersions } from './version.ts'
 export { detectAll } from './scenarios/detectors.ts'
-export { coverageGaps, mineReplay, summarizeMining } from './scenarios/mining.ts'
+export {
+  coverageGaps,
+  mineReplay,
+  summarizeMining,
+} from './scenarios/mining.ts'
 export { CONCEPTS } from './scenarios/registry.ts'
 export {
   completePartialDeal,

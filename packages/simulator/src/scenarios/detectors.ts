@@ -70,7 +70,9 @@ function factsOf(input: DetectorInput): ObservationFacts {
   return {
     self,
     hand: input.observation.ownHand,
-    cardCounts: input.observation.public.players.map((player) => player.cardCount),
+    cardCounts: input.observation.public.players.map(
+      (player) => player.cardCount,
+    ),
     awardedSets: input.observation.public.awardedSets.map((set) => set.setId),
     scores: input.observation.public.scores,
     lockedSet,
@@ -173,7 +175,9 @@ export function detectTeammate(input: DetectorInput): DetectorHit {
   let detail = 'teammates have no known useful cards'
   for (const teammate of eligible) {
     for (const setId of SET_IDS) {
-      if (input.observation.public.awardedSets.some((set) => set.setId === setId)) {
+      if (
+        input.observation.public.awardedSets.some((set) => set.setId === setId)
+      ) {
         continue
       }
       const known = cardsInSet(setId).filter(

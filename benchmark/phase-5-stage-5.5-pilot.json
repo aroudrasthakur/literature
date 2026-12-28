@@ -123,14 +123,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": 0,
-            "interval": [
-              0,
-              0
-            ],
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "interval": [0, 0],
+            "conservativeInterval": [0, 0],
             "classification": "ambiguous",
             "reason": null
           },
@@ -146,14 +140,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.3125,
-            "interval": [
-              -0.5470696414003029,
-              -0.07793035859969716
-            ],
-            "conservativeInterval": [
-              -0.3125,
-              -0.3125
-            ],
+            "interval": [-0.5470696414003029, -0.07793035859969716],
+            "conservativeInterval": [-0.3125, -0.3125],
             "classification": "harmful",
             "reason": null
           }
@@ -219,14 +207,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": 0,
-            "interval": [
-              0,
-              0
-            ],
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "interval": [0, 0],
+            "conservativeInterval": [0, 0],
             "classification": "ambiguous",
             "reason": null
           },
@@ -242,14 +224,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.25,
-            "interval": [
-              -0.46913466179497937,
-              -0.03086533820502063
-            ],
-            "conservativeInterval": [
-              -0.25,
-              -0.25
-            ],
+            "interval": [-0.46913466179497937, -0.03086533820502063],
+            "conservativeInterval": [-0.25, -0.25],
             "classification": "harmful",
             "reason": null
           }
@@ -348,10 +324,7 @@
             "truncatedPairs": 0,
             "meanDifference": 0,
             "interval": null,
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "conservativeInterval": [0, 0],
             "classification": "inconclusive",
             "reason": "too few finished paired continuations"
           },
@@ -370,10 +343,7 @@
             "truncatedPairs": 0,
             "meanDifference": -1,
             "interval": null,
-            "conservativeInterval": [
-              -1,
-              -1
-            ],
+            "conservativeInterval": [-1, -1],
             "classification": "inconclusive",
             "reason": "too few finished paired continuations"
           }
@@ -438,10 +408,7 @@
             "truncatedPairs": 0,
             "meanDifference": 0,
             "interval": null,
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "conservativeInterval": [0, 0],
             "classification": "inconclusive",
             "reason": "too few finished paired continuations"
           },
@@ -460,10 +427,7 @@
             "truncatedPairs": 0,
             "meanDifference": -1,
             "interval": null,
-            "conservativeInterval": [
-              -1,
-              -1
-            ],
+            "conservativeInterval": [-1, -1],
             "classification": "inconclusive",
             "reason": "too few finished paired continuations"
           }
@@ -562,14 +526,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": 0,
-            "interval": [
-              -0.5060698239044358,
-              0.5060698239044358
-            ],
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "interval": [-0.5060698239044358, 0.5060698239044358],
+            "conservativeInterval": [0, 0],
             "classification": "ambiguous",
             "reason": null
           },
@@ -585,14 +543,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.5,
-            "interval": [
-              -0.753034911952218,
-              -0.2469650880477821
-            ],
-            "conservativeInterval": [
-              -0.5,
-              -0.5
-            ],
+            "interval": [-0.753034911952218, -0.2469650880477821],
+            "conservativeInterval": [-0.5, -0.5],
             "classification": "harmful",
             "reason": null
           }
@@ -658,14 +610,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": 0,
-            "interval": [
-              -0.5060698239044358,
-              0.5060698239044358
-            ],
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "interval": [-0.5060698239044358, 0.5060698239044358],
+            "conservativeInterval": [0, 0],
             "classification": "ambiguous",
             "reason": null
           },
@@ -681,14 +627,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.5,
-            "interval": [
-              -0.753034911952218,
-              -0.2469650880477821
-            ],
-            "conservativeInterval": [
-              -0.5,
-              -0.5
-            ],
+            "interval": [-0.753034911952218, -0.2469650880477821],
+            "conservativeInterval": [-0.5, -0.5],
             "classification": "harmful",
             "reason": null
           }
@@ -768,13 +708,9 @@
             "pairedFinished": 110,
             "truncatedPairs": 0,
             "meanDifference": -0.18181818181818182,
-            "interval": [
-              -0.2542261547908027,
-              -0.10941020884556098
-            ],
+            "interval": [-0.2542261547908027, -0.10941020884556098],
             "conservativeInterval": [
-              -0.18181818181818182,
-              -0.18181818181818182
+              -0.18181818181818182, -0.18181818181818182
             ],
             "classification": "harmful",
             "reason": null
@@ -828,13 +764,9 @@
             "pairedFinished": 110,
             "truncatedPairs": 0,
             "meanDifference": -0.18181818181818182,
-            "interval": [
-              -0.2542261547908027,
-              -0.10941020884556098
-            ],
+            "interval": [-0.2542261547908027, -0.10941020884556098],
             "conservativeInterval": [
-              -0.18181818181818182,
-              -0.18181818181818182
+              -0.18181818181818182, -0.18181818181818182
             ],
             "classification": "harmful",
             "reason": null
@@ -945,10 +877,7 @@
         "gameIndex": 11,
         "stepIndex": 119,
         "actorId": "B3",
-        "concepts": [
-          "opponent_collection",
-          "teammate_opportunity"
-        ],
+        "concepts": ["opponent_collection", "teammate_opportunity"],
         "original": {
           "type": "SELECT_SET",
           "setId": 4
@@ -1059,14 +988,8 @@
             "pairedFinished": 48,
             "truncatedPairs": 0,
             "meanDifference": 0,
-            "interval": [
-              0,
-              0
-            ],
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "interval": [0, 0],
+            "conservativeInterval": [0, 0],
             "classification": "ambiguous",
             "reason": null
           }
@@ -1130,10 +1053,7 @@
         "gameIndex": 5,
         "stepIndex": 134,
         "actorId": "A3",
-        "concepts": [
-          "opponent_collection",
-          "endgame_admin"
-        ],
+        "concepts": ["opponent_collection", "endgame_admin"],
         "original": {
           "type": "VOLUNTEER"
         },
@@ -1355,13 +1275,9 @@
             "pairedFinished": 120,
             "truncatedPairs": 0,
             "meanDifference": -0.38333333333333336,
-            "interval": [
-              -0.4974016536477239,
-              -0.26926501301894284
-            ],
+            "interval": [-0.4974016536477239, -0.26926501301894284],
             "conservativeInterval": [
-              -0.38333333333333336,
-              -0.38333333333333336
+              -0.38333333333333336, -0.38333333333333336
             ],
             "classification": "harmful",
             "reason": null
@@ -1380,14 +1296,8 @@
             "pairedFinished": 120,
             "truncatedPairs": 0,
             "meanDifference": -0.4666666666666667,
-            "interval": [
-              -0.5824902873625813,
-              -0.350843045970752
-            ],
-            "conservativeInterval": [
-              -0.4666666666666667,
-              -0.4666666666666667
-            ],
+            "interval": [-0.5824902873625813, -0.350843045970752],
+            "conservativeInterval": [-0.4666666666666667, -0.4666666666666667],
             "classification": "harmful",
             "reason": null
           }
@@ -1485,14 +1395,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.3125,
-            "interval": [
-              -0.5470696414003029,
-              -0.07793035859969716
-            ],
-            "conservativeInterval": [
-              -0.3125,
-              -0.3125
-            ],
+            "interval": [-0.5470696414003029, -0.07793035859969716],
+            "conservativeInterval": [-0.3125, -0.3125],
             "classification": "harmful",
             "reason": null
           },
@@ -1510,14 +1414,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.625,
-            "interval": [
-              -0.87,
-              -0.38
-            ],
-            "conservativeInterval": [
-              -0.625,
-              -0.625
-            ],
+            "interval": [-0.87, -0.38],
+            "conservativeInterval": [-0.625, -0.625],
             "classification": "harmful",
             "reason": null
           }
@@ -1615,14 +1513,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.3125,
-            "interval": [
-              -0.5470696414003029,
-              -0.07793035859969716
-            ],
-            "conservativeInterval": [
-              -0.3125,
-              -0.3125
-            ],
+            "interval": [-0.5470696414003029, -0.07793035859969716],
+            "conservativeInterval": [-0.3125, -0.3125],
             "classification": "harmful",
             "reason": null
           },
@@ -1640,14 +1532,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": -0.25,
-            "interval": [
-              -0.46913466179497937,
-              -0.03086533820502063
-            ],
-            "conservativeInterval": [
-              -0.25,
-              -0.25
-            ],
+            "interval": [-0.46913466179497937, -0.03086533820502063],
+            "conservativeInterval": [-0.25, -0.25],
             "classification": "harmful",
             "reason": null
           }
@@ -1728,14 +1614,8 @@
             "pairedFinished": 16,
             "truncatedPairs": 0,
             "meanDifference": 0,
-            "interval": [
-              0,
-              0
-            ],
-            "conservativeInterval": [
-              0,
-              0
-            ],
+            "interval": [0, 0],
+            "conservativeInterval": [0, 0],
             "classification": "ambiguous",
             "reason": null
           }

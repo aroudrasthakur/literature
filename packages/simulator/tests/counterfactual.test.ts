@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { cardsInSet } from '@literature/game-engine/client'
-import { completePartialDeal, initializeAuthoredDeal } from '../src/scenarios/deal.ts'
+import {
+  completePartialDeal,
+  initializeAuthoredDeal,
+} from '../src/scenarios/deal.ts'
 import { evaluateCounterfactual } from '../src/scenarios/counterfactual.ts'
 import { POLICIES } from '../src/runner/policies.ts'
 import { SEATS } from '../src/runner/game.ts'
@@ -51,14 +54,22 @@ describe('restricted counterfactual evaluation', () => {
     ]
     const wrong = Object.fromEntries(
       set1.map((card) => {
-        const owner = SEATS.find((seat) => deal.hands[seat.playerId].includes(card))
+        const owner = SEATS.find((seat) =>
+          deal.hands[seat.playerId].includes(card),
+        )
         return [card, owner?.playerId ?? 'A1']
       }),
     ) as Record<string, 'A1' | 'A2' | 'A3' | 'B1' | 'B2' | 'B3'>
     wrong[set1[1]] = 'A3'
     const actions = [
-      { playerId: 'A1' as const, action: { type: 'START_DECLARATION' as const } },
-      { playerId: 'A1' as const, action: { type: 'SELECT_SET' as const, setId: 1 as const } },
+      {
+        playerId: 'A1' as const,
+        action: { type: 'START_DECLARATION' as const },
+      },
+      {
+        playerId: 'A1' as const,
+        action: { type: 'SELECT_SET' as const, setId: 1 as const },
+      },
       {
         playerId: 'A1' as const,
         action: {
@@ -92,7 +103,11 @@ describe('restricted counterfactual evaluation', () => {
         cardCountChanges: projected.cardCountChanges,
       })
     }
-    const observation = getPlayerObservation(state, 'A2', state.lastAcceptedAtMs)
+    const observation = getPlayerObservation(
+      state,
+      'A2',
+      state.lastAcceptedAtMs,
+    )
     const report = evaluateCounterfactual({
       actorId: 'A2',
       memory: { publicEvents, ownEvents },

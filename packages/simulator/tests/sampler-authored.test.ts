@@ -14,7 +14,10 @@ import type { AgentAction, PolicyMemory } from '../src/agents/types.ts'
 import { projectPrivate, projectPublic } from '../src/record/project.ts'
 import { SEATS } from '../src/runner/game.ts'
 import { createStream } from '../src/rng/streams.ts'
-import { completePartialDeal, initializeAuthoredDeal } from '../src/scenarios/deal.ts'
+import {
+  completePartialDeal,
+  initializeAuthoredDeal,
+} from '../src/scenarios/deal.ts'
 import {
   sampleInformationSet,
   seatMemoryFromWorld,
@@ -108,7 +111,8 @@ function playFixture(
       nowMs,
       randomWords: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
     })
-    if (!result.ok) throw new Error(`${result.error.code} at fixture step ${index}`)
+    if (!result.ok)
+      throw new Error(`${result.error.code} at fixture step ${index}`)
     state = result.state
     view = getPublicState(state)
     const projected = projectPublic(before, view, nowMs)
@@ -124,7 +128,11 @@ function playFixture(
       }
     }
   }
-  const observation = getPlayerObservation(state, actorId, state.lastAcceptedAtMs)
+  const observation = getPlayerObservation(
+    state,
+    actorId,
+    state.lastAcceptedAtMs,
+  )
   return {
     state,
     memory: { publicEvents, ownEvents },
@@ -183,10 +191,7 @@ function holderOf(
   return seat.playerId
 }
 
-function collectUntilUnknown(
-  actorId: PlayerId,
-  maxUnknown: number,
-): Fixture {
+function collectUntilUnknown(actorId: PlayerId, maxUnknown: number): Fixture {
   const witnesses = SET_IDS.map((setId) => cardsInSet(setId)[0])
   const counters = SET_IDS.map((setId) => cardsInSet(setId)[1])
   const deal = dealWith({ A1: witnesses, B1: counters }, 'A1')
@@ -261,12 +266,17 @@ function collectUntilUnknown(
     }
     if (state.phase.kind !== 'question') break
     const actor = state.phase.activePlayerId
-    const observation = getPlayerObservation(state, actor, state.lastAcceptedAtMs)
+    const observation = getPlayerObservation(
+      state,
+      actor,
+      state.lastAcceptedAtMs,
+    )
     if (observation.legalActions.kind !== 'question') break
     const hands = currentHands(state)
     const moved = new Set(
       fixture.memory.publicEvents.flatMap((entry) =>
-        entry.event.kind === 'request_resolved' && entry.event.outcome === 'success'
+        entry.event.kind === 'request_resolved' &&
+        entry.event.outcome === 'success'
           ? [entry.event.cardId]
           : [],
       ),
@@ -428,7 +438,8 @@ function emptyOpponents(): {
 
 function worldKey(hands: Readonly<Record<string, readonly string[]>>) {
   return SEATS.map(
-    (seat) => `${seat.playerId}:${[...(hands[seat.playerId] ?? [])].sort().join(',')}`,
+    (seat) =>
+      `${seat.playerId}:${[...(hands[seat.playerId] ?? [])].sort().join(',')}`,
   ).join('|')
 }
 
@@ -452,7 +463,10 @@ function independentDomains(
   )
   const moved = new Set<string>()
   for (const entry of memory.publicEvents) {
-    if (entry.event.kind !== 'request_resolved' || moved.has(entry.event.cardId)) {
+    if (
+      entry.event.kind !== 'request_resolved' ||
+      moved.has(entry.event.cardId)
+    ) {
       continue
     }
     const request = entry.event
@@ -475,7 +489,8 @@ function independentDomains(
     )
     const moved = new Set(
       memory.publicEvents.flatMap((entry) =>
-        entry.event.kind === 'request_resolved' && entry.event.outcome === 'success'
+        entry.event.kind === 'request_resolved' &&
+        entry.event.outcome === 'success'
           ? [entry.event.cardId]
           : [],
       ),
@@ -596,7 +611,11 @@ describe('authored information-set fixtures', () => {
 
   it('keeps a wrong teammate assignment ambiguous for another seat', () => {
     const deal = dealWith(
-      { A1: [SET1[0]], A2: [SET1[1], SET1[2], SET1[3]], A3: [SET1[4], SET1[5]] },
+      {
+        A1: [SET1[0]],
+        A2: [SET1[1], SET1[2], SET1[3]],
+        A3: [SET1[4], SET1[5]],
+      },
       'A1',
     )
     const wrong = ownersOf(deal.hands, 1)
@@ -608,7 +627,8 @@ describe('authored information-set fixtures', () => {
     ])
     const result = fixture.memory.publicEvents.at(-1)?.event
     assert.equal(result?.kind, 'declaration_result')
-    if (result?.kind === 'declaration_result') assert.equal(result.outcome, 'incorrect')
+    if (result?.kind === 'declaration_result')
+      assert.equal(result.outcome, 'incorrect')
     assert.equal(
       verifyWorld(
         trueWorld(fixture),
@@ -663,7 +683,8 @@ describe('authored information-set fixtures', () => {
     ])
     const result = fixture.memory.publicEvents.at(-1)?.event
     assert.equal(result?.kind, 'declaration_result')
-    if (result?.kind === 'declaration_result') assert.equal(result.outcome, 'incorrect')
+    if (result?.kind === 'declaration_result')
+      assert.equal(result.outcome, 'incorrect')
     assert.equal(
       verifyWorld(
         trueWorld(fixture),
@@ -736,7 +757,9 @@ describe('authored information-set fixtures', () => {
       { playerId: 'B2', action: { type: 'CAST_VOTE', candidateId: 'B1' } },
     ])
     assert.equal(
-      fixture.memory.publicEvents.some((entry) => entry.event.kind === 'vote_result'),
+      fixture.memory.publicEvents.some(
+        (entry) => entry.event.kind === 'vote_result',
+      ),
       true,
     )
     assert.equal(
@@ -801,7 +824,9 @@ describe('authored information-set fixtures', () => {
       },
     ])
     assert.equal(
-      fixture.memory.ownEvents.some((entry) => entry.event.kind === 'own_declaration'),
+      fixture.memory.ownEvents.some(
+        (entry) => entry.event.kind === 'own_declaration',
+      ),
       true,
     )
     assert.equal(
@@ -920,7 +945,10 @@ describe('authored information-set fixtures', () => {
         ) {
           return {
             ...entry,
-            event: { ...entry.event, expiresAtMs: entry.event.expiresAtMs + 5_000 },
+            event: {
+              ...entry.event,
+              expiresAtMs: entry.event.expiresAtMs + 5_000,
+            },
           }
         }
         return entry
@@ -1036,7 +1064,9 @@ describe('uniform selection and extra enumeration', () => {
     })
     assert.equal(complete.status, 'ok')
     assert.equal(complete.enumerationComplete, true)
-    const retained = new Set(complete.worlds.map((world) => worldKey(world.hands)))
+    const retained = new Set(
+      complete.worlds.map((world) => worldKey(world.hands)),
+    )
     const budget = {
       samples: 8,
       masterSeed: TEST_SEED,
@@ -1090,7 +1120,11 @@ describe('uniform selection and extra enumeration', () => {
 
   it('matches an independent brute-force set on an authored tractable position', () => {
     const fixture = collectUntilUnknown('A2', 12)
-    const domains = independentDomains('A2', fixture.memory, fixture.observation)
+    const domains = independentDomains(
+      'A2',
+      fixture.memory,
+      fixture.observation,
+    )
     const report = sampleInformationSet({
       rating: 100,
       actorId: 'A2',

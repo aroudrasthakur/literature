@@ -6,7 +6,11 @@ import {
   initializeGame,
 } from '@literature/game-engine'
 import type { CardId } from '@literature/game-engine/client'
-import { detectAll, detectCollection, detectSacrifice } from '../src/scenarios/detectors.ts'
+import {
+  detectAll,
+  detectCollection,
+  detectSacrifice,
+} from '../src/scenarios/detectors.ts'
 import {
   coverageGaps,
   mineReplay,
@@ -169,7 +173,9 @@ describe('observable detectors', () => {
 
   it('marks rating-100 memory as complete and a forgotten latest request as a gap', () => {
     const { input } = openingInput(2)
-    const complete = detectAll(input).find((hit) => hit.concept === 'memory_gap')
+    const complete = detectAll(input).find(
+      (hit) => hit.concept === 'memory_gap',
+    )
     assert.equal(complete?.polarity, 'negative')
     const forgotten = detectAll({
       ...input,
@@ -377,7 +383,11 @@ describe('natural mining', () => {
     assert.ok(step)
     const observable = detectSacrifice({
       observation: policyObservation(
-        getPlayerObservation(step.state, first.actorId, replay.steps[first.stepIndex].nowMs),
+        getPlayerObservation(
+          step.state,
+          first.actorId,
+          replay.steps[first.stepIndex].nowMs,
+        ),
         replay.steps[first.stepIndex].nowMs,
       ),
       memory: { publicEvents: [], ownEvents: [] },

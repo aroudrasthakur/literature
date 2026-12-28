@@ -54,10 +54,7 @@ export interface ComparisonEstimate {
   readonly interval: readonly [number, number] | null
   readonly conservativeInterval: readonly [number, number] | null
   readonly classification:
-    | 'supported'
-    | 'harmful'
-    | 'ambiguous'
-    | 'inconclusive'
+    'supported' | 'harmful' | 'ambiguous' | 'inconclusive'
   readonly reason: string | null
 }
 
@@ -219,7 +216,9 @@ function continueGame(input: {
   return { winner: null, truncated: true }
 }
 
-function meanInterval(values: readonly number[]): readonly [number, number] | null {
+function meanInterval(
+  values: readonly number[],
+): readonly [number, number] | null {
   if (values.length < 8) return null
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length
   const variance =
@@ -271,8 +270,14 @@ export function evaluateCounterfactual(input: {
     comparisons: [],
     elapsedMs: Date.now() - started,
   })
-  if (input.worlds.length === 0 || input.worlds.length > input.budget.maxWorlds) {
-    return empty('unsupported', 'world set is empty or above the pilot world budget')
+  if (
+    input.worlds.length === 0 ||
+    input.worlds.length > input.budget.maxWorlds
+  ) {
+    return empty(
+      'unsupported',
+      'world set is empty or above the pilot world budget',
+    )
   }
 
   const actions = [input.baseline, ...input.candidates]
@@ -406,31 +411,51 @@ export function evaluateCounterfactual(input: {
     }
   })
 
-  const comparisons: ComparisonEstimate[] = input.candidates.map((candidate) => {
-    const baseRows = outcomes.get(JSON.stringify(input.baseline)) ?? []
-    const candRows = outcomes.get(JSON.stringify(candidate)) ?? []
-    const diffs: number[] = []
-    let truncatedPairs = 0
-    for (let index = 0; index < baseRows.length; index += 1) {
-      const left = baseRows[index]
-      const right = candRows[index]
-      if (!left || !right || left.truncated || right.truncated) {
-        truncatedPairs += 1
-        continue
+  const comparisons: ComparisonEstimate[] = input.candidates.map(
+    (candidate) => {
+      const baseRows = outcomes.get(JSON.stringify(input.baseline)) ?? []
+      const candRows = outcomes.get(JSON.stringify(candidate)) ?? []
+      const diffs: number[] = []
+      let truncatedPairs = 0
+      for (let index = 0; index < baseRows.length; index += 1) {
+        const left = baseRows[index]
+        const right = candRows[index]
+        if (!left || !right || left.truncated || right.truncated) {
+          truncatedPairs += 1
+          continue
+        }
+        const leftWin = left.winner === actorTeam ? 1 : 0
+        const rightWin = right.winner === actorTeam ? 1 : 0
+        diffs.push(rightWin - leftWin)
       }
-      const leftWin = left.winner === actorTeam ? 1 : 0
-      const rightWin = right.winner === actorTeam ? 1 : 0
-      diffs.push(rightWin - leftWin)
-    }
-    const truncationRate =
-      truncatedPairs / Math.max(1, baseRows.length)
-    const bounds = conservativeBounds(diffs, truncatedPairs)
-    const finishedInterval = meanInterval(diffs)
-    const mean =
-      diffs.length === 0
-        ? null
-        : diffs.reduce((sum, value) => sum + value, 0) / diffs.length
-    if (diffs.length < 8 || truncationRate > 0.2 || !bounds) {
+      const truncationRate = truncatedPairs / Math.max(1, baseRows.length)
+      const bounds = conservativeBounds(diffs, truncatedPairs)
+      const finishedInterval = meanInterval(diffs)
+      const mean =
+        diffs.length === 0
+          ? null
+          : diffs.reduce((sum, value) => sum + value, 0) / diffs.length
+      if (diffs.length < 8 || truncationRate > 0.2 || !bounds) {
+        return {
+          candidate,
+          baseline: input.baseline,
+          pairedFinished: diffs.length,
+          truncatedPairs,
+          meanDifference: mean,
+          interval: finishedInterval,
+          conservativeInterval: bounds,
+          classification: 'inconclusive',
+          reason:
+            truncationRate > 0.2
+              ? 'truncation prevents a reliable comparison'
+              : 'too few finished paired continuations',
+        }
+      }
+      let classification: ComparisonEstimate['classification'] = 'ambiguous'
+      const decisionInterval = truncatedPairs > 0 ? bounds : finishedInterval
+      if (!decisionInterval) classification = 'inconclusive'
+      else if (decisionInterval[0] > MARGIN) classification = 'supported'
+      else if (decisionInterval[1] < -MARGIN) classification = 'harmful'
       return {
         candidate,
         baseline: input.baseline,
@@ -439,31 +464,11 @@ export function evaluateCounterfactual(input: {
         meanDifference: mean,
         interval: finishedInterval,
         conservativeInterval: bounds,
-        classification: 'inconclusive',
-        reason:
-          truncationRate > 0.2
-            ? 'truncation prevents a reliable comparison'
-            : 'too few finished paired continuations',
+        classification,
+        reason: null,
       }
-    }
-    let classification: ComparisonEstimate['classification'] = 'ambiguous'
-    const decisionInterval =
-      truncatedPairs > 0 ? bounds : finishedInterval
-    if (!decisionInterval) classification = 'inconclusive'
-    else if (decisionInterval[0] > MARGIN) classification = 'supported'
-    else if (decisionInterval[1] < -MARGIN) classification = 'harmful'
-    return {
-      candidate,
-      baseline: input.baseline,
-      pairedFinished: diffs.length,
-      truncatedPairs,
-      meanDifference: mean,
-      interval: finishedInterval,
-      conservativeInterval: bounds,
-      classification,
-      reason: null,
-    }
-  })
+    },
+  )
 
   return {
     status: 'ok',

@@ -147,7 +147,8 @@ describe('scripted prefixes', () => {
       throw new Error('expected a question')
     }
     const actor = started.state.phase.activePlayerId
-    const other = SEATS.find((seat) => seat.playerId !== actor)?.playerId ?? 'B1'
+    const other =
+      SEATS.find((seat) => seat.playerId !== actor)?.playerId ?? 'B1'
     assert.throws(() =>
       applyScript(started.state, [
         {

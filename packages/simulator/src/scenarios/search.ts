@@ -61,7 +61,10 @@ function canHold(
 }
 
 function declarationPossible(
-  event: Extract<CompiledConstraints['events'][number], { kind: 'declaration' }>,
+  event: Extract<
+    CompiledConstraints['events'][number],
+    { kind: 'declaration' }
+  >,
   frame: Frame,
   movedOwner: readonly number[],
   live: readonly boolean[],
@@ -84,7 +87,8 @@ function declarationPossible(
 
   const team = seatTeam(event.declarer)
   if (event.outcome === 'correct') {
-    if (forced.some((seat) => seat >= 0 && seatTeam(seat) !== team)) return false
+    if (forced.some((seat) => seat >= 0 && seatTeam(seat) !== team))
+      return false
     if (
       options.some((holder) => holder.every((seat) => seatTeam(seat) !== team))
     ) {
@@ -97,14 +101,19 @@ function declarationPossible(
     canHold(card, event.declarer, frame, movedOwner, live),
   )
   if (!declarerCanHold && forced.every((seat) => seat !== event.declarer)) {
-    if (cards.every((card) => frame.assigned[card] >= 0 || movedOwner[card] >= 0)) {
+    if (
+      cards.every((card) => frame.assigned[card] >= 0 || movedOwner[card] >= 0)
+    ) {
       return false
     }
   }
   return true
 }
 
-function historyPossible(constraints: CompiledConstraints, frame: Frame): boolean {
+function historyPossible(
+  constraints: CompiledConstraints,
+  frame: Frame,
+): boolean {
   const movedOwner = Array<number>(54).fill(-1)
   const live = Array<boolean>(54).fill(true)
   for (const event of constraints.events) {
@@ -199,7 +208,10 @@ function propagate(constraints: CompiledConstraints, frame: Frame): boolean {
       if (candidates.length < need) return false
       if (need > 0 && candidates.length === need) {
         for (const card of candidates) {
-          if (frame.domains[card].length !== 1 || frame.domains[card][0] !== seat) {
+          if (
+            frame.domains[card].length !== 1 ||
+            frame.domains[card][0] !== seat
+          ) {
             frame.domains[card] = [seat]
             changed = true
           }
@@ -247,7 +259,9 @@ function declarationAssignmentsFeasible(
       const holdersNow = cards.map((card) => current[card])
       if (event.actorAssignments) {
         if (
-          holdersNow.some((seat, index) => seat !== event.actorAssignments?.[index])
+          holdersNow.some(
+            (seat, index) => seat !== event.actorAssignments?.[index],
+          )
         ) {
           return false
         }
@@ -264,7 +278,10 @@ function declarationAssignmentsFeasible(
 }
 
 function submittedDeclarationFeasible(
-  event: Extract<CompiledConstraints['events'][number], { kind: 'declaration' }>,
+  event: Extract<
+    CompiledConstraints['events'][number],
+    { kind: 'declaration' }
+  >,
   holdersNow: readonly number[],
   counts: readonly number[],
 ): boolean {
