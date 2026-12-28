@@ -38,6 +38,7 @@ import { playMatch } from './checks/strength.ts'
 import type { MatchReport } from './checks/strength.ts'
 import { schemaFailures, splitFailures } from './checks/tables.ts'
 import { timingReport } from './checks/timing.ts'
+import { runTacticalProfile } from './checks/tactical.ts'
 import {
   dealStreamTape,
   independenceFailures,
@@ -81,7 +82,7 @@ interface CheckResult {
 const TRUNCATION_LIMIT = 0.01
 
 /** Checks that belong to later phases. Listed so they never look passed. */
-const LATER = [['Scenario reachability and estimates', 5]] as const
+const LATER = [['Extended tactical release workload', 6]] as const
 
 async function main(): Promise<number> {
   const { values } = parseArgs({
@@ -354,6 +355,9 @@ async function main(): Promise<number> {
       return { failures, detail }
     })
     await check('Memory behaviour', async () => memoryFailures(TEST_SEED))
+    await check('Scenario reachability and estimates', async () =>
+      runTacticalProfile(name as 'smoke' | 'standard', TEST_SEED),
+    )
   } finally {
     rmSync(work, { recursive: true, force: true })
   }

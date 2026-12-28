@@ -65,6 +65,9 @@ export async function* loadTrainingExamples(
   selection: Selection,
 ): AsyncGenerator<TrainingExample> {
   const provenance = selection.provenance ?? ['natural']
+  if (selection.split === 'tactical_holdout') {
+    return
+  }
   for (let shard = 0; shard < shardCountOf(directory); shard += 1) {
     const behaviors = gameReader(directory, 'behavior', shard)
     const labels = gameReader(directory, 'labels', shard)
@@ -88,6 +91,7 @@ export async function* loadTrainingExamples(
           throw new SchemaError('tables do not cover the same decisions')
         }
         if (
+          game.split === 'tactical_holdout' ||
           game.split !== selection.split ||
           !provenance.includes(game.provenance)
         ) {

@@ -201,6 +201,9 @@ export const PLANTED_LEAKS: Readonly<Record<string, Leak>> = {
         .map(({ cardCountChanges }) => ({ cardCountChanges })),
     }),
   ),
+  'a tactical estimate': inLoader('field tacticalEstimate', () => ({
+    tacticalEstimate: 0.2,
+  })),
   'the absolute seat': {
     expect: 'text outside the allowlist',
     failures: ([{ tables }]) =>

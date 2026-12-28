@@ -6,9 +6,9 @@
  * uncertainty comes from continuation replicates. Truncated rollouts are
  * censored. No action is labelled optimal.
  *
- * Each compared action is a single legal action followed by the recorded
- * continuation policy. A later declaration is completed by that policy, not
- * by a separately searched declaration strategy.
+ * Single-action evaluation applies one legal action and then the continuation
+ * policy. A declaration plan applies START_DECLARATION, an authorized set
+ * choice and an authorized assignment before that policy continues.
  */
 import {
   applyAction,
@@ -18,7 +18,7 @@ import {
   isGameFinished,
 } from '@literature/game-engine'
 import type { GameState } from '@literature/game-engine'
-import type { CardId, PlayerId } from '@literature/game-engine/client'
+import type { CardId, PlayerId, SetId } from '@literature/game-engine/client'
 import { hasLegalAction } from '../agents/legal.ts'
 import type { AgentAction, Policy, PolicyMemory } from '../agents/types.ts'
 import { candidateSeats } from '../record/actors.ts'
@@ -26,8 +26,18 @@ import { projectPrivate, projectPublic } from '../record/project.ts'
 import { SEATS } from '../runner/game.ts'
 import { policyObservation } from '../runner/observation.ts'
 import { createStream } from '../rng/streams.ts'
+import {
+  chooseDeclarationSet,
+  planDeclarationAssignment,
+} from './declaration.ts'
+import type { DeclarationPlan } from './declaration.ts'
 import type { SampledWorld } from './information.ts'
+import { ESTIMATOR_VERSION, estimateClusteredComparison } from './stats.ts'
+import type { ComparisonClass, PairedReplicate } from './stats.ts'
 import { replayAuthorized } from './verify.ts'
+
+export type EvaluationScope =
+  'single_action_then_policy' | 'declaration_plan_then_policy'
 
 export interface CounterfactualBudget {
   readonly masterSeed: string
@@ -53,31 +63,38 @@ export interface ComparisonEstimate {
   readonly meanDifference: number | null
   readonly interval: readonly [number, number] | null
   readonly conservativeInterval: readonly [number, number] | null
-  readonly classification:
-    'supported' | 'harmful' | 'ambiguous' | 'inconclusive'
+  readonly classification: ComparisonClass
   readonly reason: string | null
+  readonly estimatorVersion: typeof ESTIMATOR_VERSION
 }
 
 export interface CounterfactualReport {
   readonly status: 'ok' | 'unsupported' | 'inconclusive'
   readonly reason: string | null
   readonly policyId: string
-  readonly evaluationScope: 'single_action_then_policy'
+  readonly evaluationScope: EvaluationScope
+  readonly candidateSelection: 'predeclared_authorized'
+  readonly estimatorVersion: typeof ESTIMATOR_VERSION
   readonly worlds: number
+  readonly worldWeight: number | null
+  readonly replicates: number
   readonly continuations: number
   readonly truncated: number
   readonly exhaustive: boolean
   readonly stochastic: true
   readonly samplingUncertainty: false
+  readonly declarationPlan: DeclarationPlan | null
   readonly actions: readonly ActionEstimate[]
   readonly comparisons: readonly ComparisonEstimate[]
   readonly elapsedMs: number
 }
 
-const MARGIN = 0.02
-
 function teamOf(playerId: PlayerId): 'A' | 'B' {
   return playerId[0] === 'A' ? 'A' : 'B'
+}
+
+function mean(values: readonly number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length
 }
 
 function command(
@@ -216,26 +233,128 @@ function continueGame(input: {
   return { winner: null, truncated: true }
 }
 
-function meanInterval(
-  values: readonly number[],
-): readonly [number, number] | null {
-  if (values.length < 8) return null
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const variance =
-    values.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
-    Math.max(1, values.length - 1)
-  const half = 1.96 * Math.sqrt(variance / values.length)
-  return [mean - half, mean + half]
+function recordAction(
+  state: GameState,
+  memories: Record<
+    string,
+    {
+      publicEvents: PolicyMemory['publicEvents'][number][]
+      ownEvents: PolicyMemory['ownEvents'][number][]
+    }
+  >,
+  actorId: PlayerId,
+  action: AgentAction,
+  step: number,
+): GameState | null {
+  const before = getPublicState(state)
+  const applied = applyAction(
+    state,
+    command(state, { kind: 'player', playerId: actorId }, action, step),
+    {
+      nowMs: state.lastAcceptedAtMs,
+      randomWords: [0, 1, 2, 3, 4, 5, 6, 7],
+    },
+  )
+  if (!applied.ok) return null
+  const projected = projectPublic(
+    before,
+    getPublicState(applied.state),
+    applied.state.lastAcceptedAtMs,
+  )
+  for (const seat of SEATS) {
+    memories[seat.playerId].publicEvents.push({
+      eventIndex: projected.eventIndex,
+      event: projected.event,
+      cardCountChanges: projected.cardCountChanges,
+    })
+  }
+  const priv = projectPrivate(before, {
+    actionId: `c${step}`,
+    expectedPhaseId: before.phase.phaseId,
+    actor: { kind: 'player', playerId: actorId },
+    action,
+  })
+  if (priv) {
+    memories[actorId].ownEvents.push({
+      afterEventIndex: applied.state.revision,
+      event: priv,
+    })
+  }
+  return applied.state
 }
 
-function conservativeBounds(
-  diffs: readonly number[],
-  truncatedPairs: number,
-): readonly [number, number] | null {
-  const total = diffs.length + truncatedPairs
-  if (total === 0) return null
-  const sum = diffs.reduce((value, diff) => value + diff, 0)
-  return [(sum - truncatedPairs) / total, (sum + truncatedPairs) / total]
+function applyEvaluatedAction(input: {
+  readonly state: GameState
+  readonly memories: Record<string, PolicyMemory>
+  readonly actorId: PlayerId
+  readonly action: AgentAction
+  readonly scope: EvaluationScope
+  readonly preferredSet?: SetId
+}): {
+  readonly state: GameState | null
+  readonly memories: Record<string, PolicyMemory>
+  readonly plan: DeclarationPlan | null
+} {
+  const memories = Object.fromEntries(
+    Object.entries(input.memories).map(([seat, memory]) => [
+      seat,
+      cloneMemory(memory),
+    ]),
+  ) as Record<
+    string,
+    {
+      publicEvents: PolicyMemory['publicEvents'][number][]
+      ownEvents: PolicyMemory['ownEvents'][number][]
+    }
+  >
+  let state = recordAction(
+    input.state,
+    memories,
+    input.actorId,
+    input.action,
+    0,
+  )
+  if (!state) return { state: null, memories, plan: null }
+  if (
+    input.scope !== 'declaration_plan_then_policy' ||
+    input.action.type !== 'START_DECLARATION'
+  ) {
+    return { state, memories, plan: null }
+  }
+  const afterStart = getPlayerObservation(
+    state,
+    input.actorId,
+    state.lastAcceptedAtMs,
+  )
+  const setId = chooseDeclarationSet(
+    afterStart,
+    memories[input.actorId],
+    input.preferredSet,
+  )
+  if (setId === null) return { state: null, memories, plan: null }
+  state = recordAction(
+    state,
+    memories,
+    input.actorId,
+    { type: 'SELECT_SET', setId },
+    1,
+  )
+  if (!state) return { state: null, memories, plan: null }
+  const afterSet = getPlayerObservation(
+    state,
+    input.actorId,
+    state.lastAcceptedAtMs,
+  )
+  const plan = planDeclarationAssignment(afterSet, memories[input.actorId])
+  if (!plan) return { state: null, memories, plan: null }
+  state = recordAction(
+    state,
+    memories,
+    input.actorId,
+    { type: 'SUBMIT_DECLARATION', assignments: plan.assignments },
+    2,
+  )
+  return { state, memories, plan }
 }
 
 export function evaluateCounterfactual(input: {
@@ -250,8 +369,11 @@ export function evaluateCounterfactual(input: {
   readonly policies: Readonly<Record<string, Policy>>
   readonly policyId: string
   readonly budget: CounterfactualBudget
+  readonly evaluationScope?: EvaluationScope
+  readonly preferredSet?: SetId
 }): CounterfactualReport {
   const started = Date.now()
+  const scope = input.evaluationScope ?? 'single_action_then_policy'
   const empty = (
     status: CounterfactualReport['status'],
     reason: string,
@@ -259,13 +381,18 @@ export function evaluateCounterfactual(input: {
     status,
     reason,
     policyId: input.policyId,
-    evaluationScope: 'single_action_then_policy',
+    evaluationScope: scope,
+    candidateSelection: 'predeclared_authorized',
+    estimatorVersion: ESTIMATOR_VERSION,
     worlds: input.worlds.length,
+    worldWeight: input.worlds.length === 0 ? null : 1 / input.worlds.length,
+    replicates: input.budget.replicates,
     continuations: 0,
     truncated: 0,
     exhaustive: false,
     stochastic: true,
     samplingUncertainty: false,
+    declarationPlan: null,
     actions: [],
     comparisons: [],
     elapsedMs: Date.now() - started,
@@ -289,6 +416,7 @@ export function evaluateCounterfactual(input: {
 
   let continuations = 0
   let truncated = 0
+  let recordedPlan: DeclarationPlan | null = null
   const actorTeam = teamOf(input.actorId)
 
   for (const world of input.worlds) {
@@ -324,22 +452,17 @@ export function evaluateCounterfactual(input: {
         replicate < input.budget.replicates;
         replicate += 1
       ) {
-        const before = getPublicState(replayed.state)
-        const applied = applyAction(
-          replayed.state,
-          command(
-            replayed.state,
-            { kind: 'player', playerId: input.actorId },
-            action,
-            0,
-          ),
-          {
-            nowMs: replayed.state.lastAcceptedAtMs,
-            randomWords: [0, 1, 2, 3, 4, 5, 6, 7],
-          },
-        )
         continuations += 1
-        if (!applied.ok) {
+        const applied = applyEvaluatedAction({
+          state: replayed.state,
+          memories,
+          actorId: input.actorId,
+          action,
+          scope,
+          preferredSet: input.preferredSet,
+        })
+        if (applied.plan && !recordedPlan) recordedPlan = applied.plan
+        if (!applied.state) {
           outcomes.get(JSON.stringify(action))?.push({
             winner: null,
             truncated: true,
@@ -347,45 +470,9 @@ export function evaluateCounterfactual(input: {
           truncated += 1
           continue
         }
-        const nextMemories = Object.fromEntries(
-          Object.entries(memories).map(([seat, memory]) => [
-            seat,
-            cloneMemory(memory),
-          ]),
-        ) as Record<
-          string,
-          {
-            publicEvents: PolicyMemory['publicEvents'][number][]
-            ownEvents: PolicyMemory['ownEvents'][number][]
-          }
-        >
-        const projected = projectPublic(
-          before,
-          getPublicState(applied.state),
-          applied.state.lastAcceptedAtMs,
-        )
-        for (const seat of SEATS) {
-          nextMemories[seat.playerId].publicEvents.push({
-            eventIndex: projected.eventIndex,
-            event: projected.event,
-            cardCountChanges: projected.cardCountChanges,
-          })
-        }
-        const priv = projectPrivate(before, {
-          actionId: 'c0',
-          expectedPhaseId: before.phase.phaseId,
-          actor: { kind: 'player', playerId: input.actorId },
-          action,
-        })
-        if (priv) {
-          nextMemories[input.actorId].ownEvents.push({
-            afterEventIndex: applied.state.revision,
-            event: priv,
-          })
-        }
         const result = continueGame({
           state: applied.state,
-          memories: nextMemories,
+          memories: applied.memories,
           policies: input.policies,
           masterSeed: input.budget.masterSeed,
           corpus: input.budget.corpus,
@@ -400,14 +487,37 @@ export function evaluateCounterfactual(input: {
 
   const estimates: ActionEstimate[] = actions.map((action) => {
     const rows = outcomes.get(JSON.stringify(action)) ?? []
-    const finished = rows.filter((row) => !row.truncated)
-    const wins = finished.filter((row) => row.winner === actorTeam).length
+    const stride = input.budget.replicates
+    const worldRates: number[] = []
+    let finished = 0
+    let truncatedCount = 0
+    let wins = 0
+    for (
+      let worldIndex = 0;
+      worldIndex < input.worlds.length;
+      worldIndex += 1
+    ) {
+      const worldRows = rows.slice(
+        worldIndex * stride,
+        (worldIndex + 1) * stride,
+      )
+      const worldFinished = worldRows.filter((row) => !row.truncated)
+      truncatedCount += worldRows.length - worldFinished.length
+      finished += worldFinished.length
+      const worldWins = worldFinished.filter(
+        (row) => row.winner === actorTeam,
+      ).length
+      wins += worldWins
+      if (worldFinished.length > 0) {
+        worldRates.push(worldWins / worldFinished.length)
+      }
+    }
     return {
       action,
-      finished: finished.length,
-      truncated: rows.length - finished.length,
+      finished,
+      truncated: truncatedCount,
       wins,
-      winRate: finished.length === 0 ? null : wins / finished.length,
+      winRate: worldRates.length === 0 ? null : mean(worldRates),
     }
   })
 
@@ -415,57 +525,47 @@ export function evaluateCounterfactual(input: {
     (candidate) => {
       const baseRows = outcomes.get(JSON.stringify(input.baseline)) ?? []
       const candRows = outcomes.get(JSON.stringify(candidate)) ?? []
-      const diffs: number[] = []
-      let truncatedPairs = 0
-      for (let index = 0; index < baseRows.length; index += 1) {
-        const left = baseRows[index]
-        const right = candRows[index]
-        if (!left || !right || left.truncated || right.truncated) {
-          truncatedPairs += 1
-          continue
-        }
-        const leftWin = left.winner === actorTeam ? 1 : 0
-        const rightWin = right.winner === actorTeam ? 1 : 0
-        diffs.push(rightWin - leftWin)
-      }
-      const truncationRate = truncatedPairs / Math.max(1, baseRows.length)
-      const bounds = conservativeBounds(diffs, truncatedPairs)
-      const finishedInterval = meanInterval(diffs)
-      const mean =
-        diffs.length === 0
-          ? null
-          : diffs.reduce((sum, value) => sum + value, 0) / diffs.length
-      if (diffs.length < 8 || truncationRate > 0.2 || !bounds) {
-        return {
-          candidate,
-          baseline: input.baseline,
-          pairedFinished: diffs.length,
-          truncatedPairs,
-          meanDifference: mean,
-          interval: finishedInterval,
-          conservativeInterval: bounds,
-          classification: 'inconclusive',
-          reason:
-            truncationRate > 0.2
-              ? 'truncation prevents a reliable comparison'
-              : 'too few finished paired continuations',
+      const pairs: PairedReplicate[] = []
+      const stride = input.budget.replicates
+      for (
+        let worldIndex = 0;
+        worldIndex < input.worlds.length;
+        worldIndex += 1
+      ) {
+        for (let replicate = 0; replicate < stride; replicate += 1) {
+          const index = worldIndex * stride + replicate
+          const left = baseRows[index]
+          const right = candRows[index]
+          if (!left || !right || left.truncated || right.truncated) {
+            pairs.push({ worldIndex, replicate, difference: null })
+            continue
+          }
+          const leftWin = left.winner === actorTeam ? 1 : 0
+          const rightWin = right.winner === actorTeam ? 1 : 0
+          pairs.push({
+            worldIndex,
+            replicate,
+            difference: rightWin - leftWin,
+          })
         }
       }
-      let classification: ComparisonEstimate['classification'] = 'ambiguous'
-      const decisionInterval = truncatedPairs > 0 ? bounds : finishedInterval
-      if (!decisionInterval) classification = 'inconclusive'
-      else if (decisionInterval[0] > MARGIN) classification = 'supported'
-      else if (decisionInterval[1] < -MARGIN) classification = 'harmful'
+      const estimate = estimateClusteredComparison({
+        worlds: input.worlds.length,
+        replicates: input.budget.replicates,
+        pairs,
+        candidateCount: input.candidates.length,
+      })
       return {
         candidate,
         baseline: input.baseline,
-        pairedFinished: diffs.length,
-        truncatedPairs,
-        meanDifference: mean,
-        interval: finishedInterval,
-        conservativeInterval: bounds,
-        classification,
-        reason: null,
+        pairedFinished: estimate.pairedFinished,
+        truncatedPairs: estimate.truncatedPairs,
+        meanDifference: estimate.meanDifference,
+        interval: estimate.interval,
+        conservativeInterval: estimate.conservativeInterval,
+        classification: estimate.classification,
+        reason: estimate.reason,
+        estimatorVersion: estimate.estimatorVersion,
       }
     },
   )
@@ -474,13 +574,18 @@ export function evaluateCounterfactual(input: {
     status: 'ok',
     reason: null,
     policyId: input.policyId,
-    evaluationScope: 'single_action_then_policy',
+    evaluationScope: scope,
+    candidateSelection: 'predeclared_authorized',
+    estimatorVersion: ESTIMATOR_VERSION,
     worlds: input.worlds.length,
+    worldWeight: 1 / input.worlds.length,
+    replicates: input.budget.replicates,
     continuations,
     truncated,
     exhaustive: true,
     stochastic: true,
     samplingUncertainty: false,
+    declarationPlan: recordedPlan,
     actions: estimates,
     comparisons,
     elapsedMs: Date.now() - started,

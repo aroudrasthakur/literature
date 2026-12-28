@@ -151,6 +151,14 @@ function actorAssignment(
       entry.event.kind === 'own_declaration' && entry.event.setId === setId,
   )
   if (!found || found.event.kind !== 'own_declaration') {
+    const timedOut = memory.publicEvents.some(
+      (entry) =>
+        entry.event.kind === 'declaration_result' &&
+        entry.event.declarerId === actorId &&
+        entry.event.setId === setId &&
+        entry.event.outcome === 'assignment_timeout',
+    )
+    if (timedOut) return null
     throw new Error('Actor declaration is missing from authorized memory')
   }
   const owners = Array<number>(6).fill(-1)

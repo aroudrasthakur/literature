@@ -1,0 +1,148 @@
+{
+  "failures": [],
+  "detail": {
+    "budget": {
+      "games": 4,
+      "positions": 4,
+      "maxWorlds": 64,
+      "replicates": 2,
+      "transitionLimit": 60
+    },
+    "classifications": {
+      "supported": 0,
+      "harmful": 1,
+      "ambiguous": 2,
+      "inconclusive": 0,
+      "unsupported": 6
+    },
+    "unsupportedReasons": {
+      "search time budget exceeded": 6
+    },
+    "concepts": [
+      "opponent_collection",
+      "possible_sacrifice",
+      "teammate_opportunity",
+      "opponent_threat"
+    ],
+    "compileMs": 5,
+    "sampled": 9,
+    "reused": 0,
+    "skippedCheap": 0,
+    "cacheHits": 0,
+    "cacheMisses": 9,
+    "rows": 3,
+    "experimentalRows": [
+      {
+        "schemaVersion": "literature-tactical/1",
+        "estimateId": "6ccddad89a06b0e50000000000000092",
+        "gameId": "6ccddad89a06b0e5d7d3cd8d10cdbf83",
+        "decisionId": "6ccddad89a06b0e5d7d3cd8d00000092",
+        "stepIndex": 146,
+        "actorId": "B3",
+        "concept": "opponent_collection",
+        "baseline": {
+          "type": "START_DECLARATION"
+        },
+        "candidate": {
+          "type": "REQUEST_CARD",
+          "cardId": "C:J",
+          "targetId": "A1"
+        },
+        "evaluationScope": "declaration_plan_then_policy",
+        "conditioning": "information_set",
+        "worlds": 4,
+        "worldWeight": 0.25,
+        "continuationPolicyId": "heuristic-balanced/1/4c55be1d",
+        "replicates": 2,
+        "meanDifference": 0,
+        "interval": [-0.5667394838818689, 0.5667394838818689],
+        "conservativeInterval": [0, 0],
+        "truncatedPairs": 0,
+        "pairedFinished": 8,
+        "classification": "ambiguous",
+        "estimatorVersion": "clustered-paired/1",
+        "experimental": true,
+        "policyTarget": false,
+        "provenance": "natural",
+        "dealGroupId": "b83c940f192ccacdbe343f37190bee14"
+      },
+      {
+        "schemaVersion": "literature-tactical/1",
+        "estimateId": "0fdec2a4d7b8cf1d000000000000008a",
+        "gameId": "0fdec2a4d7b8cf1df3531931def5cb0a",
+        "decisionId": "0fdec2a4d7b8cf1df35319310000008a",
+        "stepIndex": 138,
+        "actorId": "A1",
+        "concept": "opponent_collection",
+        "baseline": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:K",
+          "targetId": "B2"
+        },
+        "candidate": {
+          "type": "START_DECLARATION"
+        },
+        "evaluationScope": "declaration_plan_then_policy",
+        "conditioning": "information_set",
+        "worlds": 4,
+        "worldWeight": 0.25,
+        "continuationPolicyId": "heuristic-balanced/1/4c55be1d",
+        "replicates": 2,
+        "meanDifference": -0.5,
+        "interval": [-1.066739483881869, 0.0667394838818689],
+        "conservativeInterval": [-0.5, -0.5],
+        "truncatedPairs": 0,
+        "pairedFinished": 8,
+        "classification": "ambiguous",
+        "estimatorVersion": "clustered-paired/1",
+        "experimental": true,
+        "policyTarget": false,
+        "provenance": "natural",
+        "dealGroupId": "98edf20349a31cba6209071745d7251e"
+      },
+      {
+        "schemaVersion": "literature-tactical/1",
+        "estimateId": "1c1f2785705d1682000000000000006f",
+        "gameId": "1c1f2785705d1682af5d647adaf6271e",
+        "decisionId": "1c1f2785705d1682af5d647a0000006f",
+        "stepIndex": 111,
+        "actorId": "A3",
+        "concept": "opponent_collection",
+        "baseline": {
+          "type": "START_DECLARATION"
+        },
+        "candidate": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:5",
+          "targetId": "B1"
+        },
+        "evaluationScope": "declaration_plan_then_policy",
+        "conditioning": "information_set",
+        "worlds": 55,
+        "worldWeight": 0.01818181818181818,
+        "continuationPolicyId": "heuristic-balanced/1/4c55be1d",
+        "replicates": 2,
+        "meanDifference": -0.18181818181818182,
+        "interval": [-0.3017476163211683, -0.06188874731519532],
+        "conservativeInterval": [-0.18181818181818182, -0.18181818181818182],
+        "truncatedPairs": 0,
+        "pairedFinished": 110,
+        "classification": "harmful",
+        "estimatorVersion": "clustered-paired/1",
+        "experimental": true,
+        "policyTarget": false,
+        "provenance": "natural",
+        "dealGroupId": "8690399fc56435e0352e3c76205c9cfd"
+      }
+    ],
+    "holdoutSplit": "tactical_holdout",
+    "elapsedMs": 132027,
+    "extended": {
+      "games": 40,
+      "positions": 40,
+      "maxWorlds": 64,
+      "replicates": 4,
+      "note": "Designed only. Not executed as a release-scale workload."
+    }
+  }
+}

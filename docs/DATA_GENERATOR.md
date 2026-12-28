@@ -1,8 +1,8 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.7 (Phase 4 repaired)  
+**Version:** 0.8 (Phase 5)  
 **Date:** 2026-12-27  
-**Status:** Phases 1 to 4 implemented, including the stage 5.0 repairs. Scenario generation is later work. The repaired baseline is in [benchmark/phase-4-baseline.md](../benchmark/phase-4-baseline.md).  
+**Status:** Phases 1 to 5 implemented for restricted rating-100 tactical evaluation. The repaired Phase 4 baseline is in [benchmark/phase-4-baseline.md](../benchmark/phase-4-baseline.md). Production generation still needs an agreed training contract.  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -346,14 +346,16 @@ A scenario is accepted only if its command history replays from initialization, 
 
 ### 9.2 Possible is not beneficial
 
-| Tag                   | Requirement                                                                                                           |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `possible_sacrifice`  | A legal incorrect declaration would hand the turn to a teammate without giving opponents a fifth point                |
-| `supported_sacrifice` | The information-set estimate favours it over the best tested alternative, with a confidence interval above the margin |
-| `harmful_sacrifice`   | The information-set estimate is against it, with an interval below the margin                                         |
-| `ambiguous_sacrifice` | The interval overlaps the margin                                                                                      |
+| Tag                   | Requirement                                                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `possible_sacrifice`  | A legal incorrect declaration would not give the opponents a fifth point. Under the current rules the declarer keeps the turn if cards remain. |
+| `supported_sacrifice` | The information-set estimate favours it over the best tested alternative, with a confidence interval above the margin                          |
+| `harmful_sacrifice`   | The information-set estimate is against it, with an interval below the margin                                                                  |
+| `ambiguous_sacrifice` | The interval overlaps the margin                                                                                                               |
 
-Default margin: 2 percentage points of win rate, with a 95% interval on paired rollouts.
+Default margin: 2 percentage points of win rate. A result whose interval stays inside the margin is ambiguous. A result below +2 is not automatically harmful.
+
+The V1 estimator is `clustered-paired/1`. Compatible deals are equally weighted. Continuation replicates on the same deal are not extra ownership samples. Exhaustive enumeration removes deal-sampling uncertainty. Identical outcomes from a few stochastic replicates do not prove certainty: a zero observed variance is replaced by the floor `1/(R+1)`. Intervals use a Student-t critical value. Multiple candidates use a Bonferroni correction. A comparison with fewer than 8 finished pairs is inconclusive. Truncated continuations are censored with world-equal bounds, then widened by the continuation uncertainty. The practical margin remains 2 percentage points.
 
 ### 9.3 Two kinds of estimate
 
@@ -371,6 +373,8 @@ Limits to record with every estimate:
 - An action that succeeds in the actual hidden state is not thereby a good decision, and no action is labelled optimal.
 
 Restricted V1 tactical evaluation accepts rating 100 only, opening-deal sampling, and selected positions whose enumeration completed. Incomplete enumeration and ambiguous private histories stay ineligible for counterfactual tactical labels. Those positions may still be used for ordinary authorized gameplay training. Early and middle-game coverage remains limited.
+
+A single `START_DECLARATION` is not a complete declaration strategy. When a declaration is evaluated as a plan, set selection and ownership assignment use only the actor's authorized observation and memory. Sampled hidden ownership is not consulted. Under the current rules the declarer keeps the turn after a declaration if cards remain, so a sacrifice that depends on handing the turn to a teammate is not a legal consequence.
 
 Possible later improvements, not implemented in V1: Markov chain Monte Carlo over deals, sequential importance sampling, and additional constraint solvers. Unsupported positions must not be filled with an approximate belief of zero or with a full-memory estimate.
 

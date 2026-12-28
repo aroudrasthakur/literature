@@ -2,7 +2,7 @@
 
 Offline, deterministic Literature games for the synthetic dataset. The game engine is the only authority on rules. Design: [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md).
 
-Phases 1 to 4 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, and the actor loader. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The repaired generator version is `0.4.1`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines.
+Phases 1 to 5 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, the actor loader, scenario mining, information-set sampling and restricted tactical evaluation. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The repaired generator version is `0.4.1`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines. Tactical estimates use `clustered-paired/1` and stay in the restricted `literature-tactical/1` sidecar.
 
 ## Commands
 
@@ -71,6 +71,8 @@ for await (const { input, targets } of loadTrainingExamples(directory, {
 - Seats are relative: 0 is the acting seat, and 1 to 5 follow in table order.
 - Only natural games are returned unless `provenance` says otherwise.
 - Decisions made with privileged information are never returned.
+- `tactical_holdout` games are never returned, even if that split is requested.
+- Tactical estimates are not actor features.
 - Waits are returned only with `includeWaits`, and have no target action.
 - `targets.outcome` is `censored` for a truncated game.
 - `loadActorInputs` reads the `actor/` folder alone.

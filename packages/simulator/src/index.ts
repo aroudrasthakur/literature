@@ -60,6 +60,7 @@ export { collectVersions } from './version.ts'
 export { detectAll } from './scenarios/detectors.ts'
 export {
   coverageGaps,
+  decisionMemory,
   mineReplay,
   summarizeMining,
 } from './scenarios/mining.ts'
@@ -70,7 +71,11 @@ export {
   wordsForHands,
 } from './scenarios/deal.ts'
 export { applyScript } from './scenarios/script.ts'
-export { branchGame, restoreState } from './scenarios/branch.ts'
+export {
+  branchGame,
+  legalAlternatives,
+  restoreState,
+} from './scenarios/branch.ts'
 export {
   reconstructSeatMemory,
   sampleInformationSet,
@@ -78,3 +83,30 @@ export {
   verifyWorld,
 } from './scenarios/information.ts'
 export { evaluateCounterfactual } from './scenarios/counterfactual.ts'
+export {
+  cheapAuthorizedFilter,
+  continuationBlock,
+  InformationSetCache,
+} from './scenarios/cache.ts'
+export {
+  chooseDeclarationSet,
+  planDeclarationAssignment,
+} from './scenarios/declaration.ts'
+export {
+  censoringBounds,
+  ESTIMATOR_VERSION,
+  estimateClusteredComparison,
+  PRACTICAL_MARGIN,
+} from './scenarios/stats.ts'
+export {
+  checkEstimateRow,
+  checkLineageRow,
+  estimateIdOf,
+  sidecarBytes,
+  TACTICAL_SCHEMA,
+} from './scenarios/sidecar.ts'
+export {
+  holdoutIsolationFailures,
+  HOLDOUT_CORPUS,
+  playHoldoutGame,
+} from './scenarios/holdout.ts'

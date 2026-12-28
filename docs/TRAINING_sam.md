@@ -74,6 +74,8 @@ An action chosen with full memory is not a demonstration for a low-memory agent.
 - Targeted scenarios, authored deals and branches support curricula and controlled experiments.
 - Keep `actual_state` rollout results out of training targets for decisions. They reflect cards the player could not see.
 - The tactical holdout is never used for training, tuning or threshold selection.
+- The training loader refuses `tactical_holdout` and never joins `literature-tactical/1` rows into actor inputs.
+- Experimental, unsupported, inconclusive and `actual_state` tactical rows are not policy targets.
 
 ## 5. Memory and difficulty
 

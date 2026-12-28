@@ -85,7 +85,11 @@ export function branchGame(
   const childGameId = sha256Hex(
     `literature-branch/1|${parent.gameId}|${stepIndex}|${canonicalJson(action)}`,
   ).slice(0, 32)
-  const game = playGame(request, {
+  const childRequest = {
+    ...request,
+    config: { ...request.config, corpus: parent.seeds.corpus },
+  }
+  const game = playGame(childRequest, {
     ...options,
     authored: {
       randomWords: parent.init.randomWords,

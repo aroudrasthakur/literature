@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.6 (Phase 4 repaired)  
+**Version:** 0.7 (Phase 5)  
 **Date:** 2026-12-27  
-**Status:** All seven tables, the actor loader, dispositions and adaptive memory snapshots are implemented, including the stage 5.0 repairs. Production generation still needs an agreed training contract.  
+**Status:** All seven `literature-dataset/2` tables remain in place. Tactical estimates live in the restricted `literature-tactical/1` sidecar. Production generation still needs an agreed training contract.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -287,6 +287,8 @@ Each tactical concept needs positive, negative and ambiguous examples:
 
 A tag states only what was established. `possible_sacrifice` is a structural pattern. `supported_sacrifice` requires the information-set evidence defined in [DATA_GENERATOR.md](DATA_GENERATOR.md) section 9. No record is labelled optimal.
 
+Tactical estimates are stored in a restricted `literature-tactical/1` sidecar, not in actor inputs and not as extra `literature-dataset/2` fields. Each row records the decision, concept, baseline and candidate, evaluation scope, conditioning regime, world count and weights, continuation policy, replicate counts, outcome estimate, uncertainty bounds, truncation, classification, estimator version, and lineage. Unsupported, inconclusive, ambiguous, experimental and `actual_state` rows are not policy targets. Under this ruleset an incorrect declaration does not hand the turn to a teammate: the declarer keeps the turn if cards remain.
+
 ## 9. Splits
 
 - Split by `dealGroupId`, never by game or decision. **Approved.**
@@ -361,4 +363,6 @@ Generated data is never committed to Git.
 - No deal group or deal fingerprint crosses a split.
 - Truncated games are marked and carry no outcome targets.
 - Coverage is reported per tag, provenance, policy and phase.
+- Tactical estimates stay in the restricted sidecar and out of actor inputs.
+- The tactical holdout shares no deal group or fingerprint with training data.
 - All release gates pass before training starts.

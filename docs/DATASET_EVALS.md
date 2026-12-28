@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.6 (Phase 4 repaired)  
+**Version:** 0.7 (Phase 5)  
 **Date:** 2026-12-27  
-**Status:** Phase 1 to 4 checks are implemented, including the stage 5.0 isolation and memory repairs. Scenario checks remain later work and report as not run.  
+**Status:** Phase 1 to 5 checks are implemented. Tactical smoke and standard profiles use bounded counterfactual budgets. Extended tactical coverage is designed and is not a release-scale run.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -171,6 +171,8 @@ Train the same model with and without the targeted data. Compare log loss, Brier
 | Extended | Before a dataset release      | The release itself, full statistics, scenario coverage and performance   |
 
 Game counts are a **Default**. Smoke and standard exist; their counts are in `evals/dataset/configurations`. Extended arrives in Phase 6.
+
+Tactical smoke evaluates at most 4 positions from 4 games, with at most 64 worlds and 2 replicates. Tactical standard evaluates at most 8 positions from 8 games, with the same world cap. The sampler budget is 20 seconds and 2,000,000 nodes. The extended tactical design is 40 positions, 64 worlds and 4 replicates, and is not executed as a release-scale workload. These runs are not production annotation. Experimental sidecar rows stay out of approved training targets.
 
 The isolation audit uses every policy and a 10% waiting rate, so that votes, timeouts and truncated games are included. Accepted swaps are reported by phase.
 

@@ -272,7 +272,10 @@ export function deriveTables(
     {
       ...base,
       dealGroupId: replay.dealGroupId,
-      split: splitOf(replay.dealGroupId, splitSalt),
+      split:
+        replay.seeds.corpus === 'tactical-holdout'
+          ? 'tactical_holdout'
+          : splitOf(replay.dealGroupId, splitSalt),
       provenance: replay.provenance,
       tags: replay.tags,
       roster,
