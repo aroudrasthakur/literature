@@ -90,6 +90,16 @@ async function main(): Promise<number> {
         Object.entries(flags).filter(([, value]) => value !== undefined),
       ),
     })
+    if (
+      values.difficulty !== undefined &&
+      config.rosterMix.some(
+        (rule) =>
+          rule.difficulty !== undefined ||
+          ('teamRatings' in rule && rule.teamRatings !== undefined),
+      )
+    ) {
+      throw new Error('--difficulty cannot be combined with a roster rating')
+    }
     const started = performance.now()
     const manifest = await generateDataset({
       masterSeed: values.seed ?? newMasterSeed(),

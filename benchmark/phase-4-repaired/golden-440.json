@@ -1,0 +1,11 @@
+{
+  "games": 440,
+  "mismatches": 0,
+  "sample": [],
+  "phase3DigestMatches": 27,
+  "phase3DigestMismatches": 413,
+  "seconds": 1517.314,
+  "afterCombined": "95b36d58ce5ab197ac479e786d012fd9e48d8c73da0fa1a38ffff4385a63bf9f",
+  "beforeCombined": "95b36d58ce5ab197ac479e786d012fd9e48d8c73da0fa1a38ffff4385a63bf9f",
+  "phase3Combined": "bab1945d1dda0311c5169096c9590656d11e9915ccfe67ecaa2410310174a826"
+}

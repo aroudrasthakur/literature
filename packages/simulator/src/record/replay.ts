@@ -90,12 +90,20 @@ export type ReplayResult =
   | { readonly ok: true; readonly state: GameState }
   | { readonly ok: false; readonly failure: string }
 
+interface SeatRetention {
+  public: Set<number>
+  own: Set<number>
+  gonePublic: Set<number>
+  goneOwn: Set<number>
+}
+
 function snapshotProblem(
   row: ReplayRow,
   stepIndex: number,
   step: ReplayStep,
+  seen: Map<string, SeatRetention>,
+  privateCount: ReadonlyMap<string, number>,
 ): string | null {
-  const seen = new Map<string, { public: Set<number>; own: Set<number> }>()
   const check = (
     seatId: string,
     snapshot: ReplayStep['actorMemory'],
@@ -130,15 +138,19 @@ function snapshotProblem(
       }
     }
     if (snapshot.own !== 'all') {
+      const delivered = privateCount.get(seatId) ?? 0
       for (const [position, index] of snapshot.own.entries()) {
         if (position > 0 && index <= snapshot.own[position - 1]) {
           return `game ${row.gameId} step ${stepIndex} seat ${seatId}: private order`
         }
+        if (index >= delivered) {
+          return `game ${row.gameId} step ${stepIndex} seat ${seatId}: private entry s:${index} does not exist`
+        }
       }
+    }
+    if (snapshot.public !== 'all' && snapshot.own !== 'all') {
       const capacity = seat.capacity
-      const size =
-        (snapshot.public === 'all' ? 0 : snapshot.public.length) +
-        snapshot.own.length
+      const size = snapshot.public.length + snapshot.own.length
       if (capacity !== null && size > capacity) {
         return `game ${row.gameId} step ${stepIndex} seat ${seatId}: capacity exceeded`
       }
@@ -146,21 +158,38 @@ function snapshotProblem(
     const previous = seen.get(seatId) ?? {
       public: new Set<number>(),
       own: new Set<number>(),
+      gonePublic: new Set<number>(),
+      goneOwn: new Set<number>(),
     }
-    const currentPublic = new Set(
-      snapshot.public === 'all' ? [] : snapshot.public,
-    )
-    const currentOwn = new Set(snapshot.own === 'all' ? [] : snapshot.own)
-    if (snapshot.public !== 'all') {
-      for (const index of previous.public) {
-        if (!currentPublic.has(index)) {
-          // disappeared; remember it cannot return
-        }
+    if (snapshot.public === 'all' || snapshot.own === 'all') {
+      seen.set(seatId, previous)
+      return null
+    }
+    const currentPublic = new Set(snapshot.public)
+    const currentOwn = new Set(snapshot.own)
+    for (const index of currentPublic) {
+      if (previous.gonePublic.has(index)) {
+        return `game ${row.gameId} step ${stepIndex} seat ${seatId}: returned entry p:${index}`
       }
     }
+    for (const index of currentOwn) {
+      if (previous.goneOwn.has(index)) {
+        return `game ${row.gameId} step ${stepIndex} seat ${seatId}: returned entry s:${index}`
+      }
+    }
+    const gonePublic = new Set(previous.gonePublic)
+    const goneOwn = new Set(previous.goneOwn)
+    for (const index of previous.public) {
+      if (!currentPublic.has(index)) gonePublic.add(index)
+    }
+    for (const index of previous.own) {
+      if (!currentOwn.has(index)) goneOwn.add(index)
+    }
     seen.set(seatId, {
-      public: new Set([...previous.public, ...currentPublic]),
-      own: new Set([...previous.own, ...currentOwn]),
+      public: currentPublic,
+      own: currentOwn,
+      gonePublic,
+      goneOwn,
     })
     return null
   }
@@ -201,6 +230,9 @@ export function verifyReplay(row: ReplayRow): ReplayResult {
     return fail('initialization consumed a different number of words')
   }
   let state = started.state
+  const retention = new Map<string, SeatRetention>()
+  const privateCount = new Map<string, number>()
+  for (const seat of row.init.seats) privateCount.set(seat.playerId, 1)
   for (const [index, step] of row.steps.entries()) {
     const result = applyAction(state, step.command, {
       nowMs: step.nowMs,
@@ -214,7 +246,13 @@ export function verifyReplay(row: ReplayRow): ReplayResult {
     if (step.trigger !== trigger) return fail(`step ${index}: wrong trigger`)
     const problem = turnProblem(state, step)
     if (problem) return fail(`step ${index}: ${problem}`)
-    const memoryProblem = snapshotProblem(row, index, step)
+    const memoryProblem = snapshotProblem(
+      row,
+      index,
+      step,
+      retention,
+      privateCount,
+    )
     if (memoryProblem) return fail(memoryProblem)
     const automatic =
       trigger === 'deadline' ? automaticResultOf(result.events) : null
@@ -226,6 +264,13 @@ export function verifyReplay(row: ReplayRow): ReplayResult {
       return fail(`step ${index}: invariant ${violations[0].code}`)
     }
     state = result.state
+    if (step.command.actor.kind === 'player') {
+      const action = step.command.action.type
+      if (action === 'CAST_VOTE' || action === 'SUBMIT_DECLARATION') {
+        const seatId = step.command.actor.playerId
+        privateCount.set(seatId, (privateCount.get(seatId) ?? 1) + 1)
+      }
+    }
   }
   if (stateHash(state) !== row.finalHash) return fail('final hash differs')
   const termination: Termination = isGameFinished(state)

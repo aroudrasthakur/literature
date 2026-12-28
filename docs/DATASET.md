@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.5 (Phase 4)  
+**Version:** 0.6 (Phase 4 repaired)  
 **Date:** 2026-12-27  
-**Status:** All seven tables, the actor loader, dispositions and adaptive memory snapshots are implemented. Production generation still needs an agreed training contract.  
+**Status:** All seven tables, the actor loader, dispositions and adaptive memory snapshots are implemented, including the stage 5.0 repairs. Production generation still needs an agreed training contract.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -132,6 +132,8 @@ The information available immediately before the action.
 History is stored by reference. Embedding it in every decision cost 4.9 MB per game in a probe, against 0.55 MB without it.
 
 The current public view stays available whatever is retained. A remembered event gives its content and its card count changes, not its old view, because an old view repeats the request before it.
+
+The actor loader also returns `missingLater`, and `requestsAgo` when no later public event is missing. Context comes from the remembered event's own row. A missing context field drops the inference. The loader does not search earlier rows for a forgotten phase.
 
 Rating 100 keeps every authorized event and stores `'all'`. Lower ratings store the exact retained indices used for that decision. `full-history/1` remains a Phase 3 identifier only.
 

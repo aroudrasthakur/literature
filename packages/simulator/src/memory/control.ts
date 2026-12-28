@@ -34,8 +34,13 @@ function laterMissing(
   return false
 }
 
-export function confidenceOf(rating: number, eventsAgo: number): number {
-  return Math.min(0.98, 2 ** ((-(1 - rating / 100) * eventsAgo) / 24))
+export function confidenceOf(
+  rating: number,
+  eventsAgo: number,
+  halfLife = 24,
+  cap = 0.98,
+): number {
+  return Math.min(cap, 2 ** ((-(1 - rating / 100) * eventsAgo) / halfLife))
 }
 
 interface CardClaim {
@@ -54,6 +59,10 @@ export function controlOf(
   facts: ObservationFacts,
   cursor: number,
   rating: number,
+  confidence: { readonly halfLife: number; readonly cap: number } = {
+    halfLife: 24,
+    cap: 0.98,
+  },
 ): ControlResult {
   if (facts.awardedSets.includes(setId)) {
     return { kind: 'settled', calibrated: false, covered: 6 }
@@ -72,7 +81,11 @@ export function controlOf(
   const excluded = cards.map(() => team.map(() => false))
   const excludedHard = cards.map(() => team.map(() => false))
   const excludedConfidence = cards.map(() => team.map(() => 1))
-  let teamClaim = facts.hand.some((card) => setIdOf(card) === setId)
+  const holder = cards.map(() => -1)
+  for (const card of facts.hand) {
+    const slot = cards.indexOf(CARDS.indexOf(card))
+    if (slot >= 0) holder[slot] = facts.self
+  }
 
   const ordered = [...entries].sort((left, right) => {
     const leftIndex =
@@ -93,16 +106,27 @@ export function controlOf(
     const target = seatOf(entry.event.targetId)
     const missing = laterMissing(entry.eventIndex, retainedPublic, cursor)
     const hard = !missing
-    const weight = hard ? 1 : confidenceOf(rating, cursor - entry.eventIndex)
+    const weight = hard
+      ? 1
+      : confidenceOf(
+          rating,
+          cursor - entry.eventIndex,
+          confidence.halfLife,
+          confidence.cap,
+        )
     if (entry.event.outcome === 'success') {
-      if (team.includes(requester)) teamClaim = true
+      holder[slot] = requester
       claims[slot] = {
         opponent: !team.includes(requester),
         hard,
         confidence: weight,
       }
+      excluded[slot] = team.map(() => false)
+      excludedHard[slot] = team.map(() => false)
+      excludedConfidence[slot] = team.map(() => 1)
       continue
     }
+    if (holder[slot] === requester || holder[slot] === target) holder[slot] = -1
     for (const seat of [requester, target]) {
       const teamSlot = team.indexOf(seat)
       if (teamSlot < 0) continue
@@ -114,6 +138,13 @@ export function controlOf(
       )
     }
   }
+
+  // A card still in hand is a current team holding, whatever an older claim said.
+  for (const card of facts.hand) {
+    const slot = cards.indexOf(CARDS.indexOf(card))
+    if (slot >= 0) holder[slot] = facts.self
+  }
+  const teamClaim = holder.some((seat) => seat >= 0 && team.includes(seat))
 
   for (let slot = 0; slot < cards.length; slot += 1) {
     if (claims[slot]?.opponent) continue

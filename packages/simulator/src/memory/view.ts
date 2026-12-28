@@ -47,9 +47,9 @@ function requestsAgoOf(
   return count
 }
 
+/** Context comes from this entry alone. A missing field drops the inference. */
 export function contextOf(
   entry: Evidence,
-  publicByIndex: ReadonlyMap<number, PublicEvidence>,
 ): Readonly<Record<string, string | number>> | undefined {
   if (entry.channel === 'private') {
     if (entry.event.kind === 'own_ballot') {
@@ -60,53 +60,7 @@ export function contextOf(
     }
     return undefined
   }
-  const row = publicByIndex.get(entry.eventIndex) ?? entry
-  if (row.event.kind === 'volunteered') {
-    let setId: number | undefined
-    for (let index = row.eventIndex; index >= 0; index -= 1) {
-      const earlier = publicByIndex.get(index)
-      if (earlier?.event.kind === 'set_locked') {
-        setId = earlier.event.setId
-        break
-      }
-      if (earlier?.event.kind === 'declaration_result') break
-    }
-    return setId === undefined ? undefined : { setId }
-  }
-  if (row.event.kind === 'ballot_counted') {
-    let purpose: string | undefined
-    let round: number | undefined
-    let setId: number | undefined
-    for (let index = row.eventIndex; index >= 0; index -= 1) {
-      const earlier = publicByIndex.get(index)
-      if (!earlier) continue
-      if (earlier.event.kind === 'voting_status') {
-        purpose = earlier.event.purpose
-        round = earlier.event.round
-      }
-      if (
-        earlier.event.kind === 'set_locked' &&
-        earlier.event.mode === 'endgame'
-      ) {
-        setId = earlier.event.setId
-      }
-      if (purpose) break
-    }
-    if (!purpose || round === undefined) return undefined
-    return setId === undefined ? { purpose, round } : { purpose, round, setId }
-  }
-  if (row.event.kind === 'vote_result') {
-    let purpose: string | undefined
-    for (let index = row.eventIndex; index >= 0; index -= 1) {
-      const earlier = publicByIndex.get(index)
-      if (earlier?.event.kind === 'voting_status') {
-        purpose = earlier.event.purpose
-        break
-      }
-    }
-    return purpose ? { purpose } : undefined
-  }
-  return undefined
+  return entry.context
 }
 
 export function pacingOf(
@@ -143,11 +97,6 @@ export function buildMemoryView(
       entry.channel === 'public' ? [entry.eventIndex] : [],
     ),
   )
-  const publicByIndex = new Map(
-    entries.flatMap((entry) =>
-      entry.channel === 'public' ? [[entry.eventIndex, entry] as const] : [],
-    ),
-  )
   const publicEntries = entries.flatMap((entry) => {
     if (entry.channel !== 'public') return []
     const missing = missingLater(entry.eventIndex, retained, cursor)
@@ -165,7 +114,7 @@ export function buildMemoryView(
         ...(requestsAgo === undefined ? {} : { requestsAgo }),
         event: entry.event,
         cardCountChanges: entry.cardCountChanges,
-        context: contextOf(entry, publicByIndex),
+        context: contextOf(entry),
       },
     ]
   })
@@ -185,7 +134,7 @@ export function buildMemoryView(
         missingLater: missing,
         ...(requestsAgo === undefined ? {} : { requestsAgo }),
         event: entry.event,
-        context: contextOf(entry, publicByIndex),
+        context: contextOf(entry),
       },
     ]
   })

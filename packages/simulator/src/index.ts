@@ -50,9 +50,27 @@ export { scheduleSeats } from './runner/clock.ts'
 export { DEFAULT_CONFIG, everyPhase, resolveConfig } from './runner/config.ts'
 export type { ConfigOverrides, GenerationConfig } from './runner/config.ts'
 export { opaqueId, playGame, SEATS } from './runner/game.ts'
+export { policyObservation } from './runner/observation.ts'
 export type { GameRequest, GameResult, GameSummary } from './runner/game.ts'
 export { POLICIES } from './runner/policies.ts'
 export type { RosterRule } from './runner/policies.ts'
 export { createStats, generateDataset } from './runner/generate.ts'
 export type { GenerationStats, PublicManifest } from './runner/generate.ts'
 export { collectVersions } from './version.ts'
+export { detectAll } from './scenarios/detectors.ts'
+export { coverageGaps, mineReplay, summarizeMining } from './scenarios/mining.ts'
+export { CONCEPTS } from './scenarios/registry.ts'
+export {
+  completePartialDeal,
+  initializeAuthoredDeal,
+  wordsForHands,
+} from './scenarios/deal.ts'
+export { applyScript } from './scenarios/script.ts'
+export { branchGame, restoreState } from './scenarios/branch.ts'
+export {
+  reconstructSeatMemory,
+  sampleInformationSet,
+  seatMemoryFromWorld,
+  verifyWorld,
+} from './scenarios/information.ts'
+export { evaluateCounterfactual } from './scenarios/counterfactual.ts'

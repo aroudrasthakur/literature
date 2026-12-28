@@ -160,6 +160,24 @@ function checkRosterMix(mix: readonly RosterRule[]): void {
         throw new Error(`Unknown policy: ${name}`)
       }
     }
+    if ('difficulty' in rule && rule.difficulty !== undefined) {
+      checkDifficulty(rule.difficulty)
+    }
+    if ('teamRatings' in rule && rule.teamRatings !== undefined) {
+      if (!('teams' in rule)) {
+        throw new Error('teamRatings needs a teams roster')
+      }
+      if (rule.difficulty !== undefined) {
+        throw new Error(
+          'A roster rule cannot set both difficulty and teamRatings',
+        )
+      }
+      if (!Array.isArray(rule.teamRatings) || rule.teamRatings.length !== 2) {
+        throw new Error('teamRatings must be two ratings')
+      }
+      checkRating('teamRatings', rule.teamRatings[0])
+      checkRating('teamRatings', rule.teamRatings[1])
+    }
   }
 }
 

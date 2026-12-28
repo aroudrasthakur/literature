@@ -94,6 +94,8 @@ export interface PublicEvidence {
   readonly event: PublicMemoryEvent
   readonly cardCountChanges: readonly number[]
   readonly observedAtRequest: number
+  /** Allowlisted fields taken from this event's own public row. */
+  readonly context?: Readonly<Record<string, string | number>>
 }
 
 export interface PrivateEvidence {

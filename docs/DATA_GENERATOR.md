@@ -1,8 +1,8 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.6 (Phase 4)  
+**Version:** 0.7 (Phase 4 repaired)  
 **Date:** 2026-12-27  
-**Status:** Phases 1 to 4 implemented: streams, runner, tables, loader, timing, dispositions, policies, and adaptive memory. Scenario generation remains later work.  
+**Status:** Phases 1 to 4 implemented, including the stage 5.0 repairs. Scenario generation is later work. The repaired baseline is in [benchmark/phase-4-baseline.md](../benchmark/phase-4-baseline.md).  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -25,7 +25,7 @@ packages/simulator/src/
   runner/      game loop, logical clock, worker pool
   agents/      random and heuristic policies, card reasoning; later scripted
   record/      row schemas, table derivation, splits, writers, dataset check
-  memory/      later: evidence store, belief providers, forgetting
+  memory/      evidence store, belief providers, forgetting
   scenarios/   later: detectors, authored deals, branching, estimates
   loader/      allowlisted actor loader, training join (reference implementation)
   cli.ts
@@ -273,7 +273,7 @@ For each authorized event, per seat:
 
 ### 8.4 V1 formulas
 
-**Proposed. Approve before Phase 4.** AI.md section 5.4 names several functions without defining them. These definitions complete it for V1. All inputs are retained evidence and the current observation.
+**Approved experimental V1 defaults.** The owner approved these formulas for Phase 4. Stage 5.0 repaired the implementation without redesigning them. All inputs are retained evidence and the current observation. The strategic multiplier drops to 1 only when the opponents have four points or the set is locked. Confidence uses the configured half-life and cap, default 24 and 0.98.
 
 For retained entry `i`, with `d = rating / 100`, `a` = events since it was observed, and `u` = events since the newest retained evidence in the same set:
 
@@ -289,14 +289,21 @@ For retained entry `i`, with `d = rating / 100`, `a` = events since it was obser
 | Event salience        | 1.0 for a transfer or settled set, 0.5 for a failed request, 0.3 otherwise                                       |
 | Event type factor     | 1.5 for a failed request, 1.0 otherwise                                                                          |
 | Epsilon               | 0.05                                                                                                             |
-| Strategic multiplier  | 4 for a settled set, 5 for a proven opponent-controlled set, 2 for a suspected one, otherwise 1                  |
-| Confidence            | `2^(-(1 - d) * a / 24)`                                                                                          |
+| Strategic multiplier  | 2 for a settled set, 2.5 for a proven opponent-controlled set, 1.5 for a suspected one, otherwise 1. The proven and suspected values fall back to 1 when the opponents have four points or the set is locked |
+| Confidence            | `min(0.98, 2^(-(1 - d) * a / 24))` with the configured cap and half-life                                         |
 | Capacity              | Interpolated on a log scale through AI.md's values: 8, 16, 32, 64 and 256 at 0, 25, 50, 75 and 99                |
 
-Importance uses the AI.md weights (0.30, 0.25, 0.20, 0.15, 0.10), and `relationship` uses the AI.md strength table. The hazard is:
+Importance is the approved three-term V1 formula, not the five-term AI.md hypothesis:
 
 ```text
-hazard = lambda(d) * (1 - importance + epsilon) * (1 + age) * (1 + inactivity)
+importance = 0.4 * relevance + 0.3 * claimValue + 0.3 * reinforcement
+```
+
+`relationship` uses the configured strength table. The hazard is:
+
+```text
+hazard = lambda(d) * (1 - importance + epsilon)
+       * (1 + age / (age + 16)) * (1 + inactivity / (inactivity + 12))
        * eventTypeFactor * strategicMultiplier
 P(forget) = 1 - exp(-hazard)
 ```
@@ -363,6 +370,10 @@ Limits to record with every estimate:
 - Results depend on the continuation policies. Record them.
 - An action that succeeds in the actual hidden state is not thereby a good decision, and no action is labelled optimal.
 
+Restricted V1 tactical evaluation accepts rating 100 only, opening-deal sampling, and selected positions whose enumeration completed. Incomplete enumeration and ambiguous private histories stay ineligible for counterfactual tactical labels. Those positions may still be used for ordinary authorized gameplay training. Early and middle-game coverage remains limited.
+
+Possible later improvements, not implemented in V1: Markov chain Monte Carlo over deals, sequential importance sampling, and additional constraint solvers. Unsupported positions must not be filled with an approximate belief of zero or with a full-memory estimate.
+
 ## 10. Configuration and commands
 
 Configuration will cover: master seed, corpus name, game count, roster mix, difficulty distribution, provenance mix, transition limit, timing and waiting settings, memory configuration, worker count, output directory, split salt and schema version. Worker count and output directory must not affect the data.
@@ -415,6 +426,8 @@ Memory now comes before scenarios, because some scenarios depend on forgetting.
 - Changing a forgotten event leaves the snapshot and chosen action unchanged.
 - Retention matches the configured hazard within statistical limits, and each named behaviour has a test.
 - A stub external provider works without changes to the store.
+
+Stage 5.0 repaired correctness defects found after the first Phase 4 implementation: partial-belief crashes, impossible ownership, difficulty assignment, unused confidence settings, the opponent-only strategic rule, stale control claims, snapshot resurrection, and the policy observation. Rating 100 remains the default. Lower-rating truncation and difficulty-strength calibration are still outstanding. They do not block rating-100 tactical work. They must be resolved or explicitly qualified before production mixed-difficulty generation. A higher memory rating is not evidence of stronger play.
 
 **Phase 5 is accepted when:**
 

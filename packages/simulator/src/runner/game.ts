@@ -21,7 +21,11 @@ import type { PlayerId } from '@literature/game-engine/client'
 import { hasLegalAction } from '../agents/legal.ts'
 import type { AgentAction, Policy, PolicyMemory } from '../agents/types.ts'
 import { capacityFor } from '../memory/config.ts'
-import { privateEvidence, publicEvidence } from '../memory/evidence.ts'
+import {
+  contextFromView,
+  privateEvidence,
+  publicEvidence,
+} from '../memory/evidence.ts'
 import { applyBatch, emptyMemory, snapshotOf } from '../memory/store.ts'
 import type { ObservationFacts, SeatMemoryState } from '../memory/types.ts'
 import { buildMemoryView } from '../memory/view.ts'
@@ -35,6 +39,7 @@ import type { RandomStream, StreamName, StreamScope } from '../rng/streams.ts'
 import { DATASET_SCHEMA, SEAT_IDS } from '../record/schema.ts'
 import { scheduleSeats } from './clock.ts'
 import type { DifficultyRule, GenerationConfig } from './config.ts'
+import { policyObservation } from './observation.ts'
 import { drawRoster } from './policies.ts'
 
 // Compile-time check: the policy-side action type matches the engine's.
@@ -98,6 +103,24 @@ export interface GameResult {
 export interface PlayOptions {
   /** Defaults to a roster drawn from the configuration. */
   readonly policyFor?: (playerId: PlayerId) => Policy
+  /** Engine deal words. Used by authored deals and by branches of those deals. */
+  readonly authored?: {
+    readonly randomWords: readonly number[]
+    readonly provenance: ReplayRow['provenance']
+    readonly dealGroupId: string
+    readonly gameId: string
+  }
+  /**
+   * Re-simulates the parent prefix, then substitutes one legal action.
+   * The child keeps the parent deal group and records provenance `branch`.
+   */
+  readonly branch?: {
+    readonly stepIndex: number
+    readonly action: AgentAction
+    readonly gameId: string
+    readonly dealGroupId: string
+    readonly parent: ReplayRow
+  }
 }
 
 function eventLabel(event: DomainEvent): string {
@@ -139,9 +162,13 @@ export function opaqueId(
     .join('')
 }
 
-function drawRating(rule: DifficultyRule, stream: RandomStream): number {
+function drawRating(
+  rule: DifficultyRule,
+  stream: RandomStream,
+  position: number,
+): number {
   if (rule.kind === 'fixed') return rule.rating
-  const random = stream.source()
+  const random = stream.source(position)
   const total = rule.ratings.reduce((sum, entry) => sum + entry.weight, 0)
   let left = random.int(total)
   const chosen = rule.ratings.find(({ weight }) => {
@@ -151,19 +178,36 @@ function drawRating(rule: DifficultyRule, stream: RandomStream): number {
   return (chosen ?? rule.ratings[0]).rating
 }
 
-function ratingsFor(config: GenerationConfig, stream: RandomStream): number[] {
-  const rule = config.difficulty
+function ratingsFrom(rule: DifficultyRule, stream: RandomStream): number[] {
   if (rule.kind === 'fixed') return [0, 1, 2, 3, 4, 5].map(() => rule.rating)
   if (rule.kind === 'per_seat') {
-    return [0, 1, 2, 3, 4, 5].map(() => drawRating(rule, stream))
+    return [0, 1, 2, 3, 4, 5].map((seat) => drawRating(rule, stream, seat))
   }
   if (rule.kind === 'per_team') {
-    const first = drawRating(rule, stream)
-    const second = drawRating(rule, stream)
+    const first = drawRating(rule, stream, 0)
+    const second = drawRating(rule, stream, 1)
     return [first, second, first, second, first, second]
   }
-  const rating = drawRating(rule, stream)
+  const rating = drawRating(rule, stream, 0)
   return [0, 1, 2, 3, 4, 5].map(() => rating)
+}
+
+function ratingsFor(
+  config: GenerationConfig,
+  stream: RandomStream,
+  rule: {
+    difficulty?: DifficultyRule
+    teamRatings?: readonly [number, number]
+  } | null,
+  side: number,
+): number[] {
+  if (rule?.teamRatings) {
+    const [first, second] = rule.teamRatings
+    const even = side === 0 ? first : second
+    const odd = side === 0 ? second : first
+    return [even, odd, even, odd, even, odd]
+  }
+  return ratingsFrom(rule?.difficulty ?? config.difficulty, stream)
 }
 
 function factsFrom(
@@ -202,33 +246,49 @@ function policyMemoryOf(
   pacing: ReturnType<typeof buildMemoryView>['pacing']
 } {
   const view = buildMemoryView(state.entries, cursor, awarded)
+  const publicById = new Map(
+    view.publicEntries.map((entry) => [entry.id, entry]),
+  )
+  const privateById = new Map(
+    view.privateEntries.map((entry) => [entry.id, entry]),
+  )
   return {
     pacing: view.pacing,
     memory: {
-      publicEvents: state.entries.flatMap((entry) =>
-        entry.channel === 'public'
-          ? [
-              {
-                eventIndex: entry.eventIndex,
-                event: entry.event,
-                cardCountChanges: entry.cardCountChanges,
-                eventsAgo: cursor - entry.eventIndex,
-              },
-            ]
-          : [],
-      ),
-      ownEvents: state.entries.flatMap((entry) =>
-        entry.channel === 'private'
-          ? [
-              {
-                afterEventIndex: entry.afterEventIndex,
-                event: entry.event,
-                seatEventIndex: entry.seatEventIndex,
-                eventsAgo: cursor - entry.afterEventIndex,
-              },
-            ]
-          : [],
-      ),
+      publicEvents: state.entries.flatMap((entry) => {
+        if (entry.channel !== 'public') return []
+        const seen = publicById.get(entry.id)
+        return [
+          {
+            eventIndex: entry.eventIndex,
+            event: entry.event,
+            cardCountChanges: entry.cardCountChanges,
+            eventsAgo: seen?.eventsAgo ?? cursor - entry.eventIndex,
+            missingLater: seen?.missingLater ?? 0,
+            ...(seen?.requestsAgo === undefined
+              ? {}
+              : { requestsAgo: seen.requestsAgo }),
+            ...(seen?.context === undefined ? {} : { context: seen.context }),
+          },
+        ]
+      }),
+      ownEvents: state.entries.flatMap((entry) => {
+        if (entry.channel !== 'private') return []
+        const seen = privateById.get(entry.id)
+        return [
+          {
+            afterEventIndex: entry.afterEventIndex,
+            event: entry.event,
+            seatEventIndex: entry.seatEventIndex,
+            eventsAgo: seen?.eventsAgo ?? cursor - entry.afterEventIndex,
+            missingLater: seen?.missingLater ?? 0,
+            ...(seen?.requestsAgo === undefined
+              ? {}
+              : { requestsAgo: seen.requestsAgo }),
+            ...(seen?.context === undefined ? {} : { context: seen.context }),
+          },
+        ]
+      }),
     },
   }
 }
@@ -239,7 +299,10 @@ export function playGame(
 ): GameResult {
   const { masterSeed, config, gameIndex, versions } = request
   const { corpus } = config
-  const gameId = opaqueId(masterSeed, corpus, 'game', gameIndex)
+  const gameId =
+    options.branch?.gameId ??
+    options.authored?.gameId ??
+    opaqueId(masterSeed, corpus, 'game', gameIndex)
   const stream = (name: StreamName, seat?: number) =>
     createStream({
       masterSeed,
@@ -251,14 +314,19 @@ export function playGame(
     })
   const fallback = stream('fallback')
   const order = stream('order')
-  const roster = options.policyFor
+  const drawn = options.policyFor
     ? null
     : drawRoster(config.rosterMix, stream('roster'))
-  const ratings = ratingsFor(config, stream('difficulty'))
+  const ratings = ratingsFor(
+    config,
+    stream('difficulty'),
+    drawn?.rule ?? null,
+    drawn?.side ?? 0,
+  )
   const seats = SEATS.map((seat) => ({
     ...seat,
     policy:
-      roster?.[seat.seatIndex] ??
+      drawn?.policies[seat.seatIndex] ??
       (options.policyFor as (playerId: PlayerId) => Policy)(seat.playerId),
     policyStream: stream('policy', seat.seatIndex),
     waitStream: stream('wait', seat.seatIndex),
@@ -270,7 +338,10 @@ export function playGame(
   }))
   const timing = SEATS.map((seat) => stream('timing', seat.seatIndex))
 
-  const dealWords = stream('deal').words(DEAL_WORDS)
+  const dealWords =
+    options.branch?.parent.init.randomWords ??
+    options.authored?.randomWords ??
+    stream('deal').words(DEAL_WORDS)
   const started = initializeGame(
     { gameId, seats: SEATS },
     { nowMs: config.startTimeMs, randomWords: dealWords },
@@ -328,6 +399,7 @@ export function playGame(
           opening.event as never,
           opening.cardCountChanges,
           0,
+          contextFromView(opening.event as never, view.phase),
         ),
         privateEvents: own
           ? [privateEvidence(0, 0, own.event as never, 0)]
@@ -409,6 +481,7 @@ export function playGame(
             latest.cardCountChanges,
             seat.memory.requestCount +
               (latest.event.kind === 'request_resolved' ? 1 : 0),
+            contextFromView(latest.event as never, view.phase),
           ),
           privateEvents:
             known && actor.kind === 'player' && actor.playerId === seat.playerId
@@ -476,11 +549,13 @@ export function playGame(
       )
       const chosen = seat.policy.decide(
         Object.freeze({
-          observation: deepFreeze(structuredClone(observation)),
+          observation: deepFreeze(policyObservation(observation, atMs)),
           memory: deepFreeze(seen.memory),
           random: seat.policyStream.source(decision),
           rating: seat.rating,
           pacing: seen.pacing,
+          confidenceHalfLife: config.memory.confidenceHalfLife,
+          confidenceCap: config.memory.confidenceCap,
         }),
       )
       const snapshot = snapshotOf(seat.memory)
@@ -496,13 +571,19 @@ export function playGame(
         continue
       }
       pendingActorMemory = snapshot
+      const branching =
+        options.branch !== undefined &&
+        steps.length === options.branch.stepIndex
       acted = {
         playerId,
         atMs,
         // Copied so a policy cannot keep a reference into the replay.
-        action: structuredClone(chosen.action),
-        probability:
-          chosen.probability === null
+        action: structuredClone(
+          branching ? options.branch.action : chosen.action,
+        ),
+        probability: branching
+          ? null
+          : chosen.probability === null
             ? null
             : (chosen.probability * (1000 - waitChance)) / 1000,
       }
@@ -537,6 +618,16 @@ export function playGame(
     const turns = [...waits, ...rest]
     if (acted) {
       const { playerId, action } = acted
+      const parentActor =
+        options.branch?.parent.steps[options.branch.stepIndex]?.command.actor
+      if (
+        options.branch &&
+        steps.length === options.branch.stepIndex &&
+        parentActor?.kind === 'player' &&
+        parentActor.playerId !== playerId
+      ) {
+        throw new Error('The branch actor does not match the parent decision')
+      }
       const actor = { kind: 'player', playerId } as const
       apply(
         { ...envelope, actor, action },
@@ -545,6 +636,9 @@ export function playGame(
         turns,
       )
     } else {
+      if (options.branch && steps.length === options.branch.stepIndex) {
+        throw new Error('Cannot branch a deadline step')
+      }
       timeouts += 1
       expired.add(kind)
       const actor = { kind: 'system' } as const
@@ -569,8 +663,13 @@ export function playGame(
         gameIndex,
         streamVersion: versions.streamVersion,
       },
-      dealGroupId: opaqueId(masterSeed, corpus, 'deal', gameIndex),
-      provenance: 'natural',
+      dealGroupId:
+        options.branch?.dealGroupId ??
+        options.authored?.dealGroupId ??
+        opaqueId(masterSeed, corpus, 'deal', gameIndex),
+      provenance: options.branch
+        ? 'branch'
+        : (options.authored?.provenance ?? 'natural'),
       tags: [],
       roster: seats.map((seat, index) => ({
         seatId: SEAT_IDS[index],

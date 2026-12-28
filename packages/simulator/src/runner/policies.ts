@@ -4,6 +4,7 @@ import { randomPolicy } from '../agents/random.ts'
 import type { Policy } from '../agents/types.ts'
 import { canonicalJson, sha256Hex } from '../record/canonical.ts'
 import type { RandomStream } from '../rng/streams.ts'
+import type { DifficultyRule } from './config.ts'
 
 /** Name, version and a hash of the settings: other settings, other policy. */
 const heuristics = Object.entries(HEURISTICS).map(([name, settings]) => {
@@ -23,24 +24,31 @@ export type RosterRule =
   | {
       readonly weight: number
       readonly teams: readonly [string, string]
-      readonly difficulty?: unknown
+      readonly difficulty?: DifficultyRule
       readonly teamRatings?: readonly [number, number]
     }
   | {
       readonly weight: number
       readonly seats: readonly string[]
-      readonly difficulty?: unknown
+      readonly difficulty?: DifficultyRule
     }
 
 export function policyNames(rule: RosterRule): readonly string[] {
   return 'teams' in rule ? rule.teams : rule.seats
 }
 
+export interface DrawnRoster {
+  readonly policies: Policy[]
+  readonly rule: RosterRule
+  /** 0 when team 0 sits in even seats. Seats rules use 0. */
+  readonly side: number
+}
+
 /** One policy per seat, in seat order. */
 export function drawRoster(
   mix: readonly RosterRule[],
   stream: RandomStream,
-): Policy[] {
+): DrawnRoster {
   const random = stream.source()
   const total = mix.reduce((sum, rule) => sum + rule.weight, 0)
   let left = random.int(total)
@@ -48,12 +56,10 @@ export function drawRoster(
     left -= weight
     return left < 0
   }) as RosterRule
+  const side = 'teams' in rule ? random.int(2) : 0
   const names =
     'teams' in rule
-      ? (() => {
-          const side = random.int(2)
-          return [0, 1, 2, 3, 4, 5].map((seat) => rule.teams[(seat + side) % 2])
-        })()
+      ? [0, 1, 2, 3, 4, 5].map((seat) => rule.teams[(seat + side) % 2])
       : [0, 1, 2, 3, 4, 5].map(() => rule.seats[random.int(rule.seats.length)])
-  return names.map((name) => POLICIES[name])
+  return { policies: names.map((name) => POLICIES[name]), rule, side }
 }

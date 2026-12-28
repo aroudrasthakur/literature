@@ -9,8 +9,9 @@ import {
   fingerprintBatch,
   sameContent,
 } from './evidence.ts'
-import { compareEviction, hazardOf } from './hazard.ts'
+import { compareEviction, hazardCacheOf, hazardOf } from './hazard.ts'
 import { setOfEntry } from './claims.ts'
+import type { ControlClass } from './control.ts'
 import type {
   Evidence,
   MemoryBatch,
@@ -93,13 +94,32 @@ export function applyBatch(
     batch.publicEvent?.event.kind === 'request_resolved' ||
     batch.publicEvent?.event.kind === 'declaration_result'
 
+  const controlBySet = new Map<number, ControlClass>()
+  const controlFor = (entry: Evidence): ControlClass => {
+    const setId = setOfEntry(entry)
+    if (setId === null) return 'normal'
+    const cached = controlBySet.get(setId)
+    if (cached !== undefined) return cached
+    const kind = controlOf(
+      setId,
+      entries,
+      facts,
+      batch.revision,
+      state.rating,
+      {
+        halfLife: memory.confidenceHalfLife,
+        cap: memory.confidenceCap,
+      },
+    ).kind
+    controlBySet.set(setId, kind)
+    return kind
+  }
+
   if (lambdaFor(state.rating, memory) > 0 && eligible) {
+    const cache = hazardCacheOf(entries)
     const kept: Evidence[] = []
     for (const entry of entries) {
-      const setId = setOfEntry(entry)
-      const control = setId
-        ? controlOf(setId, entries, facts, batch.revision, state.rating).kind
-        : 'normal'
+      const control = controlFor(entry)
       const { probability } = hazardOf({
         entry,
         retained: entries,
@@ -109,6 +129,7 @@ export function applyBatch(
         requestCount,
         memory,
         control,
+        cache,
       })
       const word = draw(batch.revision, entryCode(entry))
       if (word >= Math.floor(probability * UINT32)) kept.push(entry)
@@ -118,25 +139,22 @@ export function applyBatch(
 
   const limit = capacityFor(state.rating)
   if (limit !== null && entries.length > limit) {
-    const scored = entries.map((entry) => {
-      const setId = setOfEntry(entry)
-      const control = setId
-        ? controlOf(setId, entries, facts, batch.revision, state.rating).kind
-        : 'normal'
-      return {
+    controlBySet.clear()
+    const cache = hazardCacheOf(entries)
+    const scored = entries.map((entry) => ({
+      entry,
+      score: hazardOf({
         entry,
-        score: hazardOf({
-          entry,
-          retained: entries,
-          facts,
-          playerId,
-          rating: state.rating,
-          requestCount,
-          memory,
-          control,
-        }).score,
-      }
-    })
+        retained: entries,
+        facts,
+        playerId,
+        rating: state.rating,
+        requestCount,
+        memory,
+        control: controlFor(entry),
+        cache,
+      }).score,
+    }))
     scored.sort(compareEviction)
     const drop = new Set(
       scored.slice(0, entries.length - limit).map(({ entry }) => entry.id),

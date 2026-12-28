@@ -1,4 +1,5 @@
 /** Forgetting hazard for one retained entry. */
+import { setIdOf } from '@literature/game-engine/client'
 import type { MemoryCoefficients } from './config.ts'
 import { lambdaFor } from './config.ts'
 import { claimValueOf, holdsSet, namedIn, setOfEntry } from './claims.ts'
@@ -15,6 +16,43 @@ export interface HazardInput {
   readonly requestCount: number
   readonly memory: MemoryCoefficients
   readonly control: ControlClass
+  readonly cache?: HazardCache
+}
+
+export interface HazardCache {
+  readonly bySet: ReadonlyMap<number, readonly Evidence[]>
+  readonly requestsByCard: ReadonlyMap<string, readonly PublicRequest[]>
+}
+
+interface PublicRequest {
+  readonly eventIndex: number
+  readonly requesterId: string
+  readonly targetId: string
+  readonly outcome: 'success' | 'failure'
+}
+
+export function hazardCacheOf(retained: readonly Evidence[]): HazardCache {
+  const bySet = new Map<number, Evidence[]>()
+  const requestsByCard = new Map<string, PublicRequest[]>()
+  for (const entry of retained) {
+    const setId = setOfEntry(entry)
+    if (setId !== null) {
+      const group = bySet.get(setId) ?? []
+      group.push(entry)
+      bySet.set(setId, group)
+    }
+    if (entry.channel === 'public' && entry.event.kind === 'request_resolved') {
+      const list = requestsByCard.get(entry.event.cardId) ?? []
+      list.push({
+        eventIndex: entry.eventIndex,
+        requesterId: entry.event.requesterId,
+        targetId: entry.event.targetId,
+        outcome: entry.event.outcome,
+      })
+      requestsByCard.set(entry.event.cardId, list)
+    }
+  }
+  return { bySet, requestsByCard }
 }
 
 export function requestAge(entry: Evidence, requestCount: number): number {
@@ -31,6 +69,20 @@ export function inactivity(
   let newest = entry.observedAtRequest
   for (const other of retained) {
     if (setOfEntry(other) !== setId) continue
+    newest = Math.max(newest, other.observedAtRequest)
+  }
+  return Math.max(0, requestCount - newest)
+}
+
+function inactivityCached(
+  entry: Evidence,
+  cache: HazardCache,
+  requestCount: number,
+): number {
+  const setId = setOfEntry(entry)
+  if (setId === null) return requestAge(entry, requestCount)
+  let newest = entry.observedAtRequest
+  for (const other of cache.bySet.get(setId) ?? []) {
     newest = Math.max(newest, other.observedAtRequest)
   }
   return Math.max(0, requestCount - newest)
@@ -94,14 +146,25 @@ export function hazardOf(input: HazardInput): {
   const relevance =
     (namedIn(entry, input.playerId) ? 0.5 : 0) +
     (setId !== null && holdsSet(facts, setId) ? 0.5 : 0)
-  const claim = claimValueOf(entry, retained, facts, memory)
-  const reinforced = reinforcement(entry, retained, requestCount, memory)
+  const claim = input.cache
+    ? claimValueCached(entry, input.cache, facts, memory)
+    : claimValueOf(entry, retained, facts, memory)
+  const reinforced = reinforcement(
+    entry,
+    input.cache && setId !== null
+      ? (input.cache.bySet.get(setId) ?? [])
+      : retained,
+    requestCount,
+    memory,
+  )
   const importance =
     memory.relevanceWeight * relevance +
     memory.claimWeight * claim +
     memory.reinforcementWeight * reinforced
   const age = requestAge(entry, requestCount)
-  const idle = inactivity(entry, retained, requestCount)
+  const idle = input.cache
+    ? inactivityCached(entry, input.cache, requestCount)
+    : inactivity(entry, retained, requestCount)
   const failed =
     entry.channel === 'public' &&
     entry.event.kind === 'request_resolved' &&
@@ -112,8 +175,9 @@ export function hazardOf(input: HazardInput): {
   if (input.control === 'settled') strategic = memory.settledMultiplier
   else if (input.control === 'proven') strategic = memory.provenMultiplier
   else if (input.control === 'suspected') strategic = memory.suspectedMultiplier
+  const opponent = facts.self % 2 === 0 ? 'B' : 'A'
   const opponentsAhead =
-    facts.scores.A >= 4 || facts.scores.B >= 4 || facts.lockedSet === setId
+    facts.scores[opponent] >= 4 || facts.lockedSet === setId
   if (
     (input.control === 'proven' || input.control === 'suspected') &&
     opponentsAhead
@@ -136,6 +200,32 @@ export function hazardOf(input: HazardInput): {
     probability: Math.min(probability, 1 - Number.EPSILON),
     score: hazard / lambda,
   }
+}
+
+function claimValueCached(
+  entry: Evidence,
+  cache: HazardCache,
+  facts: ObservationFacts,
+  values: MemoryCoefficients,
+): number {
+  if (entry.channel !== 'public' || entry.event.kind !== 'request_resolved') {
+    return claimValueOf(entry, [], facts, values)
+  }
+  const { event } = entry
+  if (facts.awardedSets.includes(setIdOf(event.cardId))) return 0
+  const newer = (cache.requestsByCard.get(event.cardId) ?? []).some((other) => {
+    if (other.eventIndex <= entry.eventIndex) return false
+    if (event.outcome === 'success') return true
+    return (
+      other.outcome === 'success' ||
+      (other.requesterId === event.requesterId &&
+        other.targetId === event.targetId)
+    )
+  })
+  if (newer) return 0
+  return event.outcome === 'success'
+    ? values.claimPlacement
+    : values.claimFailure
 }
 
 export function compareEviction(

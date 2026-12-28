@@ -2,7 +2,7 @@
 
 Offline, deterministic Literature games for the synthetic dataset. The game engine is the only authority on rules. Design: [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md).
 
-Phases 1 to 4 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, and the actor loader. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100.
+Phases 1 to 4 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, and the actor loader. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The repaired generator version is `0.4.1`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines.
 
 ## Commands
 

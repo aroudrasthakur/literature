@@ -1,0 +1,993 @@
+{
+  "peakHeap": 177962952,
+  "openingFreq": [
+    0.205,
+    0.21,
+    0.215,
+    0.2175,
+    0.175
+  ],
+  "rows": [
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 0,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 1,
+      "searchMs": 0,
+      "verifyMs": 4,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 0,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 338,
+      "verifyMs": 0,
+      "nodes": 40036,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 0,
+      "stage": "middle",
+      "step": 74,
+      "phase": "question",
+      "unknown": 31,
+      "status": "inconclusive",
+      "reason": "search time budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 8001,
+      "verifyMs": 0,
+      "nodes": 44722,
+      "concepts": [
+        "opponent_collection",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 0,
+      "stage": "late",
+      "step": 148,
+      "phase": "assignment",
+      "unknown": 16,
+      "status": "ok",
+      "reason": null,
+      "deals": "4",
+      "privateHistory": "determined",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 49,
+      "verifyMs": 72,
+      "nodes": 155,
+      "concepts": [
+        "opponent_collection"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 1,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 2,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 1,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 527,
+      "verifyMs": 0,
+      "nodes": 38840,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 1,
+      "stage": "middle",
+      "step": 72,
+      "phase": "question",
+      "unknown": 25,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 7626,
+      "verifyMs": 0,
+      "nodes": 55547,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 1,
+      "stage": "late",
+      "step": 143,
+      "phase": "assignment",
+      "unknown": 17,
+      "status": "ok",
+      "reason": null,
+      "deals": "6",
+      "privateHistory": "ambiguous",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 27,
+      "verifyMs": 212,
+      "nodes": 127,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 2,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 2,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 2,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 319,
+      "verifyMs": 0,
+      "nodes": 40075,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 2,
+      "stage": "middle",
+      "step": 57,
+      "phase": "question",
+      "unknown": 32,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 7761,
+      "verifyMs": 0,
+      "nodes": 52155,
+      "concepts": [
+        "opponent_collection",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 2,
+      "stage": "late",
+      "step": 113,
+      "phase": "assignment",
+      "unknown": 22,
+      "status": "ok",
+      "reason": null,
+      "deals": "55",
+      "privateHistory": "determined",
+      "continuationSupported": true,
+      "compileMs": 1,
+      "searchMs": 2220,
+      "verifyMs": 4450,
+      "nodes": 9338,
+      "concepts": [
+        "opponent_collection"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 3,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 1,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 3,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 322,
+      "verifyMs": 0,
+      "nodes": 40036,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 3,
+      "stage": "middle",
+      "step": 43,
+      "phase": "assignment",
+      "unknown": 34,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 4606,
+      "verifyMs": 0,
+      "nodes": 48573,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 3,
+      "stage": "late",
+      "step": 86,
+      "phase": "assignment",
+      "unknown": 24,
+      "status": "inconclusive",
+      "reason": "search time budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 8001,
+      "verifyMs": 0,
+      "nodes": 54559,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 4,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 1,
+      "searchMs": 0,
+      "verifyMs": 2,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 4,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 644,
+      "verifyMs": 0,
+      "nodes": 62261,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 4,
+      "stage": "middle",
+      "step": 66,
+      "phase": "question",
+      "unknown": 30,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 6854,
+      "verifyMs": 0,
+      "nodes": 38263,
+      "concepts": [
+        "opponent_collection",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 4,
+      "stage": "late",
+      "step": 131,
+      "phase": "assignment",
+      "unknown": 13,
+      "status": "ok",
+      "reason": null,
+      "deals": "24",
+      "privateHistory": "determined",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 47,
+      "verifyMs": 306,
+      "nodes": 117,
+      "concepts": [
+        "opponent_collection"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 5,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 4,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 5,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 414,
+      "verifyMs": 0,
+      "nodes": 40036,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 5,
+      "stage": "middle",
+      "step": 49,
+      "phase": "set_selection",
+      "unknown": 35,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 3259,
+      "verifyMs": 0,
+      "nodes": 37614,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity"
+      ]
+    },
+    {
+      "policy": "heuristic-balanced",
+      "gameIndex": 5,
+      "stage": "late",
+      "step": 97,
+      "phase": "assignment",
+      "unknown": 24,
+      "status": "inconclusive",
+      "reason": "search time budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 8001,
+      "verifyMs": 0,
+      "nodes": 35656,
+      "concepts": [
+        "opponent_collection"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 0,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 1,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 0,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 580,
+      "verifyMs": 0,
+      "nodes": 40036,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 0,
+      "stage": "middle",
+      "step": 66,
+      "phase": "question",
+      "unknown": 31,
+      "status": "inconclusive",
+      "reason": "search time budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 8001,
+      "verifyMs": 0,
+      "nodes": 40817,
+      "concepts": [
+        "opponent_collection",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 0,
+      "stage": "late",
+      "step": 131,
+      "phase": "assignment",
+      "unknown": 21,
+      "status": "ok",
+      "reason": null,
+      "deals": "2",
+      "privateHistory": "determined",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 106,
+      "verifyMs": 53,
+      "nodes": 179,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 1,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 2,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 1,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 518,
+      "verifyMs": 0,
+      "nodes": 38840,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 1,
+      "stage": "middle",
+      "step": 57,
+      "phase": "question",
+      "unknown": 32,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 7464,
+      "verifyMs": 0,
+      "nodes": 51799,
+      "concepts": [
+        "opponent_collection",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 1,
+      "stage": "late",
+      "step": 113,
+      "phase": "assignment",
+      "unknown": 16,
+      "status": "ok",
+      "reason": null,
+      "deals": "504",
+      "privateHistory": "determined",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 409,
+      "verifyMs": 4300,
+      "nodes": 1641,
+      "concepts": [
+        "opponent_collection"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 2,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 2,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 2,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 553,
+      "verifyMs": 0,
+      "nodes": 40075,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 2,
+      "stage": "middle",
+      "step": 56,
+      "phase": "question",
+      "unknown": 32,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 5287,
+      "verifyMs": 0,
+      "nodes": 38775,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 2,
+      "stage": "late",
+      "step": 112,
+      "phase": "assignment",
+      "unknown": 23,
+      "status": "ok",
+      "reason": null,
+      "deals": "3",
+      "privateHistory": "ambiguous",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 945,
+      "verifyMs": 3523,
+      "nodes": 3769,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 3,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 2,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 3,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 473,
+      "verifyMs": 0,
+      "nodes": 40036,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 3,
+      "stage": "middle",
+      "step": 63,
+      "phase": "question",
+      "unknown": 33,
+      "status": "inconclusive",
+      "reason": "search time budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 8001,
+      "verifyMs": 0,
+      "nodes": 57547,
+      "concepts": [
+        "opponent_collection",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 3,
+      "stage": "late",
+      "step": 126,
+      "phase": "assignment",
+      "unknown": 20,
+      "status": "inconclusive",
+      "reason": "search time budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 8001,
+      "verifyMs": 0,
+      "nodes": 34259,
+      "concepts": [
+        "opponent_collection"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 4,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 2,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 4,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 646,
+      "verifyMs": 0,
+      "nodes": 62261,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 4,
+      "stage": "middle",
+      "step": 60,
+      "phase": "question",
+      "unknown": 30,
+      "status": "inconclusive",
+      "reason": "search time budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 8001,
+      "verifyMs": 0,
+      "nodes": 62010,
+      "concepts": [
+        "opponent_collection",
+        "opponent_threat",
+        "teammate_opportunity",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 4,
+      "stage": "late",
+      "step": 120,
+      "phase": "assignment",
+      "unknown": 12,
+      "status": "ok",
+      "reason": null,
+      "deals": "1",
+      "privateHistory": "determined",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 19,
+      "verifyMs": 23,
+      "nodes": 57,
+      "concepts": [
+        "opponent_collection"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 5,
+      "stage": "opening",
+      "step": 0,
+      "phase": "question",
+      "unknown": 45,
+      "status": "ok",
+      "reason": null,
+      "deals": "19010638202652030712978200000",
+      "privateHistory": "none",
+      "continuationSupported": true,
+      "compileMs": 0,
+      "searchMs": 0,
+      "verifyMs": 3,
+      "nodes": 0,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 5,
+      "stage": "early",
+      "step": 1,
+      "phase": "question",
+      "unknown": 45,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 469,
+      "verifyMs": 0,
+      "nodes": 40036,
+      "concepts": [
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 5,
+      "stage": "middle",
+      "step": 70,
+      "phase": "question",
+      "unknown": 29,
+      "status": "inconclusive",
+      "reason": "solution budget exceeded",
+      "deals": null,
+      "privateHistory": "unknown",
+      "continuationSupported": false,
+      "compileMs": 0,
+      "searchMs": 6106,
+      "verifyMs": 0,
+      "nodes": 37152,
+      "concepts": [
+        "opponent_collection",
+        "teammate_opportunity",
+        "possible_sacrifice"
+      ]
+    },
+    {
+      "policy": "heuristic-cautious",
+      "gameIndex": 5,
+      "stage": "late",
+      "step": 139,
+      "phase": "assignment",
+      "unknown": 19,
+      "status": "ok",
+      "reason": null,
+      "deals": "2",
+      "privateHistory": "ambiguous",
+      "continuationSupported": false,
+      "compileMs": 1,
+      "searchMs": 194,
+      "verifyMs": 164,
+      "nodes": 514,
+      "concepts": [
+        "opponent_collection"
+      ]
+    }
+  ]
+}

@@ -77,7 +77,7 @@ An action chosen with full memory is not a demonstration for a low-memory agent.
 
 ## 5. Memory and difficulty
 
-**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. Training code is unchanged until the dataset and training owners agree the `/2` contract.
+**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. The repaired generator is `0.4.1`, memory `symbolic-v1.1` and belief provider `symbolic/1.1`. Training code is unchanged until the dataset and training owners agree the `/2` contract.
 
 - V1 uses symbolic beliefs to bootstrap generation. V2 will use neural beliefs, as AI.md intends. V1 does not limit the final design.
 - Record the memory configuration and provider version for every dataset and checkpoint.
@@ -85,6 +85,8 @@ An action chosen with full memory is not a demonstration for a low-memory agent.
 - For reinforcement learning, reuse the exact retained evidence from the rollout when computing PPO ratios. Never resample forgetting.
 - Difficulty 100 keeps all authorized evidence. It does not reveal hidden cards or imply perfect play.
 - Difficulty is a setting. Playing strength is measured separately.
+- Victories against `random-legal` are not evidence of optimal or human-level play.
+- Lower-rating truncation and difficulty-strength calibration remain outstanding. They must be resolved or explicitly qualified before production mixed-difficulty generation.
 
 ## 6. Rewards
 

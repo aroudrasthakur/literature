@@ -35,6 +35,8 @@ describe('what a policy receives', () => {
       if (step.command.actor.kind !== 'player') continue
       const input = inputs[next]
       assert.deepEqual(Object.keys(input).sort(), [
+        'confidenceCap',
+        'confidenceHalfLife',
         'memory',
         'observation',
         'pacing',
@@ -43,17 +45,33 @@ describe('what a policy receives', () => {
       ])
       const row = tables.actor_inputs[next]
       assert.deepEqual(Object.keys(input.random), ['int'])
-      assert.equal(
-        canonicalJson(input.observation),
-        canonicalJson(
-          getPlayerObservation(state, step.command.actor.playerId, step.nowMs),
-        ),
-      )
+      const seen = JSON.stringify(input.observation)
       assert.equal(input.observation.public.finalHands, null)
-      assert.ok(!JSON.stringify(input.observation).includes(TEST_SEED))
+      assert.ok(!seen.includes(TEST_SEED))
+      assert.ok(!seen.includes(replay.gameId))
+      assert.equal('revision' in input.observation.public, false)
+      assert.equal('gameId' in input.observation.public, false)
+      assert.equal('deadline' in input.observation.public.phase, false)
+      assert.equal(
+        input.observation.ownHand.join(),
+        getPlayerObservation(
+          state,
+          step.command.actor.playerId,
+          step.nowMs,
+        ).ownHand.join(),
+      )
       // The memory holds what the dataset stores for this seat, up to now.
       assert.equal(
-        canonicalJson(input.memory.publicEvents),
+        canonicalJson(
+          input.memory.publicEvents.map(
+            ({ eventIndex, event, cardCountChanges, eventsAgo }) => ({
+              eventIndex,
+              event,
+              cardCountChanges,
+              eventsAgo,
+            }),
+          ),
+        ),
         canonicalJson(
           tables.public_events
             .slice(0, row.eventCursor + 1)
@@ -66,7 +84,16 @@ describe('what a policy receives', () => {
         ),
       )
       assert.equal(
-        canonicalJson(input.memory.ownEvents),
+        canonicalJson(
+          input.memory.ownEvents.map(
+            ({ afterEventIndex, event, seatEventIndex, eventsAgo }) => ({
+              afterEventIndex,
+              event,
+              seatEventIndex,
+              eventsAgo,
+            }),
+          ),
+        ),
         canonicalJson(
           tables.seat_events
             .filter(

@@ -1,0 +1,996 @@
+{
+  "profile": "standard",
+  "ok": true,
+  "versions": {
+    "engineCommit": "a6da344ac60e5e05525c37f8c1371401c8cb6c2e",
+    "engineSourceHash": "56425cd8bf9797d1a18f2d211666e8ad1c6205e7c2eade196d6e42bda907502f",
+    "rulesetId": "literature-6p-v1.1",
+    "rulesetVersion": "1.2",
+    "generatorVersion": "0.4.1",
+    "generatorSourceHash": "62c9371f45c2914dd3cdee3fcca2c8c576e0d6a6c535b7965eda22241a2dba08",
+    "streamVersion": "literature-rng/v1",
+    "nodeVersion": "24.11.1",
+    "memoryVersion": "symbolic-v1.1",
+    "beliefProvider": "symbolic/1.1"
+  },
+  "configuration": {
+    "batches": [
+      {
+        "name": "natural",
+        "games": 1000,
+        "natural": true,
+        "config": {}
+      },
+      {
+        "name": "random",
+        "games": 1000,
+        "natural": true,
+        "config": {
+          "rosterMix": [
+            {
+              "weight": 1,
+              "seats": [
+                "random-legal"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "restless",
+        "games": 50,
+        "natural": false,
+        "config": {
+          "rosterMix": [
+            {
+              "weight": 1,
+              "seats": [
+                "random-legal"
+              ]
+            }
+          ],
+          "waitPerMille": {
+            "question": 400,
+            "set_selection": 400,
+            "assignment": 400,
+            "teammate_selection": 400,
+            "turn_vote": 400,
+            "endgame_idle": 400,
+            "endgame_vote": 400
+          },
+          "overrunPerMille": 200
+        }
+      }
+    ],
+    "determinismGames": 600,
+    "coverageGames": 100,
+    "isolationGames": 100,
+    "loaderGames": 120,
+    "probesPerGame": 8,
+    "timingGames": 300,
+    "strengthDeals": 300,
+    "mustBeatRandom": [
+      "heuristic-basic",
+      "heuristic-cautious",
+      "heuristic-bold",
+      "heuristic-balanced"
+    ],
+    "comparisons": [
+      [
+        "heuristic-balanced",
+        "heuristic-basic"
+      ],
+      [
+        "heuristic-balanced",
+        "heuristic-bold"
+      ],
+      [
+        "heuristic-balanced",
+        "heuristic-cautious"
+      ]
+    ],
+    "workers": 8
+  },
+  "statistics": [
+    {
+      "batch": "natural",
+      "games": 1000,
+      "finished": 1000,
+      "truncated": 0,
+      "transitions": 153745,
+      "minTransitions": 54,
+      "medianTransitions": 134,
+      "maxTransitions": 578,
+      "medianMinutes": 18.4,
+      "winsByTeam": {
+        "A": 502,
+        "B": 498
+      },
+      "startersWon": 506,
+      "expiriesByPhase": {
+        "question": 2729,
+        "assignment": 134,
+        "set_selection": 141,
+        "teammate_selection": 13,
+        "turn_vote": 22,
+        "endgame_vote": 15,
+        "endgame_idle": 4
+      },
+      "byPolicy": {
+        "heuristic-balanced/1/4c55be1d": {
+          "games": 587,
+          "truncatedGames": 0,
+          "seats": 2442,
+          "winningSeats": 1331,
+          "dispositions": {
+            "ACT": 51591,
+            "OVERRUN": 496,
+            "SUPERSEDED": 3795,
+            "NO_LEGAL_ACTION": 1301,
+            "WAIT": 652
+          },
+          "actions": {
+            "REQUEST_CARD": 39958,
+            "START_DECLARATION": 2979,
+            "SELECT_SET": 2901,
+            "SUBMIT_DECLARATION": 3043,
+            "CAST_VOTE": 2124,
+            "SELECT_TEAMMATE": 111,
+            "INITIATE_ENDGAME_VOTE": 192,
+            "VOLUNTEER": 283
+          },
+          "requests": 39958,
+          "successfulRequests": 25405,
+          "declarations": {
+            "correct": 3006,
+            "assignment_timeout": 55,
+            "incorrect": 37
+          }
+        },
+        "heuristic-basic/1/f321d86c": {
+          "games": 328,
+          "truncatedGames": 0,
+          "seats": 1002,
+          "winningSeats": 445,
+          "dispositions": {
+            "ACT": 40493,
+            "OVERRUN": 424,
+            "SUPERSEDED": 3018,
+            "NO_LEGAL_ACTION": 1063,
+            "WAIT": 530
+          },
+          "actions": {
+            "REQUEST_CARD": 35895,
+            "CAST_VOTE": 1866,
+            "START_DECLARATION": 778,
+            "SELECT_SET": 763,
+            "SUBMIT_DECLARATION": 856,
+            "SELECT_TEAMMATE": 83,
+            "INITIATE_ENDGAME_VOTE": 116,
+            "VOLUNTEER": 136
+          },
+          "requests": 35895,
+          "successfulRequests": 25016,
+          "declarations": {
+            "correct": 800,
+            "incorrect": 56,
+            "assignment_timeout": 17
+          }
+        },
+        "heuristic-bold/1/339f62ef": {
+          "games": 339,
+          "truncatedGames": 0,
+          "seats": 1044,
+          "winningSeats": 513,
+          "dispositions": {
+            "ACT": 21470,
+            "OVERRUN": 218,
+            "SUPERSEDED": 1316,
+            "NO_LEGAL_ACTION": 500,
+            "WAIT": 271
+          },
+          "actions": {
+            "REQUEST_CARD": 15865,
+            "START_DECLARATION": 1559,
+            "SELECT_SET": 1532,
+            "SUBMIT_DECLARATION": 1553,
+            "CAST_VOTE": 793,
+            "INITIATE_ENDGAME_VOTE": 48,
+            "VOLUNTEER": 71,
+            "SELECT_TEAMMATE": 49
+          },
+          "requests": 15865,
+          "successfulRequests": 10428,
+          "declarations": {
+            "incorrect": 367,
+            "correct": 1186,
+            "assignment_timeout": 31
+          }
+        },
+        "heuristic-cautious/1/3538c124": {
+          "games": 341,
+          "truncatedGames": 0,
+          "seats": 1050,
+          "winningSeats": 564,
+          "dispositions": {
+            "ACT": 23070,
+            "WAIT": 299,
+            "SUPERSEDED": 1825,
+            "NO_LEGAL_ACTION": 646,
+            "OVERRUN": 233
+          },
+          "actions": {
+            "REQUEST_CARD": 17891,
+            "START_DECLARATION": 1267,
+            "SELECT_SET": 1253,
+            "SUBMIT_DECLARATION": 1325,
+            "CAST_VOTE": 1041,
+            "SELECT_TEAMMATE": 72,
+            "INITIATE_ENDGAME_VOTE": 88,
+            "VOLUNTEER": 133
+          },
+          "requests": 17891,
+          "successfulRequests": 11753,
+          "declarations": {
+            "correct": 1312,
+            "incorrect": 13,
+            "assignment_timeout": 17
+          }
+        },
+        "random-legal/1": {
+          "games": 105,
+          "truncatedGames": 0,
+          "seats": 462,
+          "winningSeats": 147,
+          "dispositions": {
+            "ACT": 14063,
+            "SUPERSEDED": 1267,
+            "NO_LEGAL_ACTION": 996,
+            "OVERRUN": 143,
+            "WAIT": 217
+          },
+          "actions": {
+            "REQUEST_CARD": 11663,
+            "CAST_VOTE": 1076,
+            "START_DECLARATION": 396,
+            "SELECT_SET": 389,
+            "SUBMIT_DECLARATION": 401,
+            "SELECT_TEAMMATE": 70,
+            "INITIATE_ENDGAME_VOTE": 26,
+            "VOLUNTEER": 42
+          },
+          "requests": 11663,
+          "successfulRequests": 2173,
+          "declarations": {
+            "incorrect": 331,
+            "correct": 70,
+            "assignment_timeout": 14
+          }
+        }
+      }
+    },
+    {
+      "batch": "random",
+      "games": 1000,
+      "finished": 1000,
+      "truncated": 0,
+      "transitions": 251555,
+      "minTransitions": 67,
+      "medianTransitions": 244,
+      "maxTransitions": 679,
+      "medianMinutes": 33.3,
+      "winsByTeam": {
+        "B": 503,
+        "A": 497
+      },
+      "startersWon": 502,
+      "expiriesByPhase": {
+        "question": 4265,
+        "turn_vote": 238,
+        "assignment": 391,
+        "teammate_selection": 36,
+        "set_selection": 185,
+        "endgame_vote": 9,
+        "endgame_idle": 2
+      },
+      "byPolicy": {
+        "random-legal/1": {
+          "games": 1000,
+          "truncatedGames": 0,
+          "seats": 6000,
+          "winningSeats": 3000,
+          "dispositions": {
+            "ACT": 246429,
+            "WAIT": 3095,
+            "SUPERSEDED": 18666,
+            "NO_LEGAL_ACTION": 14301,
+            "OVERRUN": 2424
+          },
+          "actions": {
+            "START_DECLARATION": 7255,
+            "SELECT_SET": 7070,
+            "SUBMIT_DECLARATION": 7075,
+            "REQUEST_CARD": 207325,
+            "CAST_VOTE": 15436,
+            "INITIATE_ENDGAME_VOTE": 394,
+            "VOLUNTEER": 601,
+            "SELECT_TEAMMATE": 1273
+          },
+          "requests": 207325,
+          "successfulRequests": 37627,
+          "declarations": {
+            "incorrect": 5958,
+            "correct": 1117,
+            "assignment_timeout": 391
+          }
+        }
+      }
+    },
+    {
+      "batch": "restless",
+      "games": 50,
+      "finished": 0,
+      "truncated": 50,
+      "transitions": 40000,
+      "minTransitions": 800,
+      "medianTransitions": 800,
+      "maxTransitions": 800,
+      "medianMinutes": 261.5,
+      "winsByTeam": {},
+      "startersWon": 0,
+      "expiriesByPhase": {
+        "question": 5948,
+        "turn_vote": 7312,
+        "assignment": 20,
+        "set_selection": 53
+      },
+      "byPolicy": {
+        "random-legal/1": {
+          "games": 50,
+          "truncatedGames": 50,
+          "seats": 0,
+          "winningSeats": 0,
+          "dispositions": {
+            "WAIT": 17647,
+            "ACT": 26667,
+            "SUPERSEDED": 23549,
+            "NO_LEGAL_ACTION": 21227,
+            "OVERRUN": 7644
+          },
+          "actions": {
+            "CAST_VOTE": 21055,
+            "REQUEST_CARD": 5452,
+            "START_DECLARATION": 95,
+            "SELECT_SET": 42,
+            "SUBMIT_DECLARATION": 22,
+            "SELECT_TEAMMATE": 1
+          },
+          "requests": 5452,
+          "successfulRequests": 1075,
+          "declarations": {
+            "incorrect": 22,
+            "assignment_timeout": 20
+          }
+        }
+      }
+    }
+  ],
+  "seconds": 1475.1,
+  "checks": [
+    {
+      "name": "Stream test vectors",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 0,
+      "detail": "match the Python implementation"
+    },
+    {
+      "name": "Shuffle uniformity",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 2.2,
+      "detail": {
+        "deals": 20000,
+        "cardSeatMean": 4.636377777777779,
+        "cardSeatMax": 12.608199999999998,
+        "cardsOverLimit": 0,
+        "starter": 4.793799999999999,
+        "starterByOwner": 25.194399999999998,
+        "neighbourZ": 0.6067825606595323,
+        "lowBitTuples": 15019
+      }
+    },
+    {
+      "name": "Stream independence",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 0.1,
+      "detail": {
+        "pairs": 7,
+        "largestZ": 2.632777456350651
+      }
+    },
+    {
+      "name": "Generation, replay and table rebuild",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 576.3,
+      "detail": [
+        {
+          "batch": "natural",
+          "games": 1000,
+          "finished": 1000,
+          "truncated": 0,
+          "transitions": 153745,
+          "maxTransitions": 578,
+          "timeouts": 3058,
+          "decisions": 152656,
+          "gamesBySplit": {
+            "validation": 90,
+            "train": 807,
+            "test": 103
+          },
+          "tables": {
+            "replays": {
+              "rows": 1000,
+              "rawBytes": 56754279,
+              "compressedBytes": 4503725
+            },
+            "public_events": {
+              "rows": 154745,
+              "rawBytes": 98307430,
+              "compressedBytes": 6317376
+            },
+            "seat_events": {
+              "rows": 20078,
+              "rawBytes": 5742310,
+              "compressedBytes": 371475
+            },
+            "actor_inputs": {
+              "rows": 152656,
+              "rawBytes": 287754194,
+              "compressedBytes": 11102225
+            },
+            "behavior": {
+              "rows": 169897,
+              "rawBytes": 59944617,
+              "compressedBytes": 5360319
+            },
+            "labels": {
+              "rows": 152656,
+              "rawBytes": 91408006,
+              "compressedBytes": 4835688
+            },
+            "games": {
+              "rows": 1000,
+              "rawBytes": 2047814,
+              "compressedBytes": 137073
+            }
+          }
+        },
+        {
+          "batch": "random",
+          "games": 1000,
+          "finished": 1000,
+          "truncated": 0,
+          "transitions": 251555,
+          "maxTransitions": 679,
+          "timeouts": 5126,
+          "decisions": 249524,
+          "gamesBySplit": {
+            "train": 809,
+            "validation": 98,
+            "test": 93
+          },
+          "tables": {
+            "replays": {
+              "rows": 1000,
+              "rawBytes": 92833024,
+              "compressedBytes": 6506173
+            },
+            "public_events": {
+              "rows": 252555,
+              "rawBytes": 159156223,
+              "compressedBytes": 9782817
+            },
+            "seat_events": {
+              "rows": 28511,
+              "rawBytes": 7546138,
+              "compressedBytes": 471163
+            },
+            "actor_inputs": {
+              "rows": 249524,
+              "rawBytes": 466906050,
+              "compressedBytes": 17277462
+            },
+            "behavior": {
+              "rows": 284915,
+              "rawBytes": 97620993,
+              "compressedBytes": 8419784
+            },
+            "labels": {
+              "rows": 249524,
+              "rawBytes": 147563390,
+              "compressedBytes": 7629434
+            },
+            "games": {
+              "rows": 1000,
+              "rawBytes": 1995521,
+              "compressedBytes": 130799
+            }
+          }
+        },
+        {
+          "batch": "restless",
+          "games": 50,
+          "finished": 0,
+          "truncated": 50,
+          "transitions": 40000,
+          "maxTransitions": 800,
+          "timeouts": 13333,
+          "decisions": 44314,
+          "gamesBySplit": {
+            "validation": 4,
+            "train": 41,
+            "test": 5
+          },
+          "tables": {
+            "replays": {
+              "rows": 50,
+              "rawBytes": 19036944,
+              "compressedBytes": 991238
+            },
+            "public_events": {
+              "rows": 40050,
+              "rawBytes": 25933254,
+              "compressedBytes": 1166834
+            },
+            "seat_events": {
+              "rows": 21377,
+              "rawBytes": 4643280,
+              "compressedBytes": 192418
+            },
+            "actor_inputs": {
+              "rows": 44314,
+              "rawBytes": 42738922,
+              "compressedBytes": 2209902
+            },
+            "behavior": {
+              "rows": 96734,
+              "rawBytes": 28071925,
+              "compressedBytes": 1395928
+            },
+            "labels": {
+              "rows": 44314,
+              "rawBytes": 24648563,
+              "compressedBytes": 1240486
+            },
+            "games": {
+              "rows": 50,
+              "rawBytes": 69200,
+              "compressedBytes": 6634
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Truncation by policy",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 0,
+      "detail": [
+        {
+          "batch": "natural",
+          "limit": 0.01,
+          "policies": [
+            {
+              "policyId": "heuristic-balanced/1/4c55be1d",
+              "games": 587,
+              "truncatedGames": 0
+            },
+            {
+              "policyId": "heuristic-basic/1/f321d86c",
+              "games": 328,
+              "truncatedGames": 0
+            },
+            {
+              "policyId": "heuristic-bold/1/339f62ef",
+              "games": 339,
+              "truncatedGames": 0
+            },
+            {
+              "policyId": "heuristic-cautious/1/3538c124",
+              "games": 341,
+              "truncatedGames": 0
+            },
+            {
+              "policyId": "random-legal/1",
+              "games": 105,
+              "truncatedGames": 0
+            }
+          ]
+        },
+        {
+          "batch": "random",
+          "limit": 0.01,
+          "policies": [
+            {
+              "policyId": "random-legal/1",
+              "games": 1000,
+              "truncatedGames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase and transition coverage",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 41.2,
+      "detail": "every phase, deadline expiry and event type was reached"
+    },
+    {
+      "name": "Dispositions and expiry causes",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 0,
+      "detail": [
+        {
+          "batch": "natural",
+          "dispositions": {
+            "ACT": 150687,
+            "OVERRUN": 1514,
+            "SUPERSEDED": 11221,
+            "NO_LEGAL_ACTION": 4506,
+            "WAIT": 1969
+          },
+          "expiryCauses": {
+            "overrun": 1507,
+            "wait": 1538,
+            "mixed": 7,
+            "no_legal_action": 6
+          },
+          "automaticResults": {
+            "turn_vote": 2743,
+            "assignment_timeout": 134,
+            "selection_cancelled": 127,
+            "vote_round": 36,
+            "random_teammate": 13,
+            "random_vote_winner": 1,
+            "endgame_set_locked": 4
+          },
+          "gamesByExpiry": {
+            "question": 880,
+            "assignment": 127,
+            "set_selection": 128,
+            "turn_vote": 22,
+            "endgame_vote": 13,
+            "teammate_selection": 13,
+            "endgame_idle": 4
+          }
+        },
+        {
+          "batch": "random",
+          "dispositions": {
+            "ACT": 246429,
+            "WAIT": 3095,
+            "SUPERSEDED": 18666,
+            "NO_LEGAL_ACTION": 14301,
+            "OVERRUN": 2424
+          },
+          "expiryCauses": {
+            "wait": 2439,
+            "overrun": 2415,
+            "no_legal_action": 263,
+            "mixed": 9
+          },
+          "automaticResults": {
+            "turn_vote": 4276,
+            "assignment_timeout": 391,
+            "selection_cancelled": 174,
+            "vote_round": 241,
+            "random_teammate": 36,
+            "random_vote_winner": 6,
+            "endgame_set_locked": 2
+          },
+          "gamesByExpiry": {
+            "question": 969,
+            "assignment": 335,
+            "set_selection": 170,
+            "turn_vote": 204,
+            "teammate_selection": 35,
+            "endgame_vote": 9,
+            "endgame_idle": 2
+          }
+        },
+        {
+          "batch": "restless",
+          "dispositions": {
+            "ACT": 26667,
+            "WAIT": 17647,
+            "SUPERSEDED": 23549,
+            "NO_LEGAL_ACTION": 21227,
+            "OVERRUN": 7644
+          },
+          "expiryCauses": {
+            "wait": 6815,
+            "overrun": 3900,
+            "mixed": 2618
+          },
+          "automaticResults": {
+            "turn_vote": 5949,
+            "vote_round": 5825,
+            "random_vote_winner": 1487,
+            "selection_cancelled": 52,
+            "assignment_timeout": 20
+          },
+          "gamesByExpiry": {
+            "assignment": 16,
+            "question": 50,
+            "set_selection": 33,
+            "turn_vote": 50
+          }
+        },
+        {
+          "batch": "silent endgame",
+          "dispositions": {
+            "ACT": 23924,
+            "OVERRUN": 226,
+            "SUPERSEDED": 1891,
+            "NO_LEGAL_ACTION": 1508,
+            "WAIT": 439
+          },
+          "expiryCauses": {
+            "overrun": 222,
+            "no_legal_action": 31,
+            "wait": 301,
+            "mixed": 4
+          },
+          "automaticResults": {
+            "turn_vote": 418,
+            "assignment_timeout": 43,
+            "endgame_set_locked": 52,
+            "vote_round": 28,
+            "selection_cancelled": 15,
+            "random_vote_winner": 1,
+            "random_teammate": 1
+          },
+          "gamesByExpiry": {
+            "assignment": 38,
+            "question": 99,
+            "endgame_idle": 34,
+            "turn_vote": 23,
+            "endgame_vote": 3,
+            "set_selection": 15,
+            "teammate_selection": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "Same bytes with 1 and many workers",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 150.2,
+      "detail": {
+        "workers": [
+          1,
+          8
+        ],
+        "games": 600
+      }
+    },
+    {
+      "name": "Policy input isolation",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 41,
+      "detail": {
+        "games": 100,
+        "decisions": 13011
+      }
+    },
+    {
+      "name": "Schema validation and unknown fields",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 0.1,
+      "detail": {
+        "faults": 399
+      }
+    },
+    {
+      "name": "Actor loader isolation",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 112.3,
+      "detail": {
+        "games": 120,
+        "decisions": 25735,
+        "probed": 1821,
+        "swapsTried": 10713,
+        "swapsAccepted": 6308,
+        "acceptedByPhase": {
+          "question": 2474,
+          "assignment": 1650,
+          "voting": 746,
+          "set_selection": 1346,
+          "endgame_idle": 31,
+          "teammate_selection": 61
+        }
+      }
+    },
+    {
+      "name": "Planted leaks",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 12.4,
+      "detail": [
+        "the master seed inside an ID",
+        "the voter of a counted ballot",
+        "a ballot that closed its round",
+        "final hands in the last view",
+        "a cursor that includes the result",
+        "the policy identity",
+        "a scenario tag",
+        "a truncation flag",
+        "why a deadline passed",
+        "what other seats did with their turns",
+        "policy identity inside an allowed field",
+        "another seat’s ballot in the private history",
+        "every initial hand",
+        "the length of the game",
+        "a forgotten event",
+        "the absolute seat"
+      ]
+    },
+    {
+      "name": "Split isolation",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 0.3,
+      "detail": {
+        "groups": 100000,
+        "train": 80009,
+        "validation": 10105,
+        "test": 9886
+      }
+    },
+    {
+      "name": "Timing independence",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 365.6,
+      "detail": {
+        "recomputed": 100482,
+        "tests": 25,
+        "samples": 64360,
+        "largestZ": 1.8
+      }
+    },
+    {
+      "name": "Policy strength",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 160.8,
+      "detail": [
+        {
+          "policies": [
+            "heuristic-basic",
+            "random-legal"
+          ],
+          "deals": 300,
+          "games": 600,
+          "winRate": 0.9967,
+          "low": 0.9814,
+          "high": 0.9994,
+          "meanSetDifference": 4.6033,
+          "truncated": 0,
+          "meanTransitions": 158
+        },
+        {
+          "policies": [
+            "heuristic-cautious",
+            "random-legal"
+          ],
+          "deals": 300,
+          "games": 600,
+          "winRate": 1,
+          "low": 0.9874,
+          "high": 1,
+          "meanSetDifference": 4.8683,
+          "truncated": 0,
+          "meanTransitions": 94
+        },
+        {
+          "policies": [
+            "heuristic-bold",
+            "random-legal"
+          ],
+          "deals": 300,
+          "games": 600,
+          "winRate": 0.9133,
+          "low": 0.876,
+          "high": 0.9402,
+          "meanSetDifference": 2.3867,
+          "truncated": 0,
+          "meanTransitions": 96
+        },
+        {
+          "policies": [
+            "heuristic-balanced",
+            "random-legal"
+          ],
+          "deals": 300,
+          "games": 600,
+          "winRate": 1,
+          "low": 0.9874,
+          "high": 1,
+          "meanSetDifference": 4.845,
+          "truncated": 0,
+          "meanTransitions": 93
+        },
+        {
+          "policies": [
+            "heuristic-balanced",
+            "heuristic-basic"
+          ],
+          "deals": 300,
+          "games": 600,
+          "winRate": 0.985,
+          "low": 0.9639,
+          "high": 0.9938,
+          "meanSetDifference": 4.285,
+          "truncated": 0,
+          "meanTransitions": 142
+        },
+        {
+          "policies": [
+            "heuristic-balanced",
+            "heuristic-bold"
+          ],
+          "deals": 300,
+          "games": 600,
+          "winRate": 0.615,
+          "low": 0.5588,
+          "high": 0.6683,
+          "meanSetDifference": 0.5883,
+          "truncated": 0,
+          "meanTransitions": 123
+        },
+        {
+          "policies": [
+            "heuristic-balanced",
+            "heuristic-cautious"
+          ],
+          "deals": 300,
+          "games": 600,
+          "winRate": 0.5383,
+          "low": 0.4818,
+          "high": 0.5939,
+          "meanSetDifference": 0.1883,
+          "truncated": 0,
+          "meanTransitions": 131
+        }
+      ]
+    },
+    {
+      "name": "Memory behaviour",
+      "status": "passed",
+      "mandatory": true,
+      "seconds": 3.5,
+      "detail": {
+        "complete": "finished",
+        "partial": "finished"
+      }
+    },
+    {
+      "name": "Scenario reachability and estimates",
+      "status": "not_run",
+      "mandatory": false,
+      "detail": "arrives in phase 5"
+    }
+  ]
+}

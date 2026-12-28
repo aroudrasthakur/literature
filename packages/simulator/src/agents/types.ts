@@ -85,14 +85,18 @@ export interface PolicyMemory {
     /** Change in each seat's card count caused by this event. */
     readonly cardCountChanges: readonly number[]
     readonly eventsAgo?: number
+    readonly missingLater?: number
     readonly requestsAgo?: number
+    readonly context?: Readonly<Record<string, string | number>>
   }[]
   readonly ownEvents: readonly {
     readonly afterEventIndex: number
     readonly event: OwnEvent
     readonly seatEventIndex?: number
     readonly eventsAgo?: number
+    readonly missingLater?: number
     readonly requestsAgo?: number
+    readonly context?: Readonly<Record<string, string | number>>
   }[]
 }
 
@@ -104,6 +108,8 @@ export interface PolicyInput {
   readonly pacing?:
     | { readonly known: true; readonly events: number }
     | { readonly known: false }
+  readonly confidenceHalfLife?: number
+  readonly confidenceCap?: number
 }
 
 export interface PolicyDecision {

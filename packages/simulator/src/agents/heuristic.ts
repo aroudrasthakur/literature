@@ -373,10 +373,24 @@ export function heuristicPolicy(
 ): Policy {
   return Object.freeze({
     id,
-    decide: ({ observation, memory, random, pacing, rating }) => {
+    decide: ({
+      observation,
+      memory,
+      random,
+      pacing,
+      rating,
+      confidenceHalfLife,
+      confidenceCap,
+    }) => {
       const legal = observation.legalActions
       if (!hasLegalAction(legal)) return null
-      const beliefs = deduce(observation, memory, settings.depth, rating ?? 100)
+      const beliefs = deduce(
+        observation,
+        memory,
+        settings.depth,
+        rating ?? 100,
+        { confidenceHalfLife, confidenceCap },
+      )
       switch (legal.kind) {
         case 'none':
           return null

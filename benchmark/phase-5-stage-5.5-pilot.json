@@ -1,0 +1,1748 @@
+{
+  "budget": {
+    "maxPositions": 16,
+    "maxWorlds": 64,
+    "maxAlternatives": 2,
+    "transitionLimit": 200,
+    "cautiousPositions": 4,
+    "samplerMaxMs": 20000,
+    "samplerMaxNodes": 2000000,
+    "masterSeed": "0000000000000000000000000000000000000000000000000000000000000001",
+    "corpus": "pilot-55"
+  },
+  "scanMs": 1102801,
+  "evaluationMs": 36092,
+  "scannedSupported": 55,
+  "scannedConcepts": {
+    "ordinary_request": true,
+    "opponent_threat": true,
+    "teammate_opportunity": true,
+    "possible_sacrifice": true,
+    "game_winning_declaration": true,
+    "immediately_losing_declaration": false
+  },
+  "selected": 16,
+  "coverage": {
+    "ordinary_request": true,
+    "opponent_threat": true,
+    "teammate_opportunity": true,
+    "possible_sacrifice": true,
+    "game_winning_declaration": true,
+    "immediately_losing_declaration": false
+  },
+  "evaluations": [
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 0,
+        "stepIndex": 143,
+        "actorId": "B3",
+        "concepts": [
+          "opponent_collection",
+          "opponent_threat",
+          "possible_sacrifice",
+          "ordinary_request",
+          "opponent_request"
+        ],
+        "original": {
+          "type": "REQUEST_CARD",
+          "cardId": "C:4",
+          "targetId": "A3"
+        },
+        "worlds": 4,
+        "samplingMs": 65,
+        "validationMs": 84
+      },
+      "candidates": [
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "C:2",
+          "targetId": "A3"
+        },
+        {
+          "type": "START_DECLARATION"
+        }
+      ],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 4,
+        "continuations": 48,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:4",
+              "targetId": "A3"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A3"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 11,
+            "winRate": 0.6875
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A3"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:4",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "ambiguous",
+            "reason": null
+          },
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:4",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.3125,
+            "interval": [
+              -0.5470696414003029,
+              -0.07793035859969716
+            ],
+            "conservativeInterval": [
+              -0.3125,
+              -0.3125
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 185
+      },
+      "cautious": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-cautious/1/3538c124",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 4,
+        "continuations": 48,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:4",
+              "targetId": "A3"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A3"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 12,
+            "winRate": 0.75
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A3"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:4",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "ambiguous",
+            "reason": null
+          },
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:4",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.25,
+            "interval": [
+              -0.46913466179497937,
+              -0.03086533820502063
+            ],
+            "conservativeInterval": [
+              -0.25,
+              -0.25
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 176
+      }
+    },
+    {
+      "position": {
+        "policy": "heuristic-cautious",
+        "gameIndex": 4,
+        "stepIndex": 117,
+        "actorId": "B1",
+        "concepts": [
+          "opponent_collection",
+          "opponent_threat",
+          "possible_sacrifice",
+          "ordinary_request",
+          "opponent_request"
+        ],
+        "original": {
+          "type": "REQUEST_CARD",
+          "cardId": "H:J",
+          "targetId": "A1"
+        },
+        "worlds": 1,
+        "samplingMs": 28,
+        "validationMs": 14
+      },
+      "candidates": [
+        {
+          "type": "START_DECLARATION"
+        },
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "D:2",
+          "targetId": "A1"
+        }
+      ],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 1,
+        "continuations": 12,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "H:J",
+              "targetId": "A1"
+            },
+            "finished": 4,
+            "truncated": 0,
+            "wins": 4,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 4,
+            "truncated": 0,
+            "wins": 4,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:2",
+              "targetId": "A1"
+            },
+            "finished": 4,
+            "truncated": 0,
+            "wins": 0,
+            "winRate": 0
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "H:J",
+              "targetId": "A1"
+            },
+            "pairedFinished": 4,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": null,
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "inconclusive",
+            "reason": "too few finished paired continuations"
+          },
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:2",
+              "targetId": "A1"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "H:J",
+              "targetId": "A1"
+            },
+            "pairedFinished": 4,
+            "truncatedPairs": 0,
+            "meanDifference": -1,
+            "interval": null,
+            "conservativeInterval": [
+              -1,
+              -1
+            ],
+            "classification": "inconclusive",
+            "reason": "too few finished paired continuations"
+          }
+        ],
+        "elapsedMs": 34
+      },
+      "cautious": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-cautious/1/3538c124",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 1,
+        "continuations": 12,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "H:J",
+              "targetId": "A1"
+            },
+            "finished": 4,
+            "truncated": 0,
+            "wins": 4,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 4,
+            "truncated": 0,
+            "wins": 4,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:2",
+              "targetId": "A1"
+            },
+            "finished": 4,
+            "truncated": 0,
+            "wins": 0,
+            "winRate": 0
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "H:J",
+              "targetId": "A1"
+            },
+            "pairedFinished": 4,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": null,
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "inconclusive",
+            "reason": "too few finished paired continuations"
+          },
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:2",
+              "targetId": "A1"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "H:J",
+              "targetId": "A1"
+            },
+            "pairedFinished": 4,
+            "truncatedPairs": 0,
+            "meanDifference": -1,
+            "interval": null,
+            "conservativeInterval": [
+              -1,
+              -1
+            ],
+            "classification": "inconclusive",
+            "reason": "too few finished paired continuations"
+          }
+        ],
+        "elapsedMs": 33
+      }
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 1,
+        "stepIndex": 138,
+        "actorId": "A1",
+        "concepts": [
+          "opponent_collection",
+          "teammate_opportunity",
+          "ordinary_request",
+          "opponent_request"
+        ],
+        "original": {
+          "type": "REQUEST_CARD",
+          "cardId": "D:K",
+          "targetId": "B2"
+        },
+        "worlds": 4,
+        "samplingMs": 19,
+        "validationMs": 93
+      },
+      "candidates": [
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "D:9",
+          "targetId": "B2"
+        },
+        {
+          "type": "START_DECLARATION"
+        }
+      ],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 4,
+        "continuations": 48,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:K",
+              "targetId": "B2"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 8,
+            "winRate": 0.5
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:9",
+              "targetId": "B2"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 8,
+            "winRate": 0.5
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 0,
+            "winRate": 0
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:9",
+              "targetId": "B2"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:K",
+              "targetId": "B2"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": [
+              -0.5060698239044358,
+              0.5060698239044358
+            ],
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "ambiguous",
+            "reason": null
+          },
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:K",
+              "targetId": "B2"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.5,
+            "interval": [
+              -0.753034911952218,
+              -0.2469650880477821
+            ],
+            "conservativeInterval": [
+              -0.5,
+              -0.5
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 222
+      },
+      "cautious": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-cautious/1/3538c124",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 4,
+        "continuations": 48,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:K",
+              "targetId": "B2"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 8,
+            "winRate": 0.5
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:9",
+              "targetId": "B2"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 8,
+            "winRate": 0.5
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 0,
+            "winRate": 0
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:9",
+              "targetId": "B2"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:K",
+              "targetId": "B2"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": [
+              -0.5060698239044358,
+              0.5060698239044358
+            ],
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "ambiguous",
+            "reason": null
+          },
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:K",
+              "targetId": "B2"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.5,
+            "interval": [
+              -0.753034911952218,
+              -0.2469650880477821
+            ],
+            "conservativeInterval": [
+              -0.5,
+              -0.5
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 153
+      }
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 2,
+        "stepIndex": 111,
+        "actorId": "A3",
+        "concepts": [
+          "opponent_collection",
+          "possible_sacrifice",
+          "game_winning_declaration"
+        ],
+        "original": {
+          "type": "START_DECLARATION"
+        },
+        "worlds": 55,
+        "samplingMs": 5711,
+        "validationMs": 10814
+      },
+      "candidates": [
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "D:5",
+          "targetId": "B1"
+        }
+      ],
+      "replicates": 2,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 55,
+        "continuations": 220,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 110,
+            "truncated": 0,
+            "wins": 110,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:5",
+              "targetId": "B1"
+            },
+            "finished": 110,
+            "truncated": 0,
+            "wins": 90,
+            "winRate": 0.8181818181818182
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:5",
+              "targetId": "B1"
+            },
+            "baseline": {
+              "type": "START_DECLARATION"
+            },
+            "pairedFinished": 110,
+            "truncatedPairs": 0,
+            "meanDifference": -0.18181818181818182,
+            "interval": [
+              -0.2542261547908027,
+              -0.10941020884556098
+            ],
+            "conservativeInterval": [
+              -0.18181818181818182,
+              -0.18181818181818182
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 1046
+      },
+      "cautious": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-cautious/1/3538c124",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 55,
+        "continuations": 220,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 110,
+            "truncated": 0,
+            "wins": 110,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:5",
+              "targetId": "B1"
+            },
+            "finished": 110,
+            "truncated": 0,
+            "wins": 90,
+            "winRate": 0.8181818181818182
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "D:5",
+              "targetId": "B1"
+            },
+            "baseline": {
+              "type": "START_DECLARATION"
+            },
+            "pairedFinished": 110,
+            "truncatedPairs": 0,
+            "meanDifference": -0.18181818181818182,
+            "interval": [
+              -0.2542261547908027,
+              -0.10941020884556098
+            ],
+            "conservativeInterval": [
+              -0.18181818181818182,
+              -0.18181818181818182
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 1106
+      }
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 4,
+        "stepIndex": 129,
+        "actorId": "B2",
+        "concepts": [
+          "opponent_collection",
+          "possible_sacrifice",
+          "game_winning_declaration"
+        ],
+        "original": {
+          "type": "START_DECLARATION"
+        },
+        "worlds": 24,
+        "samplingMs": 48,
+        "validationMs": 164
+      },
+      "candidates": [],
+      "replicates": 2,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 24,
+        "continuations": 48,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 48,
+            "truncated": 0,
+            "wins": 48,
+            "winRate": 1
+          }
+        ],
+        "comparisons": [],
+        "elapsedMs": 327
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 6,
+        "stepIndex": 119,
+        "actorId": "B1",
+        "concepts": [
+          "opponent_collection",
+          "teammate_opportunity",
+          "endgame_admin"
+        ],
+        "original": {
+          "type": "INITIATE_ENDGAME_VOTE",
+          "setId": 7
+        },
+        "worlds": 2,
+        "samplingMs": 5,
+        "validationMs": 11
+      },
+      "candidates": [],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 2,
+        "continuations": 8,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "INITIATE_ENDGAME_VOTE",
+              "setId": 7
+            },
+            "finished": 8,
+            "truncated": 0,
+            "wins": 8,
+            "winRate": 1
+          }
+        ],
+        "comparisons": [],
+        "elapsedMs": 57
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 11,
+        "stepIndex": 119,
+        "actorId": "B3",
+        "concepts": [
+          "opponent_collection",
+          "teammate_opportunity"
+        ],
+        "original": {
+          "type": "SELECT_SET",
+          "setId": 4
+        },
+        "worlds": 28,
+        "samplingMs": 39,
+        "validationMs": 245
+      },
+      "candidates": [],
+      "replicates": 2,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 28,
+        "continuations": 56,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "SELECT_SET",
+              "setId": 4
+            },
+            "finished": 56,
+            "truncated": 0,
+            "wins": 56,
+            "winRate": 1
+          }
+        ],
+        "comparisons": [],
+        "elapsedMs": 664
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-cautious",
+        "gameIndex": 0,
+        "stepIndex": 126,
+        "actorId": "A1",
+        "concepts": [
+          "opponent_collection",
+          "ordinary_request",
+          "opponent_request"
+        ],
+        "original": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:9",
+          "targetId": "B1"
+        },
+        "worlds": 24,
+        "samplingMs": 136,
+        "validationMs": 472
+      },
+      "candidates": [
+        {
+          "type": "START_DECLARATION"
+        }
+      ],
+      "replicates": 2,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 24,
+        "continuations": 96,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "S:9",
+              "targetId": "B1"
+            },
+            "finished": 48,
+            "truncated": 0,
+            "wins": 0,
+            "winRate": 0
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 48,
+            "truncated": 0,
+            "wins": 0,
+            "winRate": 0
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "S:9",
+              "targetId": "B1"
+            },
+            "pairedFinished": 48,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "ambiguous",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 605
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-cautious",
+        "gameIndex": 2,
+        "stepIndex": 108,
+        "actorId": "B2",
+        "concepts": [
+          "opponent_collection",
+          "teammate_opportunity",
+          "endgame_admin"
+        ],
+        "original": {
+          "type": "INITIATE_ENDGAME_VOTE",
+          "setId": 9
+        },
+        "worlds": 3,
+        "samplingMs": 724,
+        "validationMs": 3808
+      },
+      "candidates": [],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 3,
+        "continuations": 12,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "INITIATE_ENDGAME_VOTE",
+              "setId": 9
+            },
+            "finished": 12,
+            "truncated": 0,
+            "wins": 12,
+            "winRate": 1
+          }
+        ],
+        "comparisons": [],
+        "elapsedMs": 55
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-cautious",
+        "gameIndex": 5,
+        "stepIndex": 134,
+        "actorId": "A3",
+        "concepts": [
+          "opponent_collection",
+          "endgame_admin"
+        ],
+        "original": {
+          "type": "VOLUNTEER"
+        },
+        "worlds": 2,
+        "samplingMs": 161,
+        "validationMs": 133
+      },
+      "candidates": [],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 2,
+        "continuations": 8,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "VOLUNTEER"
+            },
+            "finished": 8,
+            "truncated": 0,
+            "wins": 4,
+            "winRate": 0.5
+          }
+        ],
+        "comparisons": [],
+        "elapsedMs": 44
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-cautious",
+        "gameIndex": 9,
+        "stepIndex": 147,
+        "actorId": "B3",
+        "concepts": [
+          "opponent_collection",
+          "teammate_opportunity",
+          "endgame_admin"
+        ],
+        "original": {
+          "type": "INITIATE_ENDGAME_VOTE",
+          "setId": 5
+        },
+        "worlds": 2,
+        "samplingMs": 60,
+        "validationMs": 122
+      },
+      "candidates": [],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 2,
+        "continuations": 8,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "INITIATE_ENDGAME_VOTE",
+              "setId": 5
+            },
+            "finished": 8,
+            "truncated": 0,
+            "wins": 2,
+            "winRate": 0.25
+          }
+        ],
+        "comparisons": [],
+        "elapsedMs": 41
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-cautious",
+        "gameIndex": 10,
+        "stepIndex": 126,
+        "actorId": "A3",
+        "concepts": [
+          "opponent_collection",
+          "teammate_opportunity",
+          "endgame_admin"
+        ],
+        "original": {
+          "type": "VOLUNTEER"
+        },
+        "worlds": 2,
+        "samplingMs": 90,
+        "validationMs": 63
+      },
+      "candidates": [],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 2,
+        "continuations": 8,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "VOLUNTEER"
+            },
+            "finished": 8,
+            "truncated": 0,
+            "wins": 8,
+            "winRate": 1
+          }
+        ],
+        "comparisons": [],
+        "elapsedMs": 63
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-cautious",
+        "gameIndex": 11,
+        "stepIndex": 115,
+        "actorId": "B2",
+        "concepts": [
+          "opponent_collection",
+          "teammate_opportunity",
+          "ordinary_request",
+          "opponent_request"
+        ],
+        "original": {
+          "type": "REQUEST_CARD",
+          "cardId": "S:9",
+          "targetId": "A2"
+        },
+        "worlds": 60,
+        "samplingMs": 4168,
+        "validationMs": 9077
+      },
+      "candidates": [
+        {
+          "type": "START_DECLARATION"
+        },
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "S:9",
+          "targetId": "A1"
+        }
+      ],
+      "replicates": 2,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 60,
+        "continuations": 360,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "S:9",
+              "targetId": "A2"
+            },
+            "finished": 120,
+            "truncated": 0,
+            "wins": 106,
+            "winRate": 0.8833333333333333
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 120,
+            "truncated": 0,
+            "wins": 60,
+            "winRate": 0.5
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "S:9",
+              "targetId": "A1"
+            },
+            "finished": 120,
+            "truncated": 0,
+            "wins": 50,
+            "winRate": 0.4166666666666667
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "S:9",
+              "targetId": "A2"
+            },
+            "pairedFinished": 120,
+            "truncatedPairs": 0,
+            "meanDifference": -0.38333333333333336,
+            "interval": [
+              -0.4974016536477239,
+              -0.26926501301894284
+            ],
+            "conservativeInterval": [
+              -0.38333333333333336,
+              -0.38333333333333336
+            ],
+            "classification": "harmful",
+            "reason": null
+          },
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "S:9",
+              "targetId": "A1"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "S:9",
+              "targetId": "A2"
+            },
+            "pairedFinished": 120,
+            "truncatedPairs": 0,
+            "meanDifference": -0.4666666666666667,
+            "interval": [
+              -0.5824902873625813,
+              -0.350843045970752
+            ],
+            "conservativeInterval": [
+              -0.4666666666666667,
+              -0.4666666666666667
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 2862
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 0,
+        "stepIndex": 144,
+        "actorId": "B3",
+        "concepts": [
+          "opponent_collection",
+          "possible_sacrifice",
+          "ordinary_request",
+          "opponent_request"
+        ],
+        "original": {
+          "type": "REQUEST_CARD",
+          "cardId": "C:2",
+          "targetId": "A3"
+        },
+        "worlds": 4,
+        "samplingMs": 76,
+        "validationMs": 85
+      },
+      "candidates": [
+        {
+          "type": "START_DECLARATION"
+        },
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "C:2",
+          "targetId": "A1"
+        }
+      ],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 4,
+        "continuations": 48,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A3"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 11,
+            "winRate": 0.6875
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A1"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 6,
+            "winRate": 0.375
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.3125,
+            "interval": [
+              -0.5470696414003029,
+              -0.07793035859969716
+            ],
+            "conservativeInterval": [
+              -0.3125,
+              -0.3125
+            ],
+            "classification": "harmful",
+            "reason": null
+          },
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A1"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:2",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.625,
+            "interval": [
+              -0.87,
+              -0.38
+            ],
+            "conservativeInterval": [
+              -0.625,
+              -0.625
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 257
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 0,
+        "stepIndex": 145,
+        "actorId": "B3",
+        "concepts": [
+          "opponent_collection",
+          "possible_sacrifice",
+          "ordinary_request",
+          "opponent_request"
+        ],
+        "original": {
+          "type": "REQUEST_CARD",
+          "cardId": "C:7",
+          "targetId": "A3"
+        },
+        "worlds": 4,
+        "samplingMs": 91,
+        "validationMs": 69
+      },
+      "candidates": [
+        {
+          "type": "START_DECLARATION"
+        },
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "C:7",
+          "targetId": "A1"
+        }
+      ],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 4,
+        "continuations": 48,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:7",
+              "targetId": "A3"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 11,
+            "winRate": 0.6875
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:7",
+              "targetId": "A1"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 12,
+            "winRate": 0.75
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "START_DECLARATION"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:7",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.3125,
+            "interval": [
+              -0.5470696414003029,
+              -0.07793035859969716
+            ],
+            "conservativeInterval": [
+              -0.3125,
+              -0.3125
+            ],
+            "classification": "harmful",
+            "reason": null
+          },
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:7",
+              "targetId": "A1"
+            },
+            "baseline": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:7",
+              "targetId": "A3"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": -0.25,
+            "interval": [
+              -0.46913466179497937,
+              -0.03086533820502063
+            ],
+            "conservativeInterval": [
+              -0.25,
+              -0.25
+            ],
+            "classification": "harmful",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 260
+      },
+      "cautious": null
+    },
+    {
+      "position": {
+        "policy": "heuristic-balanced",
+        "gameIndex": 0,
+        "stepIndex": 146,
+        "actorId": "B3",
+        "concepts": [
+          "opponent_collection",
+          "possible_sacrifice",
+          "game_winning_declaration"
+        ],
+        "original": {
+          "type": "START_DECLARATION"
+        },
+        "worlds": 4,
+        "samplingMs": 51,
+        "validationMs": 62
+      },
+      "candidates": [
+        {
+          "type": "REQUEST_CARD",
+          "cardId": "C:J",
+          "targetId": "A1"
+        }
+      ],
+      "replicates": 4,
+      "balanced": {
+        "status": "ok",
+        "reason": null,
+        "policyId": "heuristic-balanced/1/4c55be1d",
+        "evaluationScope": "single_action_then_policy",
+        "worlds": 4,
+        "continuations": 32,
+        "truncated": 0,
+        "exhaustive": true,
+        "stochastic": true,
+        "samplingUncertainty": false,
+        "actions": [
+          {
+            "action": {
+              "type": "START_DECLARATION"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          },
+          {
+            "action": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:J",
+              "targetId": "A1"
+            },
+            "finished": 16,
+            "truncated": 0,
+            "wins": 16,
+            "winRate": 1
+          }
+        ],
+        "comparisons": [
+          {
+            "candidate": {
+              "type": "REQUEST_CARD",
+              "cardId": "C:J",
+              "targetId": "A1"
+            },
+            "baseline": {
+              "type": "START_DECLARATION"
+            },
+            "pairedFinished": 16,
+            "truncatedPairs": 0,
+            "meanDifference": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "conservativeInterval": [
+              0,
+              0
+            ],
+            "classification": "ambiguous",
+            "reason": null
+          }
+        ],
+        "elapsedMs": 162
+      },
+      "cautious": null
+    }
+  ]
+}

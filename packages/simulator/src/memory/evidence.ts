@@ -57,6 +57,7 @@ export function publicEvidence(
   event: PublicEvidence['event'],
   cardCountChanges: readonly number[],
   observedAtRequest: number,
+  context?: Readonly<Record<string, string | number>>,
 ): PublicEvidence {
   return {
     id: publicId(eventIndex),
@@ -65,7 +66,39 @@ export function publicEvidence(
     event,
     cardCountChanges,
     observedAtRequest,
+    ...(context === undefined ? {} : { context }),
   }
+}
+
+/** Context stored with the event, taken only from the view at that event. */
+export function contextFromView(
+  event: PublicEvidence['event'],
+  phase: {
+    readonly kind: string
+    readonly setId?: number
+    readonly round?: number
+  },
+): Readonly<Record<string, string | number>> | undefined {
+  if (event.kind === 'volunteered' && phase.setId !== undefined) {
+    return { setId: phase.setId }
+  }
+  if (event.kind === 'ballot_counted') {
+    if (phase.kind === 'turn_vote' && phase.round !== undefined) {
+      return { purpose: 'turn', round: phase.round }
+    }
+    if (
+      phase.kind === 'endgame_vote' &&
+      phase.round !== undefined &&
+      phase.setId !== undefined
+    ) {
+      return { purpose: 'endgame', round: phase.round, setId: phase.setId }
+    }
+  }
+  if (event.kind === 'vote_result') {
+    if (phase.kind === 'turn_vote') return { purpose: 'turn' }
+    if (phase.kind === 'endgame_vote') return { purpose: 'endgame' }
+  }
+  return undefined
 }
 
 export function privateEvidence(

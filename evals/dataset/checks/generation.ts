@@ -15,6 +15,7 @@ import {
   deriveTables,
   playGame,
   POLICIES,
+  policyObservation,
   randomPolicy,
   SEAT_IDS,
 } from '@literature/simulator'
@@ -170,9 +171,70 @@ export function silentEndgameStats(
   return stats
 }
 
-const INPUT_KEYS = 'memory,observation,pacing,random,rating'
+const INPUT_KEYS =
+  'confidenceCap,confidenceHalfLife,memory,observation,pacing,random,rating'
 const OBSERVATION_KEYS = 'legalActions,ownHand,playerId,public'
 const keys = (value: object) => Object.keys(value).sort().join()
+
+function missingLater(
+  eventIndex: number,
+  retained: ReadonlySet<number>,
+  cursor: number,
+): number {
+  let missing = 0
+  for (let index = eventIndex + 1; index <= cursor; index += 1) {
+    if (!retained.has(index)) missing += 1
+  }
+  return missing
+}
+
+function contextOf(
+  event: { readonly kind: string },
+  phase: {
+    readonly kind: string
+    readonly setId?: number
+    readonly round?: number
+  },
+  privateEvent?: {
+    readonly kind: string
+    readonly purpose?: string
+    readonly round?: number
+    readonly setId?: number
+  },
+): Readonly<Record<string, string | number>> | undefined {
+  if (privateEvent) {
+    if (privateEvent.kind === 'own_ballot') {
+      return {
+        purpose: privateEvent.purpose as string,
+        round: privateEvent.round as number,
+      }
+    }
+    if (privateEvent.kind === 'own_declaration') {
+      return { setId: privateEvent.setId as number }
+    }
+    return undefined
+  }
+  if (event.kind === 'volunteered' && phase.setId !== undefined) {
+    return { setId: phase.setId }
+  }
+  if (event.kind === 'ballot_counted') {
+    if (phase.kind === 'turn_vote' && phase.round !== undefined) {
+      return { purpose: 'turn', round: phase.round }
+    }
+    if (
+      phase.kind === 'endgame_vote' &&
+      phase.round !== undefined &&
+      phase.setId !== undefined
+    ) {
+      return { purpose: 'endgame', round: phase.round, setId: phase.setId }
+    }
+  }
+  if (event.kind === 'vote_result') {
+    if (phase.kind === 'turn_vote') return { purpose: 'turn' }
+    if (phase.kind === 'endgame_vote') return { purpose: 'endgame' }
+  }
+  return undefined
+}
 
 /** Every policy takes part, at a different seat in each game. */
 const MIXED = Object.values(POLICIES)
@@ -243,7 +305,10 @@ export function isolationCheck(
           continue
         }
         const { input } = call
-        const observation = getPlayerObservation(state, seatId, atMs)
+        const observation = policyObservation(
+          getPlayerObservation(state, seatId, atMs),
+          atMs,
+        )
         const publicKept =
           row.retainedEvents === 'all'
             ? tables.public_events.slice(0, row.eventCursor + 1)
@@ -261,23 +326,58 @@ export function isolationCheck(
                     index
                   ],
               )
+        const retained = new Set(publicKept.map(({ eventIndex }) => eventIndex))
+        const requestsAgo = (eventIndex: number) => {
+          if (missingLater(eventIndex, retained, row.eventCursor) > 0) {
+            return undefined
+          }
+          return publicKept.filter(
+            (entry) =>
+              entry.eventIndex > eventIndex &&
+              entry.event.kind === 'request_resolved',
+          ).length
+        }
         const memory = {
-          publicEvents: publicKept.map(
-            ({ eventIndex, event, cardCountChanges }) => ({
-              eventIndex,
-              event,
-              cardCountChanges,
-              eventsAgo: row.eventCursor - eventIndex,
-            }),
-          ),
-          ownEvents: ownKept.map(
-            ({ afterEventIndex, event, seatEventIndex }) => ({
-              afterEventIndex,
-              event,
-              seatEventIndex,
-              eventsAgo: row.eventCursor - afterEventIndex,
-            }),
-          ),
+          publicEvents: publicKept.map((entry) => {
+            const missing = missingLater(
+              entry.eventIndex,
+              retained,
+              row.eventCursor,
+            )
+            const ago = requestsAgo(entry.eventIndex)
+            const context = contextOf(entry.event, entry.view.phase)
+            return {
+              eventIndex: entry.eventIndex,
+              event: entry.event,
+              cardCountChanges: entry.cardCountChanges,
+              eventsAgo: row.eventCursor - entry.eventIndex,
+              missingLater: missing,
+              ...(ago === undefined ? {} : { requestsAgo: ago }),
+              ...(context === undefined ? {} : { context }),
+            }
+          }),
+          ownEvents: ownKept.map((entry) => {
+            const missing = missingLater(
+              entry.afterEventIndex,
+              retained,
+              row.eventCursor,
+            )
+            const ago = requestsAgo(entry.afterEventIndex)
+            const context = contextOf(
+              entry.event,
+              { kind: 'none' },
+              entry.event,
+            )
+            return {
+              afterEventIndex: entry.afterEventIndex,
+              event: entry.event,
+              seatEventIndex: entry.seatEventIndex,
+              eventsAgo: row.eventCursor - entry.afterEventIndex,
+              missingLater: missing,
+              ...(ago === undefined ? {} : { requestsAgo: ago }),
+              ...(context === undefined ? {} : { context }),
+            }
+          }),
         }
         if (keys(input) !== INPUT_KEYS) fail('unexpected input fields')
         if (keys(input.random) !== 'int') fail('unexpected random fields')
@@ -288,13 +388,23 @@ export function isolationCheck(
           fail('unexpected observation fields')
         }
         if (canonicalJson(input.observation) !== canonicalJson(observation)) {
-          fail('observation differs from the engine’s')
+          fail('observation differs from the authorized view')
         }
         if (canonicalJson(input.memory) !== canonicalJson(memory)) {
           fail('memory differs from the seat’s recorded events')
         }
         if (input.observation.public.finalHands !== null) {
           fail('final hands were visible')
+        }
+        const seen = JSON.stringify(input.observation)
+        if (
+          seen.includes(replay.gameId) ||
+          seen.includes('"revision"') ||
+          seen.includes('"gameId"') ||
+          seen.includes('"deadline"') ||
+          seen.includes('"expiresAtMs"')
+        ) {
+          fail('an identifier or absolute deadline reached the policy')
         }
         if (
           !Object.isFrozen(input.observation) ||
@@ -316,7 +426,15 @@ export function isolationCheck(
           stream: 'policy',
           seat: SEAT_IDS.indexOf(seatId as never),
         }).source(count)
-        const again = policyAt(seatId).decide({ observation, memory, random })
+        const again = policyAt(seatId).decide({
+          observation,
+          memory,
+          random,
+          rating: input.rating,
+          pacing: input.pacing,
+          confidenceHalfLife: input.confidenceHalfLife,
+          confidenceCap: input.confidenceCap,
+        })
         if (canonicalJson(again) !== canonicalJson(call.decision)) {
           fail('a decision does not follow from its authorized input')
         }

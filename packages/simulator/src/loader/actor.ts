@@ -33,6 +33,7 @@ export interface ActorInput {
     readonly requestsAgo?: number
     readonly event: EgoRecord
     readonly cardCountChanges: readonly number[]
+    readonly context?: EgoRecord
   }[]
   /** Remembered private events of this seat, oldest first. */
   readonly privateHistory: readonly {
@@ -40,6 +41,7 @@ export interface ActorInput {
     readonly missingLater: number
     readonly requestsAgo?: number
     readonly event: EgoRecord
+    readonly context?: EgoRecord
   }[]
   readonly pacing:
     | { readonly known: true; readonly events: number }
@@ -95,6 +97,7 @@ export function buildActorInput(
     return row
   }
 
+  const keptPublic = new Set(remembered(input.retainedEvents, eventCursor))
   const now = eventAt(eventCursor)
   const { view } = now
   if (view.phase.kind === 'finished') return fail('the game is already over')
@@ -124,14 +127,13 @@ export function buildActorInput(
     // which the seat may have forgotten.
     history: remembered(input.retainedEvents, eventCursor).map((index) => {
       const row = eventAt(index)
-      const kept = new Set(remembered(input.retainedEvents, eventCursor))
       let missingLater = 0
       for (let later = index + 1; later <= eventCursor; later += 1) {
-        if (!kept.has(later)) missingLater += 1
+        if (!keptPublic.has(later)) missingLater += 1
       }
       const requestsAgo =
         missingLater === 0
-          ? remembered(input.retainedEvents, eventCursor).filter(
+          ? [...keptPublic].filter(
               (later) =>
                 later > index &&
                 eventAt(later).event.kind === 'request_resolved',
@@ -144,23 +146,23 @@ export function buildActorInput(
         ...(requestsAgo === undefined ? {} : { requestsAgo }),
         event: ego.record(row.event),
         cardCountChanges: ego.perSeat(row.cardCountChanges),
+        ...contextField(row.event, row.view.phase, ego),
       }
     }),
     privateHistory: remembered(input.retainedSeatEvents, seatEventCursor).map(
       (index) => {
         const row = ownEventAt(index)
-        const kept = new Set(remembered(input.retainedEvents, eventCursor))
         let missingLater = 0
         for (
           let later = row.afterEventIndex + 1;
           later <= eventCursor;
           later += 1
         ) {
-          if (!kept.has(later)) missingLater += 1
+          if (!keptPublic.has(later)) missingLater += 1
         }
         const requestsAgo =
           missingLater === 0
-            ? remembered(input.retainedEvents, eventCursor).filter(
+            ? [...keptPublic].filter(
                 (later) =>
                   later > row.afterEventIndex &&
                   eventAt(later).event.kind === 'request_resolved',
@@ -171,6 +173,16 @@ export function buildActorInput(
           missingLater,
           ...(requestsAgo === undefined ? {} : { requestsAgo }),
           event: ego.record(row.event),
+          ...(row.event.kind === 'own_ballot'
+            ? {
+                context: ego.record({
+                  purpose: row.event.purpose,
+                  round: row.event.round,
+                }),
+              }
+            : row.event.kind === 'own_declaration'
+              ? { context: ego.record({ setId: row.event.setId }) }
+              : {}),
         }
       },
     ),
@@ -181,6 +193,39 @@ export function buildActorInput(
       (index) => eventAt(index).event.kind,
     ),
   }
+}
+
+function contextField(
+  event: PublicEventRow['event'],
+  phase: PublicEventRow['view']['phase'],
+  ego: ReturnType<typeof egoView>,
+): { context?: EgoRecord } {
+  if (event.kind === 'volunteered' && 'setId' in phase) {
+    return { context: ego.record({ setId: phase.setId }) }
+  }
+  if (event.kind === 'ballot_counted') {
+    if (phase.kind === 'turn_vote') {
+      return { context: ego.record({ purpose: 'turn', round: phase.round }) }
+    }
+    if (phase.kind === 'endgame_vote') {
+      return {
+        context: ego.record({
+          purpose: 'endgame',
+          round: phase.round,
+          setId: phase.setId,
+        }),
+      }
+    }
+  }
+  if (event.kind === 'vote_result') {
+    if (phase.kind === 'turn_vote') {
+      return { context: ego.record({ purpose: 'turn' }) }
+    }
+    if (phase.kind === 'endgame_vote') {
+      return { context: ego.record({ purpose: 'endgame' }) }
+    }
+  }
+  return {}
 }
 
 function pacingOf(

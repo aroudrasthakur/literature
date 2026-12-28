@@ -1,0 +1,50 @@
+{
+  "with@0": {
+    "logLoss": 1.0925,
+    "n": 88626,
+    "zero": 0,
+    "wrong": 0
+  },
+  "without@0": {
+    "logLoss": 1.0925,
+    "n": 88626,
+    "zero": 0,
+    "wrong": 0
+  },
+  "with@50": {
+    "logLoss": 0.8651,
+    "n": 36036,
+    "zero": 0,
+    "wrong": 0
+  },
+  "without@50": {
+    "logLoss": 0.8651,
+    "n": 36036,
+    "zero": 0,
+    "wrong": 0
+  },
+  "with@80": {
+    "logLoss": 0.978,
+    "n": 18114,
+    "zero": 0,
+    "wrong": 0
+  },
+  "without@80": {
+    "logLoss": 0.9781,
+    "n": 18114,
+    "zero": 0,
+    "wrong": 0
+  },
+  "with@100": {
+    "logLoss": 0.9195,
+    "n": 15486,
+    "zero": 0,
+    "wrong": 0
+  },
+  "without@100": {
+    "logLoss": 0.9195,
+    "n": 15486,
+    "zero": 0,
+    "wrong": 0
+  }
+}

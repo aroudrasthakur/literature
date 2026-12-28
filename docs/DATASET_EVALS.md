@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.5 (Phase 4)  
+**Version:** 0.6 (Phase 4 repaired)  
 **Date:** 2026-12-27  
-**Status:** Phase 1 to 4 checks are implemented. Scenario checks remain later work and report as not run.  
+**Status:** Phase 1 to 4 checks are implemented, including the stage 5.0 isolation and memory repairs. Scenario checks remain later work and report as not run.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -86,6 +86,9 @@ The second point is shown more strongly than by swaps: every recorded time is re
 - Observed forgetting rates match the configured hazard within statistical limits.
 - Separate tests cover age, reinforcement, personal relevance, capacity, settled sets and opponent-controlled sets.
 - No hard conclusion is drawn across a gap where a transfer could have been forgotten.
+- A forgotten identity that returns in a later snapshot is rejected.
+- Policy observations omit `gameId`, `revision`, `phaseId` and absolute deadlines.
+- Reconstructed actor inputs use the same retained events, `missingLater` values and confidence settings as the live policy.
 
 ### 4.6 Splits
 
