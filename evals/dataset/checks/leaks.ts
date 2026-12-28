@@ -204,6 +204,19 @@ export const PLANTED_LEAKS: Readonly<Record<string, Leak>> = {
   'a tactical estimate': inLoader('field tacticalEstimate', () => ({
     tacticalEstimate: 0.2,
   })),
+  'an experimental tactical target': inLoader(
+    'field experimentalTacticalTarget',
+    () => ({
+      experimentalTacticalTarget: true,
+    }),
+  ),
+  'an actual-state estimate': inLoader('field actualStateEstimate', () => ({
+    actualStateEstimate: 0.4,
+  })),
+  'a privileged detector result': inLoader('field privilegedDetector', () => ({
+    privilegedDetector: 'supported_sacrifice',
+  })),
+  'a tactical holdout marker': extraInputField('split', 'tactical_holdout'),
   'the absolute seat': {
     expect: 'text outside the allowlist',
     failures: ([{ tables }]) =>

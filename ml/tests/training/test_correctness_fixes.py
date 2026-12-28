@@ -63,6 +63,7 @@ from literature_ai.training.supervised import (
 )
 from tests.helpers import make_observation
 from tests.training.helpers import make_supervised_example
+from tests.training.view_helpers import make_training_view
 
 
 def _policy(seed: int = 4) -> TrainablePolicy:
@@ -110,6 +111,7 @@ def _demo(
         schema_version=DATASET_SCHEMA_VERSION,
         seat_id=seat_id,
         sample_seed=17,
+        deal_group_id=game_id,
     )
     example.validate()
     return example
@@ -561,29 +563,18 @@ def test_mappo_and_self_play_resume_do_not_restart_from_zero(tmp_path) -> None:
 
 
 def test_supervised_runner_resume_continues(tmp_path) -> None:
-    examples = [make_supervised_example("g-train"), make_supervised_example("g-val")]
     dataset = tmp_path / "supervised.jsonl"
-    lines = []
-    for example in examples:
-        lines.append(
-            __import__("json").dumps(
-                {
-                    "gameId": example.game_id,
-                    "observationIndex": example.observation_index,
-                    "observation": example.observation,
-                    "history": [],
-                    "difficulty": example.difficulty,
-                    "constraints": example.constraints.tolist(),
-                    "trueOwners": example.true_owners.tolist(),
-                    "unresolvedMask": example.unresolved_mask.tolist(),
-                    "unknownOwnerMask": example.unknown_owner_mask.tolist(),
-                    "rulesetId": example.ruleset_id,
-                    "rulesetVersion": example.ruleset_version,
-                    "schemaVersion": example.schema_version,
-                }
+    dataset.write_text(
+        "\n".join(
+            __import__("json").dumps(row)
+            for row in (
+                make_training_view("g-train", "deal-train"),
+                make_training_view("g-val", "deal-val", split="validation"),
             )
         )
-    dataset.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        + "\n",
+        encoding="utf-8",
+    )
     config = TrainingConfig(
         stage="supervised",
         dataset_path=str(dataset),

@@ -1,0 +1,37 @@
+{
+  "estimatorVersion": "clustered-paired/1",
+  "note": "Bernoulli paired differences with known means. Coverage is empirical, not a calibrated guarantee. Seeds were fixed before the run.",
+  "experiments": [
+    {
+      "mean": 0,
+      "seed": 20261228,
+      "trials": 400,
+      "worlds": 4,
+      "replicates": 4,
+      "coverage": 0.95,
+      "supportedRate": 0.025,
+      "harmfulRate": 0.025,
+      "falsePositiveRate": 0.05
+    },
+    {
+      "mean": 0.5,
+      "seed": 20261229,
+      "trials": 400,
+      "worlds": 4,
+      "replicates": 4,
+      "coverage": 0.94,
+      "supportedRate": 0.485,
+      "harmfulRate": 0
+    },
+    {
+      "mean": -0.5,
+      "seed": 20261230,
+      "trials": 400,
+      "worlds": 4,
+      "replicates": 4,
+      "coverage": 0.9225,
+      "supportedRate": 0,
+      "harmfulRate": 0.445
+    }
+  ]
+}

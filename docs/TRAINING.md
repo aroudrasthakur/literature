@@ -39,7 +39,7 @@ flowchart TD
     SIM <--> ENV["PettingZoo AEC adapter"]
     SIM --> RAW["Immutable synthetic match traces"]
     RAW --> DATA["Seat-specific observations + protected labels"]
-    DATA --> SPLIT["Game-level train / validation / test separation"]
+    DATA --> SPLIT["Deal-group train / validation / test separation"]
     SPLIT --> PRE["Supervised ownership pretraining"]
     SPLIT --> BC["Optional heuristic behavior cloning"]
     PRE --> ACT["Initialize shared actor and belief head"]

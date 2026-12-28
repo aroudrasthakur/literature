@@ -187,7 +187,12 @@ describe('stored dataset', () => {
         ids.add(targets.gameId)
         outcomes.add(targets.outcome)
         total += 1
-        assert.deepEqual(Object.keys(example).sort(), ['input', 'targets'])
+        assert.deepEqual(Object.keys(example).sort(), [
+          'decisionId',
+          'input',
+          'targets',
+        ])
+        assert.equal(typeof example.decisionId, 'string')
         // The seat's own cards are known, and seat 0 holds them.
         const own = targets.owners.filter((owner) => owner === 0).length
         assert.equal(own, input.ownHand.length)

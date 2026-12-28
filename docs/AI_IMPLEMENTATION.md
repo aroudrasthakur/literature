@@ -112,9 +112,9 @@ Distribution weights must be finite, nonnegative, and sum to 1. Invalid distribu
 
 These conflicts are reported rather than silently resolved:
 
-- Split grouping: [DATASET.md](DATASET.md) approves `dealGroupId`. [DATASET_CONTRACT.md](DATASET_CONTRACT.md) currently isolates splits by `gameId`. Training keeps game-level split validation for schema version 1 fixtures and additionally rejects deal-group leakage when both sides provide `dealGroupId`. Missing deal-group metadata is not fabricated.
-- Unknown ownership: [DATASET.md](DATASET.md) defines `unknownMask` as unresolved cards outside the actor's own hand. [DATASET_CONTRACT.md](DATASET_CONTRACT.md) and the current training schema use `unknownOwnerMask` for cards whose owner is not already known to the observing seat. Supervised loss continues to use the schema version 1 `unknownOwnerMask`.
-- Memory ownership: [TRAINING_sam.md](TRAINING_sam.md) says one TypeScript memory produces retained evidence. The current training fixtures still reconstruct from stored retained events through the existing Python inference path. This task does not add a competing TypeScript memory implementation.
+- Split grouping: training intake isolates splits by `dealGroupId`. The same `gameId` also cannot cross splits.
+- Unknown ownership: dataset training uses `unknownMask` from the training view. Live-observation smoke fixtures still carry the older `unknownOwnerMask` field.
+- Memory ownership: dataset training consumes TypeScript-reconstructed actor inputs. Live inference still uses the existing Python observation path. Python does not rebuild `/2` memory.
 - Paired deals: the current bridge deals from a seed tape, so the same evaluation seed produces the same deal. [DATA_GENERATOR.md](DATA_GENERATOR.md) documents that tape as biased, and approved generator streams are not yet the deal source.
 
 ## Tensor dimensions
@@ -168,7 +168,7 @@ Behavior-policy log probabilities are recomputed from the stored observation, re
 - Curriculum fixtures describe scenarios and do not prescribe preferred actions. Custom 4-3 tactical starts are not available through the current bridge. Curriculum stages do not currently supply difficulty overrides.
 - Evaluation smoke matches are decision-capped and therefore usually truncated; incomplete matches are reported rather than hidden.
 - Vote tallies are reported only when public `vote_result` events are observed.
-- Production dataset generation remains owned by the separate dataset pipeline. Training still consumes schema version 1 JSONL fixtures.
+- Production dataset generation remains owned by the separate dataset pipeline. Dataset training consumes `literature-training-view/2` JSONL.
 - Joint set estimates use logical proof plus bounded capacity-aware sampling, not a calibrated posterior.
 - Possession and near-completion features use Poisson-binomial estimates from card marginals.
 - Declaration assignments are scored as joint legal mappings; the untrained actor has not learned which mapping is correct.

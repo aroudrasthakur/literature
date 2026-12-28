@@ -111,11 +111,35 @@ export function checkEstimateRow(value: unknown): TacticalEstimateRow {
   const allowedTarget = isPolicyTarget(row.classification, row.conditioning)
   if (row.policyTarget && !allowedTarget) {
     reject(
-      'unsupported, inconclusive or actual-state rows are not policy targets',
+      'unsupported, inconclusive, ambiguous or actual-state rows are not policy targets',
     )
   }
   if (row.experimental && row.policyTarget) {
     reject('experimental estimates are not approved training targets')
+  }
+  if (row.policyTarget && row.provenance === 'authored_deal') {
+    reject('authored correctness fixtures are not approved training targets')
+  }
+  if (
+    row.meanDifference !== null &&
+    (!Number.isFinite(row.meanDifference) ||
+      row.meanDifference < -1 ||
+      row.meanDifference > 1)
+  ) {
+    reject('mean difference is outside [-1, 1]')
+  }
+  for (const interval of [row.interval, row.conservativeInterval]) {
+    if (interval === null) continue
+    if (
+      interval.length !== 2 ||
+      !Number.isFinite(interval[0]) ||
+      !Number.isFinite(interval[1]) ||
+      interval[0] > interval[1] ||
+      interval[0] < -1 ||
+      interval[1] > 1
+    ) {
+      reject('reported interval is outside the outcome support')
+    }
   }
   return row
 }

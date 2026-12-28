@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.7 (Phase 5)  
-**Date:** 2026-12-27  
-**Status:** Phase 1 to 5 checks are implemented. Tactical smoke and standard profiles use bounded counterfactual budgets. Extended tactical coverage is designed and is not a release-scale run.  
+**Version:** 0.9 (approved `/2` training intake)  
+**Date:** 2026-12-28  
+**Status:** Phase 1 to 5 checks remain in place. Pre-Phase 6 added schema-adapter, estimator-support and tactical-label isolation checks. Training now consumes `literature-training-view/2`. Tactical smoke and standard profiles still use bounded counterfactual budgets. Extended tactical coverage is designed and is not a release-scale run.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.

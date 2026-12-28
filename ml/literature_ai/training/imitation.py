@@ -9,9 +9,24 @@ import torch
 from torch import nn
 
 from literature_ai.contracts.actions import ActionCandidate, enumerate_legal_candidates
+from literature_ai.contracts.catalog import SET_COUNT
 from literature_ai.contracts.errors import ContractError
+from literature_ai.contracts.observation import PHASES
+from literature_ai.contracts.outputs import FEATURE_COUNT
+from literature_ai.contracts.seats import PLAYER_COUNT
 from literature_ai.data.schema import ImitationExample
+from literature_ai.data.training_view import (
+    TrainingViewExample,
+    enumerate_ego_candidates,
+    selected_ego_index,
+)
 from literature_ai.inference.reconstruct import parse_retained_input, reconstruct_from_retained
+from literature_ai.models.actor import encode_candidate
+from literature_ai.models.embeddings import (
+    PHASE_INDEX,
+    batch_event_tensors,
+    encode_actor_input_vector,
+)
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig, build_optimizer
 
@@ -80,6 +95,91 @@ def _demonstration_seed(example: ImitationExample) -> int:
 
 def score_demonstration(
     policy: TrainablePolicy,
+    example: ImitationExample | TrainingViewExample,
+    device: torch.device,
+) -> Demonstration:
+    if isinstance(example, TrainingViewExample):
+        return score_training_view_demonstration(policy, example, device)
+    return score_observation_demonstration(policy, example, device)
+
+
+def score_training_view_demonstration(
+    policy: TrainablePolicy,
+    example: TrainingViewExample,
+    device: torch.device,
+) -> Demonstration:
+    example.validate()
+    candidates = enumerate_ego_candidates(example.input["legalActions"])
+    selected = selected_ego_index(example)
+    vector = encode_actor_input_vector(example.input, example.difficulty / 100.0)
+    event_batch = batch_event_tensors([example.history], [len(example.history)])
+    event_batch = {
+        key: value.to(device) if torch.is_tensor(value) else value
+        for key, value in event_batch.items()
+    }
+    encoded = policy.transformer(
+        torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
+        event_batch,
+    )
+    ownership = torch.softmax(encoded["ownership_logits"], dim=-1)
+    set_beliefs = torch.zeros(1, SET_COUNT, 3, dtype=torch.float32, device=device)
+    features = torch.zeros(
+        1, PLAYER_COUNT, SET_COUNT, FEATURE_COUNT, dtype=torch.float32, device=device
+    )
+    phase = torch.zeros(1, len(PHASES), dtype=torch.float32, device=device)
+    phase[0, PHASE_INDEX[example.input["table"]["phase"]["kind"]]] = 1.0
+    scores = torch.tensor(
+        [
+            [
+                example.input["table"]["scores"]["own"] / 5.0,
+                example.input["table"]["scores"]["opponent"] / 5.0,
+            ]
+        ],
+        dtype=torch.float32,
+        device=device,
+    )
+    candidate_repr = torch.zeros(
+        1,
+        len(candidates),
+        encode_candidate(candidates[0], features[0].detach().cpu(), scores[0].detach().cpu()).shape[
+            -1
+        ],
+        dtype=torch.float32,
+        device=device,
+    )
+    mask = torch.ones(1, len(candidates), dtype=torch.bool, device=device)
+    for column, candidate in enumerate(candidates):
+        candidate_repr[0, column] = encode_candidate(
+            candidate, features[0].detach().cpu(), scores[0].detach().cpu()
+        ).to(device)
+    logits = policy.actor(
+        encoded["observation"],
+        encoded["card_representations"],
+        ownership,
+        set_beliefs,
+        features,
+        phase,
+        scores,
+        torch.tensor([example.difficulty / 100.0], dtype=torch.float32, device=device).unsqueeze(
+            -1
+        ),
+        candidate_repr,
+        mask,
+    )
+    return Demonstration(
+        logits=logits[0],
+        mask=mask[0],
+        selected_index=selected,
+        candidate_order=tuple(candidate.kind for candidate in candidates),
+        observation=example.input,
+        difficulty=example.difficulty,
+        features=features[0].detach().cpu(),
+        ownership=ownership[0].detach().cpu(),
+    )
+
+
+def score_observation_demonstration(
+    policy: TrainablePolicy,
     example: ImitationExample,
     device: torch.device,
 ) -> Demonstration:
@@ -118,14 +218,16 @@ def score_demonstration(
 
 def train_behavior_cloning(
     policy: TrainablePolicy,
-    demonstrations: list[ImitationExample],
+    demonstrations: list[ImitationExample] | list[TrainingViewExample],
     config: TrainingConfig,
     device: torch.device | None = None,
     resume_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not demonstrations:
         raise ContractError("behavior cloning requires demonstration fixtures")
-    if any(not isinstance(item, ImitationExample) for item in demonstrations):
+    if any(
+        not isinstance(item, (ImitationExample, TrainingViewExample)) for item in demonstrations
+    ):
         raise ContractError("imitation training requires demonstration inputs, not cached logits")
     resolved_device = device or torch.device(config.device)
     policy.set_train_mode(config.freeze_belief_encoder)
@@ -193,7 +295,7 @@ def train_behavior_cloning(
 
 def evaluate_behavior_cloning(
     policy: TrainablePolicy,
-    examples: list[ImitationExample],
+    examples: list[ImitationExample] | list[TrainingViewExample],
     device: torch.device,
 ) -> dict[str, float]:
     before_actor = [parameter.detach().cpu().clone() for parameter in policy.actor.parameters()]
@@ -211,7 +313,12 @@ def evaluate_behavior_cloning(
             predicted = int(
                 torch.argmax(demonstration.logits.masked_fill(~demonstration.mask, -1e9))
             )
-            correct += int(predicted == example.selected_index)
+            selected = (
+                selected_ego_index(example)
+                if isinstance(example, TrainingViewExample)
+                else example.selected_index
+            )
+            correct += int(predicted == selected)
             total += 1
             losses.append(float(loss))
     after_actor = list(policy.actor.parameters())

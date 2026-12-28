@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.7 (Phase 5)  
-**Date:** 2026-12-27  
-**Status:** All seven `literature-dataset/2` tables remain in place. Tactical estimates live in the restricted `literature-tactical/1` sidecar. Production generation still needs an agreed training contract.  
+**Version:** 0.9 (approved `/2` training intake)  
+**Date:** 2026-12-28  
+**Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/2`. Python schema version 1 is retired. Production generation still needs a generated and validated dataset.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -287,7 +287,7 @@ Each tactical concept needs positive, negative and ambiguous examples:
 
 A tag states only what was established. `possible_sacrifice` is a structural pattern. `supported_sacrifice` requires the information-set evidence defined in [DATA_GENERATOR.md](DATA_GENERATOR.md) section 9. No record is labelled optimal.
 
-Tactical estimates are stored in a restricted `literature-tactical/1` sidecar, not in actor inputs and not as extra `literature-dataset/2` fields. Each row records the decision, concept, baseline and candidate, evaluation scope, conditioning regime, world count and weights, continuation policy, replicate counts, outcome estimate, uncertainty bounds, truncation, classification, estimator version, and lineage. Unsupported, inconclusive, ambiguous, experimental and `actual_state` rows are not policy targets. Under this ruleset an incorrect declaration does not hand the turn to a teammate: the declarer keeps the turn if cards remain.
+Tactical estimates are stored in a restricted `literature-tactical/1` sidecar, not in actor inputs and not as extra `literature-dataset/2` fields. Each row records the decision, concept, baseline and candidate, evaluation scope, conditioning regime, world count and weights, continuation policy, replicate counts, outcome estimate, uncertainty bounds, truncation, classification, estimator version, and lineage. Unsupported, inconclusive, ambiguous, experimental, authored-fixture and `actual_state` rows are not policy targets. Reported intervals are intersected with the outcome support `[-1, 1]` after the statistical interval is computed. Under this ruleset an incorrect declaration does not hand the turn to a teammate: the declarer keeps the turn if cards remain.
 
 ## 9. Splits
 
@@ -366,3 +366,11 @@ Generated data is never committed to Git.
 - Tactical estimates stay in the restricted sidecar and out of actor inputs.
 - The tactical holdout shares no deal group or fingerprint with training data.
 - All release gates pass before training starts.
+
+## 13. Training compatibility
+
+**Approved simulator contract.** The seven `literature-dataset/2` tables are canonical. Histories stay in `public_events` and `seat_events`. Each decision stores retained indices, not a repeated complete history.
+
+**Approved adapter.** `literature-training-view/2` reconstructs actor inputs and targets from those tables. It preserves remaining time, private events, partial-memory snapshots, deal groups, truncation and holdout exclusion.
+
+**Approved intake.** [DATASET_CONTRACT.md](DATASET_CONTRACT.md) now requires `literature-training-view/2`. Training consumes ego-relative actor inputs. Splits isolate `dealGroupId`. Truncated outcomes stay `censored`. A silent conversion from `/2` to Python schema version 1 remains refused.

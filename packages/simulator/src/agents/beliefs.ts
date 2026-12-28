@@ -668,6 +668,9 @@ function reconstructPartial(
       }
     }
 
+    // Owner-approved 2026-12-28: keep the experimental initial-hand prior.
+    // Removal remains a separate decision. Tests may disable it with
+    // `initialHandPrior: false`.
     if (options.initialHandPrior !== false) {
       const initial = memory.ownEvents.find(
         ({ event }) => event.kind === 'initial_hand',

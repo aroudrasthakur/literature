@@ -1,35 +1,50 @@
 # Literature AI dataset contract
 
-This note records the training-side dataset interface. Production dataset generation is owned separately and is still pending. Training must consume schema version 1 until a coordinated schema change is agreed.
+This note records the training-side dataset interface. Production dataset generation is owned separately and is still pending. The owner approved the `/2` training intake on 2026-12-28.
 
 ## Schema
 
-Supervised and imitation JSONL examples use `schemaVersion: 1` and ruleset `literature-6p-v1.1` version `1.2`.
+The seven `literature-dataset/2` tables remain canonical. Training consumes `literature-training-view/2` records reconstructed by the TypeScript adapter. Python schema version 1 is not accepted. Silent conversion from `/2` to version 1 is refused.
 
-### Supervised example
+Python does not rebuild actor inputs, public projection or memory. It loads the exported training view and keeps targets in a separate object.
 
-| Field              | Meaning                                                      |
-| ------------------ | ------------------------------------------------------------ |
-| `gameId`           | Complete-game identifier used for split isolation            |
-| `observationIndex` | Seat observation order                                       |
-| `observation`      | Authorized player observation; privileged keys are rejected  |
-| `history`          | Retained public events in observation order                  |
-| `difficulty`       | Integer rating from 0 to 100                                 |
-| `constraints`      | `[54, 6]` ownership constraint matrix                        |
-| `trueOwners`       | Privileged ownership labels used only as supervision targets |
-| `unresolvedMask`   | Cards still in play                                          |
-| `unknownOwnerMask` | Cards whose owner is not already known to the observing seat |
+### Training view
 
-### Imitation example
+| Field           | Meaning                                                         |
+| --------------- | --------------------------------------------------------------- |
+| `schemaVersion` | `literature-training-view/2`                                    |
+| `datasetSchema` | `literature-dataset/2`                                          |
+| `gameId`        | Complete-game identifier                                        |
+| `dealGroupId`   | Split group; required                                           |
+| `split`         | `train`, `validation` or `test`; `tactical_holdout` is rejected |
+| `decisionId`    | Opaque join key                                                 |
+| `input`         | Ego-relative actor input                                        |
+| `targets`       | Separate supervision object                                     |
 
-Imitation examples add `candidates` in exact legal order and `selectedIndex`. Demonstrations are training inputs. Cached logits are not a valid demonstration format.
+### Actor input
+
+Training consumes the allowlisted actor input: `difficulty`, `remainingMs`, `ownHand`, `legalActions`, `table`, `history`, `privateHistory` and `pacing`. Seats are relative: 0 is the acting seat. Absolute seat identifiers and privileged keys are rejected.
+
+Private history may contain `initial_hand`, `own_ballot` and `own_declaration`. Public history uses the simulator event kinds. Partial-memory fields `missingLater` and omitted `requestsAgo` are preserved.
+
+### Targets
+
+| Field               | Meaning                                        |
+| ------------------- | ---------------------------------------------- |
+| `action`            | Ego-relative action, or null for a wait        |
+| `actionProbability` | Recorded behaviour probability, or null        |
+| `owners`            | Relative owner per card, or null once resolved |
+| `unknownMask`       | Unresolved cards outside the actor's own hand  |
+| `outcome`           | `win`, `loss` or `censored`                    |
+
+A truncated game is included for ownership labels. Its outcome is `censored`, not a loss, a draw or zero. Value targets use finished games only.
 
 ## Splits
 
-Training and validation must be partitioned by complete `gameId`. A game cannot appear in more than one split. External validation files and split manifests are supported. Overlap is rejected.
+Training and validation must be partitioned by `dealGroupId`. A deal group cannot appear in more than one split. The same `gameId` also cannot cross splits. Missing `dealGroupId` is rejected. External validation files and split manifests are supported. Overlap is rejected.
 
 ## Coordination
 
-If production generation needs a schema change, document the requirement and wait for agreement. Do not introduce a second competing schema. Adapters are allowed only when they preserve the version 1 fields above.
+Do not introduce a second competing dataset. The training view is an adapter over the seven `/2` tables, not a replacement for them.
 
-Production dataset validation remains pending until that dataset is available.
+Production dataset validation remains pending until that dataset is generated.

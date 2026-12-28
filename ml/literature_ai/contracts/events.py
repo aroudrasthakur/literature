@@ -21,7 +21,27 @@ EVENT_TYPES = (
     "voting_status",
     "endgame_started",
     "game_finished",
+    "game_started",
+    "request_resolved",
+    "volunteered",
+    "ballot_counted",
+    "initial_hand",
+    "own_ballot",
+    "own_declaration",
 )
+PRIVATE_EVENT_TYPES = ("initial_hand", "own_ballot", "own_declaration")
+
+
+@dataclass(frozen=True)
+class ActorHistoryEvent:
+    event_type: str
+    observation_index: int
+    card_id: str | None = None
+    set_id: int | None = None
+    requester_id: int | None = None
+    target_id: int | None = None
+    actor_id: int | None = None
+    request_succeeded: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +82,10 @@ class ObservedEvent:
                 raise ContractError("request events require a set identifier")
             if set_id_of(self.card_id) != self.set_id:
                 raise ContractError("request set identifier does not match the card")
+        if self.event_type == "own_ballot" and self.actor_id is None and self.target_id is None:
+            raise ContractError("own_ballot events require the chosen candidate")
+        if self.event_type == "own_declaration" and self.set_id is None:
+            raise ContractError("own_declaration events require a set identifier")
 
     def involved_players(self) -> tuple[str, ...]:
         players = [

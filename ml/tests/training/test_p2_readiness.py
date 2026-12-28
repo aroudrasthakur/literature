@@ -21,8 +21,7 @@ from literature_ai.training.rollouts import collect_policy_rollout
 from literature_ai.training.runner import resume, run_imitation, run_mappo, run_supervised
 from literature_ai.training.self_play import build_seat_agents
 from tests.helpers import make_observation
-from tests.training.helpers import make_supervised_example
-from tests.training.test_p0_correctness import _imitation_example
+from tests.training.view_helpers import make_training_view
 
 
 def test_hidden_hand_changes_do_not_affect_actor_observation() -> None:
@@ -82,29 +81,18 @@ def test_extreme_logits_remain_finite() -> None:
 
 
 def test_stage_checkpoint_transfer(tmp_path) -> None:
-    examples = [make_supervised_example("g-train"), make_supervised_example("g-val")]
     dataset = tmp_path / "supervised.jsonl"
-    lines = []
-    for example in examples:
-        lines.append(
-            __import__("json").dumps(
-                {
-                    "gameId": example.game_id,
-                    "observationIndex": example.observation_index,
-                    "observation": example.observation,
-                    "history": [],
-                    "difficulty": example.difficulty,
-                    "constraints": example.constraints.tolist(),
-                    "trueOwners": example.true_owners.tolist(),
-                    "unresolvedMask": example.unresolved_mask.tolist(),
-                    "unknownOwnerMask": example.unknown_owner_mask.tolist(),
-                    "rulesetId": example.ruleset_id,
-                    "rulesetVersion": example.ruleset_version,
-                    "schemaVersion": example.schema_version,
-                }
+    dataset.write_text(
+        "\n".join(
+            __import__("json").dumps(row)
+            for row in (
+                make_training_view("g-train", "deal-train"),
+                make_training_view("g-val", "deal-val", split="validation"),
             )
         )
-    dataset.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        + "\n",
+        encoding="utf-8",
+    )
     supervised = TrainingConfig(
         stage="supervised",
         dataset_path=str(dataset),
@@ -116,23 +104,8 @@ def test_stage_checkpoint_transfer(tmp_path) -> None:
     )
     run_supervised(supervised)
     demo = tmp_path / "demo.jsonl"
-    example = _imitation_example("demo")
     demo.write_text(
-        __import__("json").dumps(
-            {
-                "gameId": example.game_id,
-                "observationIndex": example.observation_index,
-                "observation": example.observation,
-                "history": [],
-                "difficulty": example.difficulty,
-                "candidates": example.candidates,
-                "selectedIndex": example.selected_index,
-                "rulesetId": example.ruleset_id,
-                "rulesetVersion": example.ruleset_version,
-                "schemaVersion": example.schema_version,
-            }
-        )
-        + "\n",
+        __import__("json").dumps(make_training_view("demo", "deal-demo")) + "\n",
         encoding="utf-8",
     )
     imitation = TrainingConfig(

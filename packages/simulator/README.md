@@ -2,7 +2,7 @@
 
 Offline, deterministic Literature games for the synthetic dataset. The game engine is the only authority on rules. Design: [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md).
 
-Phases 1 to 5 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, the actor loader, scenario mining, information-set sampling and restricted tactical evaluation. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The repaired generator version is `0.4.1`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines. Tactical estimates use `clustered-paired/1` and stay in the restricted `literature-tactical/1` sidecar.
+Phases 1 to 5 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, the actor loader, scenario mining, information-set sampling and restricted tactical evaluation. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The repaired generator version is `0.4.1`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines. Tactical estimates use `clustered-paired/1` and stay in the restricted `literature-tactical/1` sidecar. `loadTrainingViews` reconstructs `literature-training-view/2` from `literature-dataset/2` and refuses a silent conversion to Python schema version 1. `export-views` writes that training view as JSONL for Python intake.
 
 ## Commands
 
@@ -30,6 +30,9 @@ npm run simulate -- generate --out datasets/slow --games 100 --wait-per-mille 10
 
 # How the games went, overall and for each policy.
 npm run simulate -- stats --in datasets/dev
+
+# Export literature-training-view/2 JSONL for Python training intake.
+npm run simulate -- export-views --in datasets/dev --out datasets/dev/views.jsonl --split train
 
 # Tests and dataset evaluations.
 npm run test:simulator
@@ -73,6 +76,8 @@ for await (const { input, targets } of loadTrainingExamples(directory, {
 - Decisions made with privileged information are never returned.
 - `tactical_holdout` games are never returned, even if that split is requested.
 - Tactical estimates are not actor features.
+- `loadTrainingViews` reads the same authorized actor inputs and keeps targets separate.
+- Unsupported dataset schema versions are rejected. Version 1 is not accepted as a substitute for `/2`.
 - Waits are returned only with `includeWaits`, and have no target action.
 - `targets.outcome` is `censored` for a truncated game.
 - `loadActorInputs` reads the `actor/` folder alone.

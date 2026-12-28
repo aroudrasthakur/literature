@@ -273,23 +273,26 @@ def evaluate_uniform_owner_baseline(dataset: InMemorySupervisedDataset) -> dict[
     confidences: list[float] = []
     corrects: list[int] = []
     for example in dataset.examples:
-        for card in range(example.true_owners.shape[0]):
-            if not bool(example.unresolved_mask[card]) or not bool(
-                example.unknown_owner_mask[card]
-            ):
+        owners = example.owners if hasattr(example, "owners") else example.true_owners
+        unknown_mask = (
+            example.unknown_mask if hasattr(example, "unknown_mask") else example.unknown_owner_mask
+        )
+        constraints = (
+            example.constraints
+            if hasattr(example, "constraints")
+            else np.ones((owners.shape[0], 6), dtype=np.int8)
+        )
+        for card in range(owners.shape[0]):
+            if not bool(example.unresolved_mask[card]) or not bool(unknown_mask[card]):
                 continue
-            owner = int(example.true_owners[card])
+            owner = int(owners[card])
             if owner < 0:
                 continue
             feasible = [
-                seat
-                for seat in range(example.constraints.shape[1])
-                if int(example.constraints[card, seat]) != 0
+                seat for seat in range(constraints.shape[1]) if int(constraints[card, seat]) != 0
             ]
             confirmed = [
-                seat
-                for seat in range(example.constraints.shape[1])
-                if int(example.constraints[card, seat]) == 2
+                seat for seat in range(constraints.shape[1]) if int(constraints[card, seat]) == 2
             ]
             if confirmed:
                 feasible = confirmed
@@ -299,9 +302,9 @@ def evaluate_uniform_owner_baseline(dataset: InMemorySupervisedDataset) -> dict[
             unknown_count += 1
             unknown_correct += (1.0 / len(feasible)) if owner in feasible else 0.0
             nll_sum += float(-np.log(probability if owner in feasible else 1e-12))
-            target = np.zeros(example.constraints.shape[1], dtype=np.float64)
+            target = np.zeros(constraints.shape[1], dtype=np.float64)
             target[owner] = 1.0
-            probs = np.zeros(example.constraints.shape[1], dtype=np.float64)
+            probs = np.zeros(constraints.shape[1], dtype=np.float64)
             for seat in feasible:
                 probs[seat] = probability
             brier_sum += float(np.sum((probs - target) ** 2))

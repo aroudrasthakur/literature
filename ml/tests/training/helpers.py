@@ -31,4 +31,5 @@ def make_supervised_example(game_id: str = "g-train", owner: int = 1) -> Supervi
         ruleset_id="literature-6p-v1.1",
         ruleset_version="1.2",
         schema_version=DATASET_SCHEMA_VERSION,
+        deal_group_id=game_id,
     )

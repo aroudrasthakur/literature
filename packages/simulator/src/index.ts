@@ -21,6 +21,17 @@ export { loadActorInputs, readRows, shardPath } from './loader/read.ts'
 export { loadTrainingExamples } from './loader/training.ts'
 export type { Selection, Targets, TrainingExample } from './loader/training.ts'
 export {
+  acceptDatasetSchema,
+  loadTrainingViews,
+  pythonV1CarryReport,
+  readDatasetSchema,
+  toPythonSchemaV1,
+  writeTrainingViews,
+  PYTHON_TRAINING_SCHEMA,
+  TRAINING_VIEW_SCHEMA,
+} from './loader/compat.ts'
+export type { PythonV1CarryReport, TrainingView } from './loader/compat.ts'
+export {
   DATASET_SCHEMA,
   SchemaError,
   SEAT_IDS,
@@ -97,6 +108,7 @@ export {
   ESTIMATOR_VERSION,
   estimateClusteredComparison,
   PRACTICAL_MARGIN,
+  supportInterval,
 } from './scenarios/stats.ts'
 export {
   checkEstimateRow,

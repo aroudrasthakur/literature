@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { writeTrainingViews } from './loader/compat.ts'
 import { datasetStatistics } from './record/statistics.ts'
 import { verifyDataset } from './record/verify.ts'
 import { newMasterSeed } from './rng/streams.ts'
@@ -18,6 +19,7 @@ const HELP = `Literature synthetic game generator
            [--difficulty N]
   replay   --in <dir> [--game <gameId>] [--workers N]
   stats    --in <dir>
+  export-views --in <dir> --out <file.jsonl> [--split train|validation|test|all]
 
 Without --policy the configured mix of policies plays. --policy seats one
 everywhere: ${Object.keys(POLICIES).join(', ')}.
@@ -28,6 +30,9 @@ and compared, every row is validated, and every actor input is loaded. It uses
 one thread per shard at most.
 
 stats reports how games went, overall and for each policy.
+
+export-views writes literature-training-view/2 JSONL from a /2 dataset.
+Python training consumes that file. The tactical holdout is never exported.
 
 Without --seed a new 256-bit master seed is drawn. The seed is written only to
 <dir>/restricted/manifest.json and is never printed.
@@ -61,6 +66,7 @@ async function main(): Promise<number> {
       'transition-limit': { type: 'string' },
       shards: { type: 'string' },
       difficulty: { type: 'string' },
+      split: { type: 'string' },
       help: { type: 'boolean' },
     },
   })
@@ -138,6 +144,25 @@ async function main(): Promise<number> {
   if (command === 'stats' && values.in) {
     const report = await datasetStatistics(fromCaller(values.in))
     console.log(JSON.stringify(report, null, 2))
+    return 0
+  }
+
+  if (command === 'export-views' && values.in && values.out) {
+    const split = values.split ?? 'all'
+    if (
+      split !== 'all' &&
+      split !== 'train' &&
+      split !== 'validation' &&
+      split !== 'test'
+    ) {
+      throw new Error(`Unsupported export split: ${split}`)
+    }
+    const count = await writeTrainingViews(
+      fromCaller(values.in),
+      fromCaller(values.out),
+      split,
+    )
+    console.log(JSON.stringify({ views: count, split }, null, 2))
     return 0
   }
 

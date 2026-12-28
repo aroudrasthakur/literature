@@ -38,12 +38,27 @@ def encode_candidate(
         set_value = (set_id_of(str(payload["cardId"])) - 1) / 8.0
     if "setId" in payload:
         set_value = (int(payload["setId"]) - 1) / 8.0
-    target_id = payload.get("targetId") or payload.get("teammateId") or payload.get("candidateId")
+    target_id = (
+        payload.get("targetId")
+        or payload.get("teammateId")
+        or payload.get("candidateId")
+        or payload.get("target")
+        or payload.get("teammate")
+        or payload.get("candidate")
+    )
     if isinstance(target_id, str):
         target = seat_index(target_id) / 5.0
+    elif isinstance(target_id, int):
+        target = target_id / 5.0
     assignment = [0.0] * 6
     if candidate.kind == "SUBMIT_DECLARATION":
-        owners = [seat_index(item["ownerId"]) / 5.0 for item in payload.get("assignments", [])]
+        owners = []
+        for item in payload.get("assignments", []):
+            owner = item.get("ownerId", item.get("owner"))
+            if isinstance(owner, str):
+                owners.append(seat_index(owner) / 5.0)
+            elif isinstance(owner, int):
+                owners.append(owner / 5.0)
         for index, owner in enumerate(owners[:6]):
             assignment[index] = owner
     pooled = features.mean(dim=(0, 1))

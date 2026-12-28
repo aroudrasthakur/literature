@@ -6,8 +6,15 @@ import numpy as np
 import torch
 from torch import nn
 
-from literature_ai.contracts.catalog import CARD_COUNT, CARD_IDS, SET_COUNT, card_index, set_id_of
-from literature_ai.contracts.events import EVENT_TYPES, ObservedEvent
+from literature_ai.contracts.catalog import (
+    CARD_COUNT,
+    CARD_IDS,
+    SET_COUNT,
+    card_index,
+    cards_in_set,
+    set_id_of,
+)
+from literature_ai.contracts.events import EVENT_TYPES, ActorHistoryEvent, ObservedEvent
 from literature_ai.contracts.observation import PHASES, AuthorizedObservation
 from literature_ai.contracts.seats import PLAYER_COUNT, SEAT_IDS, seat_index
 from literature_ai.models.config import ModelConfig
@@ -79,14 +86,92 @@ def encode_observation_vector(observation: AuthorizedObservation, difficulty: fl
     return vector
 
 
-def encode_event_features(event: ObservedEvent, current_index: int) -> np.ndarray:
+def _seat_feature(value: str | int | None) -> float:
+    if value is None:
+        return 0.0
+    if isinstance(value, int):
+        return value / 5.0
+    return seat_index(value) / 5.0
+
+
+def _seat_embedding_index(value: str | int | None) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, int):
+        return value + 1
+    return seat_index(value) + 1
+
+
+def encode_actor_input_vector(actor_input: dict, difficulty: float) -> np.ndarray:
+    own = np.zeros(CARD_COUNT, dtype=np.float32)
+    for card_id in actor_input["ownHand"]:
+        own[card_index(card_id)] = 1.0
+    resolved = np.zeros(CARD_COUNT, dtype=np.float32)
+    for awarded in actor_input["table"]["awardedSets"]:
+        for card_id in cards_in_set(int(awarded["setId"])):
+            resolved[card_index(card_id)] = 1.0
+    counts = np.array(actor_input["table"]["cardCounts"], dtype=np.float32) / 54.0
+    scores = (
+        np.array(
+            [
+                actor_input["table"]["scores"]["own"],
+                actor_input["table"]["scores"]["opponent"],
+            ],
+            dtype=np.float32,
+        )
+        / 5.0
+    )
+    phase = np.zeros(len(PHASES), dtype=np.float32)
+    phase_kind = actor_input["table"]["phase"]["kind"]
+    phase[PHASE_INDEX[phase_kind]] = 1.0
+    actor = np.zeros(PLAYER_COUNT, dtype=np.float32)
+    phase_payload = actor_input["table"]["phase"]
+    actor_id = (
+        phase_payload.get("activeSeat")
+        if "activeSeat" in phase_payload
+        else phase_payload.get("declarer", phase_payload.get("outgoingSeat"))
+    )
+    if isinstance(actor_id, int) and 0 <= actor_id < PLAYER_COUNT:
+        actor[actor_id] = 1.0
+    request = np.zeros(4, dtype=np.float32)
+    latest = actor_input["table"]["latestRequest"]
+    if latest is not None:
+        request[0] = _seat_feature(latest.get("requester"))
+        request[1] = _seat_feature(latest.get("target"))
+        request[2] = card_index(latest["cardId"]) / 53.0
+        request[3] = 1.0 if latest.get("outcome") == "success" else 0.0
+    vector = np.concatenate(
+        [
+            own,
+            resolved,
+            counts,
+            scores,
+            phase,
+            actor,
+            request,
+            np.array(
+                [difficulty, min(1.0, actor_input["remainingMs"] / 60_000.0)],
+                dtype=np.float32,
+            ),
+        ]
+    )
+    if vector.shape != (OBSERVATION_DIM,):
+        raise ValueError(
+            f"observation vector has shape {vector.shape}, expected {(OBSERVATION_DIM,)}"
+        )
+    return vector
+
+
+def encode_event_features(
+    event: ObservedEvent | ActorHistoryEvent, current_index: int
+) -> np.ndarray:
     features = np.zeros(16, dtype=np.float32)
     features[0] = EVENT_TYPE_INDEX[event.event_type] / max(len(EVENT_TYPES) - 1, 1)
     features[1] = 0.0 if event.card_id is None else card_index(event.card_id) / 53.0
     features[2] = 0.0 if event.set_id is None else (event.set_id - 1) / 8.0
-    features[3] = 0.0 if event.requester_id is None else seat_index(event.requester_id) / 5.0
-    features[4] = 0.0 if event.target_id is None else seat_index(event.target_id) / 5.0
-    features[5] = 0.0 if event.actor_id is None else seat_index(event.actor_id) / 5.0
+    features[3] = _seat_feature(event.requester_id)
+    features[4] = _seat_feature(event.target_id)
+    features[5] = _seat_feature(event.actor_id)
     features[6] = 0.0 if event.request_succeeded is None else float(event.request_succeeded)
     features[7] = min(1.0, max(0, current_index - event.observation_index) / 32.0)
     features[8] = event.observation_index / 64.0
@@ -137,7 +222,7 @@ class EventEmbedding(nn.Module):
 
 
 def batch_event_tensors(
-    histories: list[list[ObservedEvent]],
+    histories: list[list[ObservedEvent] | list[ActorHistoryEvent]],
     current_indices: list[int],
 ) -> dict[str, torch.Tensor]:
     batch = len(histories)
@@ -155,11 +240,9 @@ def batch_event_tensors(
         for col, event in enumerate(history):
             event_types[row, col] = EVENT_TYPE_INDEX[event.event_type]
             cards[row, col] = 0 if event.card_id is None else card_index(event.card_id) + 1
-            requesters[row, col] = (
-                0 if event.requester_id is None else seat_index(event.requester_id) + 1
-            )
-            targets[row, col] = 0 if event.target_id is None else seat_index(event.target_id) + 1
-            actors[row, col] = 0 if event.actor_id is None else seat_index(event.actor_id) + 1
+            requesters[row, col] = _seat_embedding_index(event.requester_id)
+            targets[row, col] = _seat_embedding_index(event.target_id)
+            actors[row, col] = _seat_embedding_index(event.actor_id)
             sets[row, col] = 0 if event.set_id is None else event.set_id
             if event.request_succeeded is None:
                 outcomes[row, col] = 0

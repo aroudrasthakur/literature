@@ -6,11 +6,20 @@
  * uncertainty; remaining uncertainty is continuation noise and censoring.
  *
  * Identical replicate outcomes do not identify a zero continuation variance.
+ *
+ * Win-probability differences lie in [-1, 1]. The Student-t interval is
+ * computed first. Reported bounds are then intersected with that support.
+ * Invalid inputs are rejected; they are not repaired by clipping.
+ *
+ * Zero observed replicate variance uses the floor 1/(R+1). That floor is a
+ * conservative stand-in for unidentified continuation noise. It is not a
+ * calibrated coverage guarantee.
  */
 export const ESTIMATOR_VERSION = 'clustered-paired/1'
 export const PRACTICAL_MARGIN = 0.02
 export const MIN_FINISHED_PAIRS = 8
 export const TRUNCATION_LIMIT = 0.2
+export const OUTCOME_SUPPORT = [-1, 1] as const
 
 export type ComparisonClass =
   'supported' | 'harmful' | 'ambiguous' | 'inconclusive'
@@ -30,6 +39,8 @@ export interface ClusteredEstimate {
   readonly meanDifference: number | null
   readonly interval: readonly [number, number] | null
   readonly conservativeInterval: readonly [number, number] | null
+  readonly statisticalInterval: readonly [number, number] | null
+  readonly statisticalConservativeInterval: readonly [number, number] | null
   readonly standardError: number | null
   readonly degreesOfFreedom: number | null
   readonly classification: ComparisonClass
@@ -178,6 +189,71 @@ export function censoringBounds(
   return [lower / worlds, upper / worlds]
 }
 
+function rejectEstimate(detail: string): never {
+  throw new Error(`clustered-paired/1: ${detail}`)
+}
+
+function finiteNumber(value: number, label: string): number {
+  if (!Number.isFinite(value)) rejectEstimate(`${label} is not finite`)
+  return value
+}
+
+function validateEstimateInput(input: {
+  readonly worlds: number
+  readonly replicates: number
+  readonly pairs: readonly PairedReplicate[]
+  readonly candidateCount: number
+  readonly margin?: number
+}): void {
+  if (!Number.isInteger(input.worlds) || input.worlds < 0) {
+    rejectEstimate('worlds must be a nonnegative integer')
+  }
+  if (!Number.isInteger(input.replicates) || input.replicates < 0) {
+    rejectEstimate('replicates must be a nonnegative integer')
+  }
+  if (!Number.isInteger(input.candidateCount) || input.candidateCount < 1) {
+    rejectEstimate('candidateCount must be a positive integer')
+  }
+  if (input.margin !== undefined) {
+    finiteNumber(input.margin, 'margin')
+    if (input.margin < 0 || input.margin > 1) {
+      rejectEstimate('margin must lie in [0, 1]')
+    }
+  }
+  for (const pair of input.pairs) {
+    if (
+      !Number.isInteger(pair.worldIndex) ||
+      !Number.isInteger(pair.replicate)
+    ) {
+      rejectEstimate('paired replicate indices must be integers')
+    }
+    if (pair.difference === null) continue
+    finiteNumber(pair.difference, 'paired difference')
+    if (pair.difference < -1 || pair.difference > 1) {
+      rejectEstimate('paired difference is outside [-1, 1]')
+    }
+  }
+}
+
+/** Intersect a validated interval with the outcome support. */
+export function supportInterval(
+  interval: readonly [number, number],
+): readonly [number, number] {
+  const low = finiteNumber(interval[0], 'interval lower bound')
+  const high = finiteNumber(interval[1], 'interval upper bound')
+  if (low > high) rejectEstimate('interval bounds are reversed')
+  return [Math.max(OUTCOME_SUPPORT[0], low), Math.min(OUTCOME_SUPPORT[1], high)]
+}
+
+function checkedMean(value: number | null): number | null {
+  if (value === null) return null
+  finiteNumber(value, 'mean difference')
+  if (value < -1 - 1e-12 || value > 1 + 1e-12) {
+    rejectEstimate('mean difference is outside [-1, 1]')
+  }
+  return Math.min(1, Math.max(-1, value))
+}
+
 export function estimateClusteredComparison(input: {
   readonly worlds: number
   readonly replicates: number
@@ -185,6 +261,7 @@ export function estimateClusteredComparison(input: {
   readonly candidateCount: number
   readonly margin?: number
 }): ClusteredEstimate {
+  validateEstimateInput(input)
   const margin = input.margin ?? PRACTICAL_MARGIN
   const empty = (
     classification: ComparisonClass,
@@ -199,6 +276,9 @@ export function estimateClusteredComparison(input: {
     meanDifference: extras.meanDifference ?? null,
     interval: extras.interval ?? null,
     conservativeInterval: extras.conservativeInterval ?? null,
+    statisticalInterval: extras.statisticalInterval ?? null,
+    statisticalConservativeInterval:
+      extras.statisticalConservativeInterval ?? null,
     standardError: extras.standardError ?? null,
     degreesOfFreedom: extras.degreesOfFreedom ?? null,
     classification,
@@ -236,8 +316,11 @@ export function estimateClusteredComparison(input: {
   }
 
   const truncationRate = truncatedPairs / Math.max(1, input.pairs.length)
-  const bounds = censoringBounds(input.pairs, input.worlds)
-  const meanDifference = worldMeans.length === 0 ? null : mean(worldMeans)
+  const rawBounds = censoringBounds(input.pairs, input.worlds)
+  const bounds = rawBounds ? supportInterval(rawBounds) : null
+  const meanDifference = checkedMean(
+    worldMeans.length === 0 ? null : mean(worldMeans),
+  )
 
   if (pairedFinished < MIN_FINISHED_PAIRS) {
     return empty('inconclusive', 'too few finished paired continuations', {
@@ -269,10 +352,13 @@ export function estimateClusteredComparison(input: {
     const alpha = 0.05 / Math.max(1, input.candidateCount)
     const critical = studentTCritical(degrees, alpha)
     const half = critical * standardError
-    const conservativeInterval: readonly [number, number] = [
+    const statisticalConservativeInterval: readonly [number, number] = [
       bounds[0] - half,
       bounds[1] + half,
     ]
+    const conservativeInterval = supportInterval(
+      statisticalConservativeInterval,
+    )
     let classification: ComparisonClass = 'ambiguous'
     if (conservativeInterval[0] > margin) classification = 'supported'
     else if (conservativeInterval[1] < -margin) classification = 'harmful'
@@ -285,6 +371,8 @@ export function estimateClusteredComparison(input: {
       meanDifference,
       interval: null,
       conservativeInterval,
+      statisticalInterval: null,
+      statisticalConservativeInterval,
       standardError,
       degreesOfFreedom: degrees,
       classification,
@@ -305,10 +393,11 @@ export function estimateClusteredComparison(input: {
   const alpha = 0.05 / Math.max(1, input.candidateCount)
   const critical = studentTCritical(degrees, alpha)
   const half = critical * standardError
-  const interval: readonly [number, number] = [
+  const statisticalInterval: readonly [number, number] = [
     (meanDifference ?? 0) - half,
     (meanDifference ?? 0) + half,
   ]
+  const interval = supportInterval(statisticalInterval)
   let classification: ComparisonClass = 'ambiguous'
   if (interval[0] > margin) classification = 'supported'
   else if (interval[1] < -margin) classification = 'harmful'
@@ -321,6 +410,8 @@ export function estimateClusteredComparison(input: {
     meanDifference,
     interval,
     conservativeInterval: bounds,
+    statisticalInterval,
+    statisticalConservativeInterval: bounds,
     standardError,
     degreesOfFreedom: degrees,
     classification,

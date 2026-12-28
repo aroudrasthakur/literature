@@ -196,6 +196,25 @@ describe('literature-tactical/1 sidecar', () => {
         experimental: false,
       }),
     )
+    assert.throws(() =>
+      sampleRow({
+        classification: 'ambiguous',
+        policyTarget: true,
+        experimental: false,
+      }),
+    )
+    assert.throws(() =>
+      sampleRow({
+        provenance: 'authored_deal',
+        policyTarget: true,
+        experimental: false,
+      }),
+    )
+    assert.throws(() =>
+      sampleRow({
+        interval: [0.03, 1.2],
+      }),
+    )
     const again = sampleRow()
     assert.equal(sidecarBytes([row]), sidecarBytes([again]))
   })

@@ -23,6 +23,7 @@ export interface Targets {
 }
 
 export interface TrainingExample {
+  readonly decisionId: string
   readonly input: ActorInput
   readonly targets: Targets
 }
@@ -116,7 +117,11 @@ export async function* loadTrainingExamples(
           ) {
             continue
           }
-          yield { input, targets: targetsOf(behavior, label, game) }
+          yield {
+            decisionId,
+            input,
+            targets: targetsOf(behavior, label, game),
+          }
         }
       }
       await behaviors.expectEnd()

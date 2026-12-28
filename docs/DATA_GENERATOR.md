@@ -1,8 +1,8 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.8 (Phase 5)  
-**Date:** 2026-12-27  
-**Status:** Phases 1 to 5 implemented for restricted rating-100 tactical evaluation. The repaired Phase 4 baseline is in [benchmark/phase-4-baseline.md](../benchmark/phase-4-baseline.md). Production generation still needs an agreed training contract.  
+**Version:** 0.10 (approved `/2` training intake)  
+**Date:** 2026-12-28  
+**Status:** Phases 1 to 5 implemented for restricted rating-100 tactical evaluation. The repaired Phase 4 baseline is in [benchmark/phase-4-baseline.md](../benchmark/phase-4-baseline.md). Training consumes `literature-training-view/2`. Production generation still needs a generated and validated dataset.  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -202,6 +202,8 @@ This implements the memory architecture in AI.md in stages. It does not replace 
 | V1      | Deterministic symbolic deduction with heuristic confidence and relevance | Implemented as the Phase 4 experimental defaults        |
 | V2      | Neural ownership beliefs and confidence-aware memory                     | **Deferred**. The V1 interface must accept it unchanged |
 
+The experimental initial-hand prior stays enabled. **Approved** on 2026-12-28. Phase 4 measured a negligible log-loss difference with and without it. Removing the prior remains a separate decision. Tests may still disable it.
+
 ### 8.2 Interface
 
 **Proposed.** The store never calls a provider. It receives a finished snapshot, so a V2 provider can run in another process without changing the store.
@@ -355,7 +357,7 @@ A scenario is accepted only if its command history replays from initialization, 
 
 Default margin: 2 percentage points of win rate. A result whose interval stays inside the margin is ambiguous. A result below +2 is not automatically harmful.
 
-The V1 estimator is `clustered-paired/1`. Compatible deals are equally weighted. Continuation replicates on the same deal are not extra ownership samples. Exhaustive enumeration removes deal-sampling uncertainty. Identical outcomes from a few stochastic replicates do not prove certainty: a zero observed variance is replaced by the floor `1/(R+1)`. Intervals use a Student-t critical value. Multiple candidates use a Bonferroni correction. A comparison with fewer than 8 finished pairs is inconclusive. Truncated continuations are censored with world-equal bounds, then widened by the continuation uncertainty. The practical margin remains 2 percentage points.
+The V1 estimator is `clustered-paired/1`. Compatible deals are equally weighted. Continuation replicates on the same deal are not extra ownership samples. Exhaustive enumeration removes deal-sampling uncertainty. Identical outcomes from a few stochastic replicates do not prove certainty: a zero observed variance is replaced by the floor `1/(R+1)`. That floor is a conservative stand-in for unidentified continuation noise. It is not a calibrated coverage guarantee. Intervals use a Student-t critical value. Multiple candidates use a Bonferroni correction. A comparison with fewer than 8 finished pairs is inconclusive. Truncated continuations are censored with world-equal bounds, then widened by the continuation uncertainty. Censoring bounds and statistical intervals are distinct. Win-probability differences lie in `[-1, 1]`. The statistical interval is computed first; reported bounds are then intersected with that support. Invalid, NaN or infinite inputs are rejected. The practical margin remains 2 percentage points.
 
 ### 9.3 Two kinds of estimate
 

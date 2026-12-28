@@ -13,6 +13,7 @@ from literature_ai.contracts.seats import PLAYER_COUNT
 from literature_ai.contracts.version import RULESET_ID, RULESET_VERSION
 
 DATASET_SCHEMA_VERSION = 1
+TRAINING_VIEW_SCHEMA = "literature-training-view/2"
 
 
 @dataclass
@@ -95,6 +96,11 @@ class ImitationExample:
 
 
 def example_from_mapping(payload: dict[str, Any]) -> SupervisedExample:
+    version = payload.get("schemaVersion", DATASET_SCHEMA_VERSION)
+    if version != DATASET_SCHEMA_VERSION:
+        raise ContractError(
+            "Python schema version 1 is not the training intake; use literature-training-view/2"
+        )
     history = [
         event_from_mapping(item, int(item.get("observationIndex", index)))
         for index, item in enumerate(payload.get("history", []))
@@ -119,6 +125,11 @@ def example_from_mapping(payload: dict[str, Any]) -> SupervisedExample:
 
 
 def imitation_from_mapping(payload: dict[str, Any]) -> ImitationExample:
+    version = payload.get("schemaVersion", DATASET_SCHEMA_VERSION)
+    if version != DATASET_SCHEMA_VERSION:
+        raise ContractError(
+            "Python schema version 1 is not the training intake; use literature-training-view/2"
+        )
     history = [
         event_from_mapping(item, int(item.get("observationIndex", index)))
         for index, item in enumerate(payload.get("history", []))
