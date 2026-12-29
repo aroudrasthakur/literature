@@ -21,6 +21,7 @@ import {
   normalizeManifestPath,
   resolveManifestPath,
 } from '../runner/paths.ts'
+import { compatibleGeneratorSourceHashes } from '../version.ts'
 
 export const VIEW_PROVENANCE_SCHEMA = 'literature-view-provenance/1'
 const SHA256_HEX = /^[0-9a-f]{64}$/
@@ -747,7 +748,15 @@ export async function validateViewDirectory(
       isRecord(nested.versions)
     ) {
       for (const field of VERSION_FIELDS) {
-        if (provenance.versions[field] !== nested.versions[field]) {
+        const parent = provenance.versions[field]
+        const child = nested.versions[field]
+        const compatible =
+          field === 'generatorSourceHash' &&
+          typeof parent === 'string' &&
+          typeof child === 'string'
+            ? compatibleGeneratorSourceHashes(parent, child)
+            : parent === child
+        if (!compatible) {
           fail(failures, `conflicting nested provenance ${field}`)
         }
       }

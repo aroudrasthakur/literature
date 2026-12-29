@@ -420,7 +420,7 @@ A failed merge, export or resume leaves existing datasets as they were:
 
 ### Use one commit from generation to export
 
-Resume compares the exact source of the engine and of `packages/simulator/src` with the source that generated the corpus. Even a changed comment is a difference. Line endings are not. `corpus-verify`, merge and export may also read a corpus whose recorded generator source hash is the documented pre-merge identity `1ce49104933d4c7889f7bf1781d1ba003dda826f588efffe481a04d23372ee9c`, provided every other semantic version field still matches.
+Resume compares the exact source of the engine and of `packages/simulator/src` with the source that generated the corpus. Even a changed comment is a difference. Line endings are not. `corpus-verify`, merge and export may also read a corpus whose recorded generator source hash is one of the documented compatible identities `1ce49104933d4c7889f7bf1781d1ba003dda826f588efffe481a04d23372ee9c` or `6b1f46a831dd3b717e619b39910b807e6c3659cdb2b7e7c9e81761652c1dd9d3`, provided every other semantic version field still matches. Those two identities may be merged with each other. Each source keeps its original hash.
 
 1. Merge every planned simulator change before generation starts.
 2. Check out the same commit on both machines. `git rev-parse HEAD` must match, and `git status --short` must be empty.

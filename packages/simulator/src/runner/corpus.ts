@@ -31,6 +31,8 @@ import type { DealEntry } from '../record/verify-shard.ts'
 import { parseMasterSeed } from '../rng/streams.ts'
 import {
   collectVersions,
+  compatibleGeneratorSourceHashes,
+  compatibleRecordedVersions,
   recordedVersionsCompatible,
   resumeVersionsMatch,
 } from '../version.ts'
@@ -144,11 +146,14 @@ export interface CorpusHooks {
   readonly freeBytes?: (path: string) => number
 }
 
+export type ProgressReporter = (message: string) => void
+
 export interface PublishHooks {
   readonly beforeTemp?: () => void
   readonly afterTempManifest?: () => void
   readonly beforePublish?: () => void
   readonly afterExportWrite?: (temporary: string) => void
+  readonly progress?: ProgressReporter
 }
 
 export interface MergeOptions {
@@ -413,6 +418,13 @@ function sameVersions(left: Versions, right: Versions): boolean {
     left.rulesetId === right.rulesetId &&
     left.rulesetVersion === right.rulesetVersion
   )
+}
+
+function reportProgress(
+  progress: ProgressReporter | undefined,
+  message: string,
+): void {
+  progress?.(message)
 }
 
 function blockConfig(
@@ -1003,6 +1015,7 @@ function expectedBlockName(index: number): string {
 export async function verifyCorpus(
   outDir: string,
   workers = 1,
+  progress?: ProgressReporter,
 ): Promise<{
   games: number
   playerActions: number
@@ -1045,7 +1058,7 @@ export async function verifyCorpus(
     }
   }
   if (raw.schemaVersion === MERGE_SCHEMA) {
-    return verifyMergedCorpus(outDir, workers)
+    return verifyMergedCorpus(outDir, workers, 'independent', progress)
   }
   const failures: string[] = []
   const manifest = raw as unknown as CorpusManifest
@@ -1137,6 +1150,10 @@ export async function verifyCorpus(
   }
   const prefixActions: number[] = []
   for (const [index, block] of manifest.blocks.entries()) {
+    reportProgress(
+      progress,
+      `verify ${block.name} ${index + 1}/${manifest.blocks.length}`,
+    )
     if (block.name !== expectedBlockName(index)) {
       failures.push(`${block.name}: invalid block name`)
     }
@@ -1674,7 +1691,12 @@ export async function exportCorpusViews(
   let temporary: string | null = null
   try {
     assertSafeDestination(outDir, folders, 'view')
-    const verified = await verifyCorpus(corpusDir)
+    const sourceManifest = JSON.parse(
+      readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
+    ) as { versions?: Versions }
+    const mismatch = versionMismatch(sourceManifest.versions)
+    if (mismatch) reject(mismatch)
+    const verified = await verifyCorpus(corpusDir, 1, hooks.progress)
     if (verified.failures.length > 0) reject(verified.failures[0])
     hooks.beforeTemp?.()
     temporary = ownedTemporaryPath(outDir)
@@ -1706,17 +1728,26 @@ export async function exportCorpusViews(
           reject(`${source.path}: source changed after merge`)
         }
         const name = `source-${String(index).padStart(5, '0')}`
+        reportProgress(
+          hooks.progress,
+          `export ${source.path} ${index + 1}/${sources.length}`,
+        )
         const exported = await exportCorpusViewsUnlocked(
           sourceDir,
           join(temporary, name),
           split,
+          hooks.progress,
         )
         blocks.push({ name, views: exported.views })
         views += exported.views
       }
     } else {
       const manifest = raw as CorpusManifest
-      for (const block of manifest.blocks) {
+      for (const [index, block] of manifest.blocks.entries()) {
+        reportProgress(
+          hooks.progress,
+          `export ${block.name} ${index + 1}/${manifest.blocks.length}`,
+        )
         const written: ViewManifest = await writeTrainingViewDirectory(
           join(corpusDir, 'blocks', block.name),
           join(temporary, block.name),
@@ -1783,19 +1814,24 @@ async function exportCorpusViewsUnlocked(
   corpusDir: string,
   outDir: string,
   split: GameRow['split'] | 'all',
+  progress?: ProgressReporter,
 ): Promise<{
   views: number
   blocks: readonly { name: string; views: number }[]
 }> {
   mkdirSync(outDir, { recursive: true })
-  const verified = await verifyCorpus(corpusDir)
+  const verified = await verifyCorpus(corpusDir, 1, progress)
   if (verified.failures.length > 0) reject(verified.failures[0])
   const raw = JSON.parse(
     readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
   ) as CorpusManifest
   const blocks: { name: string; views: number }[] = []
   let views = 0
-  for (const block of raw.blocks) {
+  for (const [index, block] of raw.blocks.entries()) {
+    reportProgress(
+      progress,
+      `export ${block.name} ${index + 1}/${raw.blocks.length}`,
+    )
     const written: ViewManifest = await writeTrainingViewDirectory(
       join(corpusDir, 'blocks', block.name),
       join(outDir, block.name),
@@ -1851,6 +1887,7 @@ async function verifyMergedCorpus(
   outDir: string,
   workers: number,
   workflow: SeedWorkflow = 'independent',
+  progress?: ProgressReporter,
 ): Promise<{
   games: number
   playerActions: number
@@ -1890,6 +1927,8 @@ async function verifyMergedCorpus(
   let waitActions = 0
   let truncated = 0
   let versions: Versions | null = null
+  const mismatch = versionMismatch(manifest.versions)
+  if (mismatch) failures.push(mismatch)
   const bundleRoot = sourceBundleRoot(
     outDir,
     manifest.sources.map((source) => source.path),
@@ -1923,26 +1962,22 @@ async function verifyMergedCorpus(
     if (digest !== source.manifestSha256) {
       failures.push(`${source.path}: source manifest checksum differs`)
     }
-    const report = await verifyCorpus(directory, workers)
-    failures.push(...report.failures.map((item) => `${source.path}: ${item}`))
-    if (report.games !== source.games) {
-      failures.push(`${source.path}: source game count differs`)
-    }
-    if (report.playerActions !== source.playerActions) {
-      failures.push(`${source.path}: source player-action count differs`)
-    }
     const sourceManifest = readCorpusManifest(directory)
+    const sourceMismatch = versionMismatch(sourceManifest.versions)
+    if (sourceMismatch) {
+      failures.push(`${source.path}: ${sourceMismatch}`)
+    }
     if (versions === null) versions = sourceManifest.versions
-    else if (!sameVersions(versions, sourceManifest.versions)) {
+    else if (!compatibleRecordedVersions(versions, sourceManifest.versions)) {
       failures.push(
         `${source.path}: generator, engine, memory or ruleset differs`,
       )
     }
-    if (!sameVersions(sourceManifest.versions, manifest.versions)) {
+    if (
+      !compatibleRecordedVersions(sourceManifest.versions, manifest.versions)
+    ) {
       failures.push(`${source.path}: merged versions differ`)
     }
-    const mismatch = versionMismatch(manifest.versions)
-    if (mismatch) failures.push(mismatch)
     try {
       if (manifest.sources[0]) {
         const first = resolveSourcePath(
@@ -1956,6 +1991,14 @@ async function verifyMergedCorpus(
       }
     } catch (error) {
       failures.push((error as Error).message)
+    }
+    const report = await verifyCorpus(directory, workers, progress)
+    failures.push(...report.failures.map((item) => `${source.path}: ${item}`))
+    if (report.games !== source.games) {
+      failures.push(`${source.path}: source game count differs`)
+    }
+    if (report.playerActions !== source.playerActions) {
+      failures.push(`${source.path}: source player-action count differs`)
     }
     games += report.games
     playerActions += report.playerActions
@@ -2015,9 +2058,12 @@ export async function mergeCorpora(
     let playerActions = 0
     let baseline: string | null = null
     for (const directory of resolved) {
-      const report = await verifyCorpus(directory, workers)
-      if (report.failures.length > 0) reject(report.failures[0])
+      if (!existsSync(join(directory, 'manifest.json'))) {
+        reject(`${directory}: source corpus manifest is missing`)
+      }
       const manifest = readCorpusManifest(directory)
+      const mismatch = versionMismatch(manifest.versions)
+      if (mismatch) reject(mismatch)
       if (manifest.schemaVersion !== PRODUCTION_SCHEMA) {
         reject(`${directory}: source is not literature-production/1`)
       }
@@ -2025,16 +2071,26 @@ export async function mergeCorpora(
         reject(`${directory}: source is not literature-dataset/2`)
       }
       if (versions === null) versions = manifest.versions
-      else if (!sameVersions(versions, manifest.versions)) {
+      else if (!compatibleRecordedVersions(versions, manifest.versions)) {
         reject('generator, engine, ruleset, memory or schema versions differ')
       }
       const restricted = readRestrictedCorpus(directory)
+      if (!sameVersions(restricted.versions, manifest.versions)) {
+        reject(
+          `${directory}: corpus versions differ from the restricted manifest`,
+        )
+      }
       if (namespaces.has(restricted.config.generation.corpus)) {
         reject('duplicate corpus namespace')
       }
       namespaces.add(restricted.config.generation.corpus)
       if (baseline === null) baseline = directory
       else assertCompatibleSources(baseline, directory, workflow)
+    }
+    for (const directory of resolved) {
+      const report = await verifyCorpus(directory, workers, hooks.progress)
+      if (report.failures.length > 0) reject(report.failures[0])
+      const manifest = readCorpusManifest(directory)
       for (const deal of report.deals) {
         if (gamesSeen.has(deal.gameId)) reject(`duplicate game ${deal.gameId}`)
         gamesSeen.add(deal.gameId)
@@ -2060,7 +2116,7 @@ export async function mergeCorpora(
     assertTemporaryIsolated(temporary, resolved)
     const bundleRoot = mergeBundleRoot(temporary, resolved)
     for (const directory of resolved) {
-      const report = await verifyCorpus(directory, workers)
+      const report = await verifyCorpus(directory, workers, hooks.progress)
       const restricted = readRestrictedCorpus(directory)
       entries.push({
         path: storedSourcePath(temporary, directory, bundleRoot),
@@ -2083,7 +2139,12 @@ export async function mergeCorpora(
     }
     writeJson(join(temporary, 'manifest.json'), merged)
     hooks.afterTempManifest?.()
-    const verified = await verifyMergedCorpus(temporary, workers, workflow)
+    const verified = await verifyMergedCorpus(
+      temporary,
+      workers,
+      workflow,
+      hooks.progress,
+    )
     if (verified.failures.length > 0) reject(verified.failures[0])
     hooks.beforePublish?.()
     publishDirectory(temporary, outDir)
@@ -2112,7 +2173,6 @@ function assertCompatibleViewVersions(
 ): void {
   const fields = [
     ['generatorVersion', 'incompatible generator versions'],
-    ['generatorSourceHash', 'incompatible generator versions'],
     ['engineSourceHash', 'incompatible engine versions'],
     ['memoryVersion', 'incompatible memory versions'],
     ['beliefProvider', 'incompatible memory versions'],
@@ -2122,6 +2182,15 @@ function assertCompatibleViewVersions(
   ] as const
   for (const [field, message] of fields) {
     if (left[field] !== right[field]) reject(`${source}: ${message}`)
+  }
+  const leftHash = left.generatorSourceHash
+  const rightHash = right.generatorSourceHash
+  if (
+    typeof leftHash !== 'string' ||
+    typeof rightHash !== 'string' ||
+    !compatibleGeneratorSourceHashes(leftHash, rightHash)
+  ) {
+    reject(`${source}: incompatible generator versions`)
   }
 }
 
@@ -2151,7 +2220,14 @@ export async function mergeViews(
     >()
     let views = 0
     let versions: Record<string, unknown> | null = null
-    for (const directory of resolved) {
+    for (const [index, directory] of resolved.entries()) {
+      reportProgress(
+        hooks.progress,
+        `merge-views ${index + 1}/${resolved.length}`,
+      )
+      const sourceVersions = sourceViewVersions(directory)
+      if (versions === null) versions = sourceVersions
+      else assertCompatibleViewVersions(versions, sourceVersions, directory)
       const report = await validateViewDirectory(directory, {
         requireProvenance: true,
       })
@@ -2178,9 +2254,6 @@ export async function mergeViews(
       if (report.provenanceDeals.length === 0 && report.records > 0) {
         reject(`${directory}: restricted view provenance is missing`)
       }
-      const sourceVersions = sourceViewVersions(directory)
-      if (versions === null) versions = sourceVersions
-      else assertCompatibleViewVersions(versions, sourceVersions, directory)
       for (const deal of report.provenanceDeals) {
         if (games.has(deal.gameId)) reject(`duplicate game ${deal.gameId}`)
         games.add(deal.gameId)

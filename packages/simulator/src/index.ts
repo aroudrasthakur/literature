@@ -137,6 +137,8 @@ export type {
 export {
   collectVersions,
   recordedVersionsCompatible,
+  compatibleRecordedVersions,
+  compatibleGeneratorSourceHashes,
   resumeVersionsMatch,
   COMPATIBLE_GENERATOR_SOURCE_HASHES,
 } from './version.ts'

@@ -124,6 +124,13 @@ describe('pre-merge integrity', () => {
     assert.equal(
       recordedVersionsCompatible({
         ...current,
+        generatorSourceHash: COMPATIBLE_GENERATOR_SOURCE_HASHES[1],
+      }),
+      true,
+    )
+    assert.equal(
+      recordedVersionsCompatible({
+        ...current,
         generatorSourceHash: '0'.repeat(64),
       }),
       false,

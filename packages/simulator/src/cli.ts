@@ -232,7 +232,11 @@ async function main(): Promise<number> {
   }
 
   if (command === 'corpus-verify' && values.in) {
-    const report = await verifyCorpus(fromCaller(values.in), workers)
+    const report = await verifyCorpus(
+      fromCaller(values.in),
+      workers,
+      (message) => console.error(message),
+    )
     console.log(
       JSON.stringify(
         {
@@ -269,6 +273,7 @@ async function main(): Promise<number> {
       workers,
       {
         seedWorkflow: values['independent-seeds'] ? 'independent' : 'shared',
+        hooks: { progress: (message) => console.error(message) },
       },
     )
     console.log(
@@ -287,7 +292,9 @@ async function main(): Promise<number> {
 
   if (command === 'merge-views' && values.out) {
     const sources = positionals.slice(1).map(fromCaller)
-    const manifest = await mergeViews(sources, fromCaller(values.out))
+    const manifest = await mergeViews(sources, fromCaller(values.out), {
+      progress: (message) => console.error(message),
+    })
     console.log(JSON.stringify(manifest, null, 2))
     return 0
   }
@@ -314,7 +321,9 @@ async function main(): Promise<number> {
         schema === 'literature-production/1' ||
         schema === 'literature-corpus-merge/1'
       ) {
-        const exported = await exportCorpusViews(input, output, split)
+        const exported = await exportCorpusViews(input, output, split, {
+          progress: (message) => console.error(message),
+        })
         console.log(JSON.stringify({ views: exported.views, split }, null, 2))
         return 0
       }
