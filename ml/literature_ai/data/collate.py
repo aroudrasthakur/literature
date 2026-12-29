@@ -4,71 +4,31 @@ import numpy as np
 import torch
 
 from literature_ai.contracts.actions import ActionCandidate
-from literature_ai.contracts.catalog import CARD_COUNT
 from literature_ai.contracts.observation import parse_observation
-from literature_ai.contracts.seats import PLAYER_COUNT
+from literature_ai.data.encoding import EncodedView, collate_views, encode_view
 from literature_ai.data.schema import ImitationExample, SupervisedExample
-from literature_ai.data.training_view import TrainingViewExample, eligible_owners
+from literature_ai.data.training_view import TrainingViewExample
 from literature_ai.models.actor import encode_candidate
 from literature_ai.models.embeddings import (
     batch_event_tensors,
-    encode_actor_input_vector,
     encode_observation_vector,
 )
-from literature_ai.reasoning.constraints import IMPOSSIBLE, POSSIBLE
+from literature_ai.reasoning.constraints import IMPOSSIBLE
 
 
 def collate_supervised(
-    examples: list[SupervisedExample] | list[TrainingViewExample],
+    examples: list[SupervisedExample] | list[TrainingViewExample] | list[EncodedView],
     device: torch.device,
+    pin_memory: bool = True,
 ) -> dict[str, torch.Tensor | list]:
-    if examples and isinstance(examples[0], TrainingViewExample):
-        views = [example for example in examples if isinstance(example, TrainingViewExample)]
-        if len(views) != len(examples):
+    if any(isinstance(example, TrainingViewExample | EncodedView) for example in examples):
+        if any(isinstance(example, SupervisedExample) for example in examples):
             raise TypeError("supervised batches cannot mix training views and schema version 1")
-        vectors = np.stack(
-            [
-                encode_actor_input_vector(example.input, example.difficulty / 100.0)
-                for example in views
-            ]
+        return collate_views(
+            [item if isinstance(item, EncodedView) else encode_view(item) for item in examples],
+            device,
+            pin_memory,
         )
-        histories = [example.history for example in views]
-        event_batch = batch_event_tensors(histories, [len(history) for history in histories])
-        open_constraints = np.full((CARD_COUNT, PLAYER_COUNT), POSSIBLE, dtype=np.int8)
-        return {
-            "observation_vectors": torch.tensor(vectors, dtype=torch.float32, device=device),
-            "event_batch": {
-                key: value.to(device) if torch.is_tensor(value) else value
-                for key, value in event_batch.items()
-            },
-            "padding_mask": event_batch["padding"].to(device),
-            "true_owners": torch.tensor(
-                np.stack([example.owners for example in views]),
-                dtype=torch.long,
-                device=device,
-            ),
-            "unresolved_mask": torch.tensor(
-                np.stack([example.unresolved_mask for example in views]),
-                dtype=torch.bool,
-                device=device,
-            ),
-            "unknown_owner_mask": torch.tensor(
-                np.stack([example.unknown_mask for example in views]),
-                dtype=torch.bool,
-                device=device,
-            ),
-            "constraints": torch.tensor(
-                np.stack([open_constraints for _ in views]),
-                dtype=torch.int8,
-                device=device,
-            ),
-            "eligible_owners": torch.tensor(
-                np.stack([eligible_owners(example.input) for example in views]),
-                dtype=torch.bool,
-                device=device,
-            ),
-            "examples": views,
-        }
     observations = [parse_observation(example.observation) for example in examples]
     vectors = np.stack(
         [

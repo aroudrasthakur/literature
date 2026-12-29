@@ -6,9 +6,13 @@ import json
 import random
 import re
 import zlib
+from collections.abc import Generator, Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from literature_ai.contracts.errors import ContractError
+from literature_ai.data.ordering import EpochOrder, batches_of
 from literature_ai.data.schema import ImitationExample, SupervisedExample
 from literature_ai.data.training_view import TrainingViewExample, parse_training_view
 
@@ -16,19 +20,25 @@ SupervisedRecord = SupervisedExample | TrainingViewExample
 ImitationRecord = ImitationExample | TrainingViewExample
 
 
-class InMemorySupervisedDataset:
-    def __init__(self, examples: list[SupervisedRecord], records_seen: int | None = None) -> None:
+class ListRecords:
+    """Records in memory, with the interface of `StreamedRecords`."""
+
+    def __init__(self, examples: list[Any]) -> None:
         self.examples = examples
-        # Counts the records before the eligibility filter, when known.
-        self.records_seen = records_seen
-        for example in examples:
-            example.validate()
 
     def __len__(self) -> int:
         return len(self.examples)
 
-    def __getitem__(self, index: int) -> SupervisedRecord:
+    def __getitem__(self, index: int) -> Any:
         return self.examples[index]
+
+    def require(self, split: str, objective: str) -> None:
+        require_records(self.examples, split, objective)
+
+    def batches(
+        self, batch_size: int, order: EpochOrder | None = None, skip: int = 0
+    ) -> Iterator[list[Any]]:
+        return batches_of(self.examples, batch_size, order, skip)
 
     def game_ids(self) -> set[str]:
         return {example.game_id for example in self.examples}
@@ -36,51 +46,64 @@ class InMemorySupervisedDataset:
     def deal_group_ids(self) -> set[str]:
         groups = [getattr(example, "deal_group_id", None) for example in self.examples]
         if any(group is None or group == "" for group in groups):
-            raise ContractError("split isolation requires dealGroupId on every example")
+            raise ContractError(f"{self.missing_group} requires dealGroupId on every example")
         return {str(group) for group in groups}
 
+    missing_group = "split isolation"
 
-class InMemoryImitationDataset:
-    def __init__(self, examples: list[ImitationRecord], records_seen: int | None = None) -> None:
-        self.examples = examples
+
+class InMemorySupervisedDataset(ListRecords):
+    def __init__(self, examples: list[SupervisedRecord], records_seen: int | None = None) -> None:
+        super().__init__(examples)
         # Counts the records before the eligibility filter, when known.
         self.records_seen = records_seen
         for example in examples:
             example.validate()
 
-    def __len__(self) -> int:
-        return len(self.examples)
 
-    def __getitem__(self, index: int) -> ImitationRecord:
-        return self.examples[index]
+class InMemoryImitationDataset(ListRecords):
+    missing_group = "imitation split isolation"
 
-    def game_ids(self) -> set[str]:
-        return {example.game_id for example in self.examples}
-
-    def deal_group_ids(self) -> set[str]:
-        groups = [example.deal_group_id for example in self.examples]
-        if any(group is None or group == "" for group in groups):
-            raise ContractError("imitation split isolation requires dealGroupId on every example")
-        return {str(group) for group in groups}
-
-
-def _open_text(path: Path):
-    if path.suffix == ".gz" or path.name.endswith(".jsonl.gz"):
-        return gzip.open(path, "rt", encoding="utf-8")
-    return path.open("rt", encoding="utf-8")
+    def __init__(self, examples: list[ImitationRecord], records_seen: int | None = None) -> None:
+        super().__init__(examples)
+        # Counts the records before the eligibility filter, when known.
+        self.records_seen = records_seen
+        for example in examples:
+            example.validate()
 
 
 SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
 class _ViewValidationState:
+    """What must hold across records, whichever file or process read them."""
+
     def __init__(self) -> None:
         self.decisions: set[str] = set()
         self.games: dict[str, tuple[str, str]] = {}
         self.deals: dict[str, str] = {}
-        self.visiting: set[str] = set()
         self.records = 0
-        self.bundle_root: Path | None = None
+
+    def add(self, view: TrainingViewExample, origin: str) -> None:
+        if view.decision_id in self.decisions:
+            raise ContractError(f"duplicate decision {view.decision_id}")
+        self.decisions.add(view.decision_id)
+        self.add_game(view.game_id, view.split, origin)
+        self.add_deal(view.deal_group_id, view.split)
+        self.records += 1
+
+    def add_game(self, game_id: str, split: str, origin: str) -> None:
+        previous = self.games.get(game_id)
+        if previous is not None:
+            if previous[0] != split:
+                raise ContractError(f"game {game_id} crosses splits: {previous[0]} and {split}")
+            if previous[1] != origin:
+                raise ContractError(f"duplicate game {game_id} across blocks")
+        self.games[game_id] = (split, origin)
+
+    def add_deal(self, deal_group_id: str, split: str) -> None:
+        if self.deals.setdefault(deal_group_id, split) != split:
+            raise ContractError(f"deal group {deal_group_id} crosses splits")
 
 
 def _read_manifest(path: Path) -> dict:
@@ -162,171 +185,237 @@ def _child_path(
     return child
 
 
-def iter_training_views(
-    path: str | Path,
-    state: _ViewValidationState | None = None,
-    source: str | None = None,
-):
-    """Yield parsed views from one JSONL file, a gzip file, or a view directory."""
-    root = Path(path)
-    owned = state is None
-    if state is None:
-        state = _ViewValidationState()
+@dataclass(frozen=True)
+class Shard:
+    """One file of records, with what its manifest declares about it."""
+
+    path: str
+    identity: str
+    origin: str
+    split: str | None = None
+    rows: int | None = None
+    sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class CountCheck:
+    """The shards from `first` up to `last` must hold `declared` records together."""
+
+    first: int
+    last: int
+    declared: int
+    message: str
+
+
+@dataclass
+class ShardPlan:
+    shards: list[Shard]
+    checks: list[CountCheck]
+
+    def check_counts(self, written: list[int]) -> None:
+        """Run the checks that end with the last shard read so far."""
+        for check in self.checks:
+            if check.last == len(written) and sum(written[check.first :]) != check.declared:
+                raise ContractError(check.message)
+
+
+def plan_shards(path: str | Path) -> ShardPlan:
+    """List the files of a dataset in order. Reads and checks every manifest first."""
+    plan = ShardPlan([], [])
+    _plan_shards(Path(path), None, None, plan, set())
+    return plan
+
+
+def _plan_shards(
+    root: Path,
+    source: str | None,
+    bundle_root: Path | None,
+    plan: ShardPlan,
+    visiting: set[str],
+) -> None:
     if not root.exists():
         raise ContractError(f"training views are missing: {root}")
     resolved = str(root.resolve())
     origin = source or resolved
-    files: list[tuple[Path, str]]
-    expected: dict[str, dict]
-    declared_views: int | None = None
-    declared_split: str | None = None
-    manifest_backed = False
-    if root.is_dir():
-        if resolved in state.visiting:
-            raise ContractError(f"cyclic manifest reference: {root}")
-        state.visiting.add(resolved)
-        manifest_path = root / "manifest.json"
-        if not manifest_path.exists():
-            raise ContractError("view directory has no manifest")
-        manifest = _read_manifest(manifest_path)
-        _require_view_schema(manifest)
-        declared_views = manifest.get("views")
-        if declared_views is not None and (
-            not isinstance(declared_views, int) or declared_views < 0
-        ):
-            raise ContractError("view manifest views must be a nonnegative integer")
-        split_value = manifest.get("split")
-        if split_value is not None:
-            if split_value not in ("train", "validation", "test", "all"):
-                raise ContractError(f"invalid split {split_value}")
-            declared_split = str(split_value)
-        nested = manifest.get("blocks") or manifest.get("sources")
-        if state.bundle_root is None:
-            state.bundle_root = _bundle_root_for(root, nested)
-        if nested is not None and "files" not in manifest:
-            if not isinstance(nested, list) or not nested:
-                raise ContractError("view manifest lists no blocks")
-            before = state.records
-            seen_names: set[str] = set()
-            for block in nested:
-                if not isinstance(block, dict):
-                    raise ContractError("invalid block reference")
-                name = block.get("name") or block.get("path")
-                normalized = _normalize_manifest_path(name, "block")
-                if normalized in seen_names:
-                    raise ContractError(f"duplicate block {normalized}")
-                seen_names.add(normalized)
-                child = _child_path(root, name, "block", state.bundle_root)
-                child_before = state.records
-                yield from iter_training_views(child, state, source=str(child))
-                written = state.records - child_before
-                expected_block = block.get("views")
-                if expected_block is not None and expected_block != written:
-                    raise ContractError(f"{normalized}: record count differs")
-                if written == 0 and expected_block not in (0, None):
-                    raise ContractError(f"empty block {normalized}")
-            if declared_views is not None and state.records - before != declared_views:
-                raise ContractError("aggregate record count differs")
-            state.visiting.remove(resolved)
-            return
-        files = []
-        expected = {}
-        manifest_backed = True
-        seen_files: set[str] = set()
-        for entry in manifest.get("files", []):
-            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
-                raise ContractError("invalid file reference")
-            normalized = _normalize_manifest_path(entry["path"], "file")
-            if normalized in seen_files:
-                raise ContractError(f"duplicate file {normalized}")
-            seen_files.add(normalized)
-            if "rows" not in entry or "contentSha256" not in entry:
-                raise ContractError(f"{normalized}: missing checksum or row count")
-            if not isinstance(entry["rows"], int) or entry["rows"] < 0:
-                raise ContractError(f"{normalized}: invalid row count")
-            if not isinstance(entry["contentSha256"], str) or not SHA256_HEX.fullmatch(
-                entry["contentSha256"]
-            ):
-                raise ContractError(f"{normalized}: invalid checksum format")
-            files.append((_child_path(root, entry["path"], "file", state.bundle_root), normalized))
-            expected[normalized] = entry
-        if not files and declared_views not in (0, None):
-            raise ContractError("empty block")
-        if not files and declared_views is None:
-            raise ContractError("empty block")
-    else:
-        files = [(root, root.name)]
-        expected = {}
-    before = state.records
-    for file_path, identity in files:
-        if not file_path.exists():
-            raise ContractError(f"view part is missing: {file_path}")
-        digest = hashlib.sha256()
-        rows = 0
-        try:
-            handle = _open_text(file_path)
-        except OSError as error:
-            raise ContractError(f"{identity}: compressed shard is unreadable") from error
-        try:
-            with handle:
-                for line in handle:
-                    if not line.strip():
-                        continue
-                    digest.update(line.encode("utf-8"))
-                    rows += 1
-                    try:
-                        payload = json.loads(line)
-                    except json.JSONDecodeError as error:
-                        raise ContractError(f"{identity}: invalid JSONL record") from error
-                    view = parse_training_view(payload)
-                    if view.split not in ("train", "validation", "test"):
-                        raise ContractError(f"invalid split {view.split}")
-                    if declared_split not in (None, "all") and view.split != declared_split:
-                        raise ContractError(
-                            f"{identity}: record split {view.split} differs from {declared_split}"
-                        )
-                    if not view.deal_group_id:
-                        raise ContractError("missing dealGroupId")
-                    if view.decision_id in state.decisions:
-                        raise ContractError(f"duplicate decision {view.decision_id}")
-                    state.decisions.add(view.decision_id)
-                    previous_game = state.games.get(view.game_id)
-                    if previous_game is not None:
-                        previous_split, previous_source = previous_game
-                        if previous_split != view.split:
-                            raise ContractError(
-                                "game "
-                                f"{view.game_id} crosses splits: "
-                                f"{previous_split} and {view.split}"
-                            )
-                        if previous_source != origin:
-                            raise ContractError(f"duplicate game {view.game_id} across blocks")
-                    state.games[view.game_id] = (view.split, origin)
-                    previous_deal = state.deals.get(view.deal_group_id)
-                    if previous_deal is not None and previous_deal != view.split:
-                        raise ContractError(f"deal group {view.deal_group_id} crosses splits")
-                    state.deals[view.deal_group_id] = view.split
-                    state.records += 1
-                    yield view
-        except (OSError, EOFError, zlib.error, UnicodeDecodeError) as error:
-            raise ContractError(f"{identity}: compressed shard is unreadable") from error
-        entry = expected.get(identity)
-        if manifest_backed and entry is None:
-            raise ContractError(f"{identity}: missing checksum entry")
-        if entry is not None:
-            if rows != entry["rows"]:
-                raise ContractError(f"{identity}: row count differs")
-            if digest.hexdigest() != entry["contentSha256"]:
-                raise ContractError(f"{identity}: checksum differs")
-    written = state.records - before
-    if root.is_dir() and written == 0 and declared_views not in (0, None):
-        raise ContractError("empty block")
-    if declared_views is not None and written != declared_views:
-        raise ContractError("record count differs")
-    if root.is_dir():
-        state.visiting.discard(resolved)
-    if owned:
+    if not root.is_dir():
+        plan.shards.append(Shard(str(root), root.name, origin))
         return
+    if resolved in visiting:
+        raise ContractError(f"cyclic manifest reference: {root}")
+    visiting.add(resolved)
+    manifest_path = root / "manifest.json"
+    if not manifest_path.exists():
+        raise ContractError("view directory has no manifest")
+    manifest = _read_manifest(manifest_path)
+    _require_view_schema(manifest)
+    declared = manifest.get("views")
+    if declared is not None and (not isinstance(declared, int) or declared < 0):
+        raise ContractError("view manifest views must be a nonnegative integer")
+    split = manifest.get("split")
+    if split is not None and split not in ("train", "validation", "test", "all"):
+        raise ContractError(f"invalid split {split}")
+    nested = manifest.get("blocks") or manifest.get("sources")
+    if bundle_root is None:
+        bundle_root = _bundle_root_for(root, nested)
+    first = len(plan.shards)
+    if nested is not None and "files" not in manifest:
+        _plan_blocks(root, nested, bundle_root, plan, visiting)
+        message = "aggregate record count differs"
+    else:
+        _plan_files(root, manifest, origin, split, bundle_root, plan)
+        if not manifest.get("files") and declared != 0:
+            raise ContractError("empty block")
+        message = "record count differs"
+    if declared is not None:
+        plan.checks.append(CountCheck(first, len(plan.shards), declared, message))
+    visiting.discard(resolved)
+
+
+def _plan_blocks(
+    root: Path, nested: object, bundle_root: Path, plan: ShardPlan, visiting: set[str]
+) -> None:
+    if not isinstance(nested, list) or not nested:
+        raise ContractError("view manifest lists no blocks")
+    seen: set[str] = set()
+    for block in nested:
+        if not isinstance(block, dict):
+            raise ContractError("invalid block reference")
+        name = block.get("name") or block.get("path")
+        normalized = _normalize_manifest_path(name, "block")
+        if normalized in seen:
+            raise ContractError(f"duplicate block {normalized}")
+        seen.add(normalized)
+        child = _child_path(root, name, "block", bundle_root)
+        first = len(plan.shards)
+        _plan_shards(child, str(child), bundle_root, plan, visiting)
+        declared = block.get("views")
+        if declared is not None:
+            message = f"{normalized}: record count differs"
+            plan.checks.append(CountCheck(first, len(plan.shards), declared, message))
+
+
+def _plan_files(
+    root: Path,
+    manifest: dict,
+    origin: str,
+    split: str | None,
+    bundle_root: Path,
+    plan: ShardPlan,
+) -> None:
+    seen: set[str] = set()
+    for entry in manifest.get("files", []):
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+            raise ContractError("invalid file reference")
+        normalized = _normalize_manifest_path(entry["path"], "file")
+        if normalized in seen:
+            raise ContractError(f"duplicate file {normalized}")
+        seen.add(normalized)
+        if "rows" not in entry or "contentSha256" not in entry:
+            raise ContractError(f"{normalized}: missing checksum or row count")
+        if not isinstance(entry["rows"], int) or entry["rows"] < 0:
+            raise ContractError(f"{normalized}: invalid row count")
+        sha256 = entry["contentSha256"]
+        if not isinstance(sha256, str) or not SHA256_HEX.fullmatch(sha256):
+            raise ContractError(f"{normalized}: invalid checksum format")
+        path = _child_path(root, entry["path"], "file", bundle_root)
+        plan.shards.append(
+            Shard(
+                str(path),
+                normalized,
+                origin,
+                None if split == "all" else split,
+                entry["rows"],
+                sha256,
+            )
+        )
+
+
+class ShardLines:
+    """Yields the records of a shard as text, and checks its row count and checksum.
+
+    The checks run when the last line has been read, so a reader that stops early
+    must call `finish`.
+    """
+
+    def __init__(self, shard: Shard) -> None:
+        self.shard = shard
+        self.rows = 0
+        self.sha256 = ""
+        self._digest = hashlib.sha256()
+        self._lines = self._read()
+
+    def __iter__(self) -> Iterator[bytes]:
+        return self._lines
+
+    def finish(self) -> None:
+        for _line in self._lines:
+            pass
+
+    def close(self) -> None:
+        self._lines.close()
+
+    def _read(self) -> Generator[bytes]:
+        shard = self.shard
+        path = Path(shard.path)
+        if not path.exists():
+            raise ContractError(f"view part is missing: {path}")
+        try:
+            opened: Any = gzip.open(path) if path.suffix == ".gz" else path.open("rb")
+            with opened as handle:
+                for line in handle:
+                    if line.isspace():
+                        continue
+                    # Checksums cover the text, whose lines end in "\n" on every system.
+                    if line.endswith(b"\r\n"):
+                        line = line[:-2] + b"\n"
+                    self._digest.update(line)
+                    self.rows += 1
+                    yield line
+        except (OSError, EOFError, zlib.error) as error:
+            raise ContractError(f"{shard.identity}: compressed shard is unreadable") from error
+        self.sha256 = self._digest.hexdigest()
+        if shard.rows is not None and self.rows != shard.rows:
+            raise ContractError(f"{shard.identity}: row count differs")
+        if shard.sha256 is not None and self.sha256 != shard.sha256:
+            raise ContractError(f"{shard.identity}: checksum differs")
+
+
+def parse_line(line: bytes, shard: Shard) -> dict:
+    try:
+        return json.loads(line.decode("utf-8"))
+    except UnicodeDecodeError as error:
+        raise ContractError(f"{shard.identity}: compressed shard is unreadable") from error
+    except json.JSONDecodeError as error:
+        raise ContractError(f"{shard.identity}: invalid JSONL record") from error
+
+
+def read_views(lines: ShardLines) -> Iterator[TrainingViewExample]:
+    """Parse and fully validate every record of one shard."""
+    shard = lines.shard
+    for line in lines:
+        view = parse_training_view(parse_line(line, shard))
+        if shard.split is not None and view.split != shard.split:
+            raise ContractError(
+                f"{shard.identity}: record split {view.split} differs from {shard.split}"
+            )
+        yield view
+
+
+def iter_training_views(
+    path: str | Path, state: _ViewValidationState | None = None
+) -> Iterator[TrainingViewExample]:
+    """Yield parsed views from one JSONL file, a gzip file, or a view directory."""
+    state = state or _ViewValidationState()
+    plan = plan_shards(path)
+    written: list[int] = []
+    plan.check_counts(written)
+    for shard in plan.shards:
+        before = state.records
+        for view in read_views(ShardLines(shard)):
+            state.add(view, shard.origin)
+            yield view
+        written.append(state.records - before)
+        plan.check_counts(written)
 
 
 def validate_training_views(path: str | Path) -> dict[str, int]:

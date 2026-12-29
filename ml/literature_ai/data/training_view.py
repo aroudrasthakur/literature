@@ -48,6 +48,7 @@ PRIVILEGED_KEYS = {
     "seatId",
     "playerId",
 }
+_ABSOLUTE_SEATS = frozenset(SEAT_IDS)
 ACTOR_INPUT_FIELDS = {
     "difficulty",
     "remainingMs",
@@ -228,7 +229,8 @@ def parse_actor_input(payload: object) -> dict[str, Any]:
     if leaked:
         raise ContractError(f"actor input contains privileged keys: {sorted(leaked)}")
     _require_keys(payload, ACTOR_INPUT_FIELDS, "actor input")
-    _reject_unsafe_values(payload, "actor input")
+    if _holds_unsafe_values(payload):
+        _reject_unsafe_values(payload, "actor input")
     difficulty = payload.get("difficulty")
     if not isinstance(difficulty, int) or difficulty < 0 or difficulty > 100:
         raise ContractError("difficulty must be an integer from 0 to 100")
@@ -562,10 +564,13 @@ def enumerate_ego_candidates(legal: dict[str, Any]) -> list[ActionCandidate]:
 
 
 def selected_ego_index(example: TrainingViewExample) -> int:
-    action = example.targets.get("action")
+    candidates = enumerate_ego_candidates(example.input["legalActions"])
+    return selected_candidate_index(candidates, example.targets.get("action"))
+
+
+def selected_candidate_index(candidates: list[ActionCandidate], action: object) -> int:
     if not isinstance(action, dict):
         raise ContractError("imitation training view requires a target action")
-    candidates = enumerate_ego_candidates(example.input["legalActions"])
     for index, candidate in enumerate(candidates):
         if candidate.payload == action or _same_action(candidate.payload, action):
             return index
@@ -645,58 +650,49 @@ def _merged_history(actor_input: dict[str, Any]) -> list[ActorHistoryEvent]:
     for entry in actor_input["privateHistory"]:
         tagged.append((int(entry["eventsAgo"]), 1, entry, True))
     tagged.sort(key=lambda item: (-item[0], item[1]))
-    history: list[ActorHistoryEvent] = []
-    for _ago, _order, entry, private in tagged:
-        history.extend(_history_events([entry], private=private))
-    return history
+    return [_history_event(entry, private) for _ago, _order, entry, private in tagged]
 
 
-def _history_events(entries: list[dict[str, Any]], *, private: bool) -> list[ActorHistoryEvent]:
-    parsed: list[ActorHistoryEvent] = []
-    for entry in entries:
-        event = entry["event"]
-        kind = str(event["kind"])
-        requester = event.get("requester")
-        target = event.get("target", event.get("candidate", event.get("teammate")))
-        actor = event.get("seat", event.get("declarer", event.get("activeSeat")))
-        changes = entry.get("cardCountChanges") or []
-        context = entry.get("context") or {}
-        context_code = 0.0
-        if isinstance(context, dict):
-            if context.get("purpose") == "endgame":
-                context_code = 1.0
-            elif context.get("purpose") == "turn":
-                context_code = 0.5
-            if isinstance(context.get("setId"), int):
-                context_code += context["setId"] / 20.0
-            if isinstance(context.get("round"), int):
-                context_code += min(context["round"], 8) / 20.0
-        parsed.append(
-            ActorHistoryEvent(
-                event_type=kind,
-                observation_index=int(entry["eventsAgo"]),
-                card_id=event.get("cardId") if is_card_id(event.get("cardId")) else None,
-                set_id=event.get("setId") if is_set_id(event.get("setId")) else None,
-                requester_id=_relative_seat(requester),
-                target_id=_relative_seat(target),
-                actor_id=_relative_seat(actor),
-                request_succeeded=(
-                    None
-                    if event.get("outcome") not in ("success", "failure")
-                    else event.get("outcome") == "success"
-                ),
-                ms_ago=int(entry.get("msAgo", 0)),
-                missing_later=int(entry["missingLater"]),
-                requests_ago=(int(entry["requestsAgo"]) if "requestsAgo" in entry else None),
-                card_count_delta=(
-                    sum(abs(int(value)) for value in changes) / 12.0 if changes else 0.0
-                ),
-                context_code=context_code,
-                private=private,
-            )
-        )
-        _ = private
-    return parsed
+def _history_event(entry: dict[str, Any], private: bool) -> ActorHistoryEvent:
+    event = entry["event"]
+    changes = entry.get("cardCountChanges")
+    context = entry.get("context")
+    card_id = event.get("cardId")
+    set_id = event.get("setId")
+    outcome = event.get("outcome")
+    return ActorHistoryEvent(
+        event_type=str(event["kind"]),
+        observation_index=int(entry["eventsAgo"]),
+        card_id=card_id if is_card_id(card_id) else None,
+        set_id=set_id if is_set_id(set_id) else None,
+        requester_id=_relative_seat(event.get("requester")),
+        target_id=_relative_seat(
+            event.get("target", event.get("candidate", event.get("teammate")))
+        ),
+        actor_id=_relative_seat(event.get("seat", event.get("declarer", event.get("activeSeat")))),
+        request_succeeded=outcome == "success" if outcome in ("success", "failure") else None,
+        ms_ago=int(entry.get("msAgo", 0)),
+        missing_later=int(entry["missingLater"]),
+        requests_ago=int(entry["requestsAgo"]) if "requestsAgo" in entry else None,
+        card_count_delta=sum(map(abs, map(int, changes))) / 12.0 if changes else 0.0,
+        context_code=_context_code(context) if context else 0.0,
+        private=private,
+    )
+
+
+def _context_code(context: object) -> float:
+    if not isinstance(context, dict):
+        return 0.0
+    code = 0.0
+    if context.get("purpose") == "endgame":
+        code = 1.0
+    elif context.get("purpose") == "turn":
+        code = 0.5
+    if isinstance(context.get("setId"), int):
+        code += context["setId"] / 20.0
+    if isinstance(context.get("round"), int):
+        code += min(context["round"], 8) / 20.0
+    return code
 
 
 def _ego_assignment_candidates(legal: dict[str, Any]) -> list[ActionCandidate]:
@@ -786,8 +782,30 @@ def _require_text(value: object, label: str) -> str:
     return value
 
 
+def _holds_unsafe_values(value: object) -> bool:
+    """The check of `_reject_unsafe_values`, without building a path for every value."""
+    if isinstance(value, dict):
+        if not PRIVILEGED_KEYS.isdisjoint(value):
+            return True
+        items: Any = value.values()
+    elif isinstance(value, list):
+        items = value
+    else:
+        return isinstance(value, str) and value in _ABSOLUTE_SEATS
+    for item in items:
+        kind = type(item)
+        if kind is int or kind is bool or item is None:
+            continue
+        if kind is str:
+            if item in _ABSOLUTE_SEATS:
+                return True
+        elif _holds_unsafe_values(item):
+            return True
+    return False
+
+
 def _reject_unsafe_values(value: object, path: str) -> None:
-    """Refuse absolute seats and privileged fields at any depth."""
+    """Refuse absolute seats and privileged fields at any depth, and name the place."""
     if isinstance(value, str) and value in SEAT_IDS:
         raise ContractError(f"{path} contains an absolute seat identifier")
     if isinstance(value, dict):

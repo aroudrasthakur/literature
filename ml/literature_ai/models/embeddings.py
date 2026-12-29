@@ -244,57 +244,92 @@ class EventEmbedding(nn.Module):
         return embedded + self.position(positions)
 
 
+# Columns of the integer event array, in order.
+EVENT_COLUMNS = (
+    "event_types",
+    "cards",
+    "requesters",
+    "targets",
+    "actors",
+    "sets",
+    "outcomes",
+    "positions",
+)
+EVENT_EXTRAS = 6
+_OUTCOME_INDEX = {None: 0, False: 1, True: 2}
+
+
+def encode_events(
+    history: list[ObservedEvent] | list[ActorHistoryEvent],
+) -> tuple[np.ndarray, np.ndarray]:
+    """One row per event: the columns above as int32, and the extras as float32."""
+    columns = []
+    extras = []
+    for event in history:
+        columns.append(
+            (
+                EVENT_TYPE_INDEX[event.event_type],
+                0 if event.card_id is None else card_index(event.card_id) + 1,
+                _seat_embedding_index(event.requester_id),
+                _seat_embedding_index(event.target_id),
+                _seat_embedding_index(event.actor_id),
+                0 if event.set_id is None else event.set_id,
+                _OUTCOME_INDEX[event.request_succeeded],
+                event.observation_index,
+            )
+        )
+        requests_ago = getattr(event, "requests_ago", None)
+        extras.append(
+            (
+                min(1.0, getattr(event, "ms_ago", 0) / 60_000.0),
+                min(1.0, getattr(event, "missing_later", 0) / 32.0),
+                0.0 if requests_ago is None else min(1.0, requests_ago / 32.0),
+                0.0 if requests_ago is None else 1.0,
+                float(getattr(event, "card_count_delta", 0.0)),
+                float(getattr(event, "context_code", 0.0)),
+            )
+        )
+    return (
+        np.array(columns, dtype=np.int32).reshape(-1, len(EVENT_COLUMNS)),
+        np.array(extras, dtype=np.float32).reshape(-1, EVENT_EXTRAS),
+    )
+
+
+def pad_events(encoded: list[tuple[np.ndarray, np.ndarray]]) -> dict[str, torch.Tensor]:
+    """Pad encoded histories to the longest one. The rows after its events are padding."""
+    longest = max((len(columns) for columns, _extras in encoded), default=0)
+    columns = np.zeros((len(encoded), longest, len(EVENT_COLUMNS)), dtype=np.int64)
+    extras = np.zeros((len(encoded), longest, EVENT_EXTRAS), dtype=np.float32)
+    padding = np.ones((len(encoded), longest), dtype=bool)
+    for row, (event_columns, event_extras) in enumerate(encoded):
+        columns[row, : len(event_columns)] = event_columns
+        extras[row, : len(event_columns)] = event_extras
+        padding[row, : len(event_columns)] = False
+    return {
+        "columns": torch.from_numpy(columns),
+        "extras": torch.from_numpy(extras),
+        "padding": torch.from_numpy(padding),
+    }
+
+
+def event_batch_from(padded: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Name the columns for the Transformer. `max_len` stays on the CPU, where it is read."""
+    columns = padded["columns"]
+    return {
+        **dict(zip(EVENT_COLUMNS, columns.unbind(-1), strict=True)),
+        "padding": padded["padding"],
+        "max_len": torch.tensor(columns.shape[1]),
+        "extras": padded["extras"],
+    }
+
+
 def batch_event_tensors(
     histories: list[list[ObservedEvent] | list[ActorHistoryEvent]],
     current_indices: list[int],
 ) -> dict[str, torch.Tensor]:
-    batch = len(histories)
-    max_len = max((len(history) for history in histories), default=0)
-    event_types = torch.zeros(batch, max_len, dtype=torch.long)
-    cards = torch.zeros(batch, max_len, dtype=torch.long)
-    requesters = torch.zeros(batch, max_len, dtype=torch.long)
-    targets = torch.zeros(batch, max_len, dtype=torch.long)
-    actors = torch.zeros(batch, max_len, dtype=torch.long)
-    sets = torch.zeros(batch, max_len, dtype=torch.long)
-    outcomes = torch.zeros(batch, max_len, dtype=torch.long)
-    positions = torch.zeros(batch, max_len, dtype=torch.long)
-    padding = torch.ones(batch, max_len, dtype=torch.bool)
-    extras = torch.zeros(batch, max_len, 6, dtype=torch.float32)
-    for row, history in enumerate(histories):
-        for col, event in enumerate(history):
-            event_types[row, col] = EVENT_TYPE_INDEX[event.event_type]
-            cards[row, col] = 0 if event.card_id is None else card_index(event.card_id) + 1
-            requesters[row, col] = _seat_embedding_index(event.requester_id)
-            targets[row, col] = _seat_embedding_index(event.target_id)
-            actors[row, col] = _seat_embedding_index(event.actor_id)
-            sets[row, col] = 0 if event.set_id is None else event.set_id
-            if event.request_succeeded is None:
-                outcomes[row, col] = 0
-            else:
-                outcomes[row, col] = 2 if event.request_succeeded else 1
-            positions[row, col] = event.observation_index
-            padding[row, col] = False
-            extras[row, col, 0] = min(1.0, getattr(event, "ms_ago", 0) / 60_000.0)
-            extras[row, col, 1] = min(1.0, getattr(event, "missing_later", 0) / 32.0)
-            requests_ago = getattr(event, "requests_ago", None)
-            extras[row, col, 2] = 0.0 if requests_ago is None else min(1.0, requests_ago / 32.0)
-            extras[row, col, 3] = 0.0 if requests_ago is None else 1.0
-            extras[row, col, 4] = float(getattr(event, "card_count_delta", 0.0))
-            extras[row, col, 5] = float(getattr(event, "context_code", 0.0))
-        _ = current_indices[row]
-    return {
-        "event_types": event_types,
-        "cards": cards,
-        "requesters": requesters,
-        "targets": targets,
-        "actors": actors,
-        "sets": sets,
-        "outcomes": outcomes,
-        "positions": positions,
-        "padding": padding,
-        "max_len": torch.tensor(max_len),
-        "extras": extras,
-    }
+    if len(current_indices) != len(histories):
+        raise ValueError("each history needs its current index")
+    return event_batch_from(pad_events([encode_events(history) for history in histories]))
 
 
 _ = (CARD_IDS, set_id_of)

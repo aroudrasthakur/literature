@@ -7,10 +7,9 @@ from torch.utils.data import IterableDataset, get_worker_info
 
 from literature_ai.contracts.errors import ContractError
 from literature_ai.data.dataset import (
-    _bundle_root_for,
-    _child_path,
     dataset_stamp,
     iter_training_views,
+    plan_shards,
     validate_training_views,
 )
 from literature_ai.data.training_view import TrainingViewExample
@@ -40,7 +39,7 @@ class StreamingTrainingViews(IterableDataset):
             self.validate()
         elif self._validated_stamp != stamp:
             raise ContractError("training views changed after validation")
-        files = _view_files(self.path)
+        files = [shard.path for shard in plan_shards(self.path).shards]
         if worker is not None:
             files = files[worker.id :: worker.num_workers]
         seen: set[str] = set()
@@ -52,28 +51,3 @@ class StreamingTrainingViews(IterableDataset):
                     raise ContractError(f"duplicate decision {view.decision_id}")
                 seen.add(view.decision_id)
                 yield view
-
-
-def _view_files(path: Path) -> list[Path]:
-    if path.is_file():
-        return [path]
-    if not path.is_dir():
-        raise ContractError(f"training views are missing: {path}")
-    manifest = path / "manifest.json"
-    if not manifest.exists():
-        raise ContractError("view directory has no manifest")
-    import json
-
-    payload = json.loads(manifest.read_text(encoding="utf-8"))
-    if "files" in payload:
-        bundle_root = _bundle_root_for(path, payload.get("blocks") or payload.get("sources"))
-        return [_child_path(path, entry["path"], "file", bundle_root) for entry in payload["files"]]
-    nested = payload.get("blocks") or payload.get("sources")
-    if nested:
-        files: list[Path] = []
-        bundle_root = _bundle_root_for(path, nested)
-        for block in nested:
-            name = block.get("name") or block.get("path")
-            files.extend(_view_files(_child_path(path, name, "block", bundle_root)))
-        return files
-    raise ContractError("view manifest lists neither files nor blocks")
