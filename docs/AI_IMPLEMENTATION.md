@@ -50,10 +50,11 @@ Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `
 ## Training interfaces
 
 - `TrainingConfig` validates typed experiment settings, CPU defaults, resource limits, stage dependencies, and ruleset versions. Unknown fields are rejected.
+- `ExperimentLogger` writes live metrics to one folder per run, and optionally to Weights & Biases. It is off by default; see [OBSERVABILITY.md](../ml/OBSERVABILITY.md).
 - `EngineBridge` keeps a persistent Node process around `@literature/game-engine`.
 - `LiteratureAECEnv` exposes a PettingZoo AEC loop with logical clocks and explicit termination or truncation.
 - `InMemorySupervisedDataset` and JSONL loaders validate future supervised examples without creating them.
-- Supervised training splits by complete `gameId`, or consumes an external validation file. Training data is never reused as validation.
+- Supervised and imitation training follow the stored split: `train` records are optimized, `validation` records select the model, and `test` records are not loaded. Only version 1 fixtures, which store no split, are divided by deal group. A validation game that the starting checkpoint was trained on is refused. Training data is never reused as validation.
 - `train_behavior_cloning` reconstructs each demonstration independently from that demonstration's authorized observation and exact retained history, then performs a fresh forward pass for every minibatch.
 - `RewardTracker` implements R0 and R1. R2 shaping stays disabled.
 - `collect_policy_rollout` stores the original behavior log probability, value, authorized observation, retained memory, timestamp, legal candidate order, and action mask.
@@ -82,7 +83,7 @@ Each demonstration is an independent decision-time snapshot. `reconstruct_from_r
 
 Winners and scores come from the engine status payload. Truncated or failed matches are excluded from completed-game win rates. If no games complete, win rate is unavailable rather than `0`. Request, declaration, timeout, and illegal-action metrics are measured from public transitions and stored actions. Metrics that cannot be measured are returned as `null` with an unavailable status.
 
-Belief evaluation aggregates card-level unknown-owner statistics across the full evaluated population. Calibration is computed from the pooled predictions. The feasible uniform-owner baseline assigns equal probability to owners that remain possible under authorized constraints.
+Belief evaluation aggregates card-level unknown-owner statistics across the full evaluated population. Calibration is computed from the pooled predictions. The uniform-owner baseline gives the same probability to every eligible owner: for training views, the other seats that still hold cards. Constraint violations are measured on the raw prediction, before masking. Definitions are in [OBSERVABILITY.md](../ml/OBSERVABILITY.md).
 
 Evaluation loads the architecture stored in the checkpoint and does not update model parameters.
 
