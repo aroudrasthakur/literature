@@ -16,6 +16,7 @@ from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import PHASES
 from literature_ai.contracts.outputs import FEATURE_COUNT
 from literature_ai.contracts.seats import PLAYER_COUNT
+from literature_ai.data.dataset import require_records
 from literature_ai.data.schema import ImitationExample
 from literature_ai.data.training_view import (
     TrainingViewExample,
@@ -242,6 +243,7 @@ def train_behavior_cloning(
         not isinstance(item, (ImitationExample, TrainingViewExample)) for item in demonstrations
     ):
         raise ContractError("imitation training requires demonstration inputs, not cached logits")
+    require_records(demonstrations, "train", "imitation")
     resolved_device = device or torch.device(config.device)
     policy.set_train_mode(config.freeze_belief_encoder)
     parameters = list(policy.actor.parameters())
@@ -281,7 +283,8 @@ def train_behavior_cloning(
         batch_starts = list(range(0, len(order), config.batch_size))
         first_batch = start_batch if epoch == start_epoch else 0
         epoch_started = time.perf_counter()
-        first_loss = len(losses)
+        loss_sum = 0.0
+        trained = 0
         observer.restart_clock()
         for batch_number, start in enumerate(batch_starts):
             if batch_number < first_batch:
@@ -310,6 +313,8 @@ def train_behavior_cloning(
             with observer.phase("optimizer", on_device=True):
                 optimizer.step()
             losses.append(float(loss.detach()))
+            loss_sum += losses[-1] * len(batch_indices)
+            trained += len(batch_indices)
             observer.end_step(
                 {
                     "train/loss": losses[-1],
@@ -334,9 +339,10 @@ def train_behavior_cloning(
             completed_epoch = epoch
             completed_batch = batch_number + 1
         observer.flush(epoch)
-        if len(losses) > first_loss:
-            last_epoch_loss = sum(losses[first_loss:]) / (len(losses) - first_loss)
-        if logger is not None and len(losses) > first_loss:
+        if trained:
+            # Weighted by demonstrations, like the validation loss it is compared with.
+            last_epoch_loss = loss_sum / trained
+        if logger is not None and trained:
             logger.emit(
                 "epoch",
                 {

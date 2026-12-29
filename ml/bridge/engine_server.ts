@@ -41,6 +41,7 @@ function masterSeedOf(seed: number): string {
 }
 
 let current: BridgeState | null = null
+let gamesStarted = 0
 
 function tapeFromSeed(seed: number, count: number): number[] {
   let value = seed >>> 0
@@ -117,7 +118,9 @@ function handle(message: Record<string, unknown>) {
   const op = message.op
   if (op === 'reset') {
     const seed = Number(message.seed ?? 1)
-    const gameId = String(message.gameId ?? `train-${seed}`)
+    // The ID is part of every seat's observation, so it must not hold the seed.
+    gamesStarted += 1
+    const gameId = String(message.gameId ?? `train-game-${gamesStarted}`)
     const init = initializeGame(
       { gameId, seats: SEATS },
       { nowMs: 0, randomWords: tapeFromSeed(seed, 256) },

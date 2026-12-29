@@ -199,7 +199,10 @@ def _dataset_checksum(path: str | None) -> str | None:
 def _require_dataset(config: TrainingConfig) -> InMemorySupervisedDataset:
     if not config.dataset_path:
         raise ContractError("supervised training requires datasetPath; no dataset was generated")
-    return load_supervised_jsonl(config.dataset_path)
+    # Test records are never loaded: they take no part in training or model selection.
+    if config.validation_dataset_path:
+        return load_supervised_jsonl(config.dataset_path, "train")
+    return load_supervised_jsonl(config.dataset_path, "train", "validation")
 
 
 def _supervised_splits(
@@ -207,7 +210,7 @@ def _supervised_splits(
     dataset: InMemorySupervisedDataset,
 ) -> tuple[InMemorySupervisedDataset, InMemorySupervisedDataset, dict[str, Any]]:
     if config.validation_dataset_path:
-        validation = load_supervised_jsonl(config.validation_dataset_path)
+        validation = load_supervised_jsonl(config.validation_dataset_path, "validation")
         validate_game_split(dataset, validation)
         manifest = {
             "trainGameIds": sorted(dataset.game_ids()),
@@ -216,7 +219,6 @@ def _supervised_splits(
         if config.split_manifest_path:
             supplied = json.loads(Path(config.split_manifest_path).read_text(encoding="utf-8"))
             validate_split_manifest(supplied, dataset, validation)
-            manifest = supplied
         return dataset, validation, manifest
     train, validation = split_supervised_by_game(dataset, config.validation_fraction, config.seed)
     manifest = {
@@ -231,12 +233,27 @@ def _supervised_splits(
     return train, validation, manifest
 
 
+def _reject_reused_games(
+    payload: dict[str, Any] | None,
+    validation: InMemorySupervisedDataset | InMemoryImitationDataset,
+) -> None:
+    """Refuse to validate on games that the starting checkpoint was trained on."""
+    extras = (payload or {}).get("extras") or {}
+    split = extras.get("splitManifest") or extras.get("splitReport") or {}
+    reused = set(split.get("trainGameIds") or []) & validation.game_ids()
+    if reused:
+        raise ContractError(
+            f"{len(reused)} validation games were already used to train the starting checkpoint"
+        )
+
+
 def run_supervised(config: TrainingConfig) -> dict:
     configure_runtime(config)
     dataset = _require_dataset(config)
     train_data, validation_data, manifest = _supervised_splits(config, dataset)
     device = resolve_device(config)
     policy, _agents, payload = _load_stage_policy(config)
+    _reject_reused_games(payload, validation_data)
     resume_state = None
     if payload is not None and config.initialization_mode == "resume":
         extras = payload.get("extras") or {}
@@ -254,7 +271,11 @@ def run_supervised(config: TrainingConfig) -> dict:
         if payload.get("supervisedOptimizer") is None:
             resume_state.pop("supervisedOptimizer")
     policy.to(device)
-    data = _dataset_metadata(config.dataset_path, train_data, validation_data)
+    data = {
+        **_dataset_metadata(config.dataset_path, train_data, validation_data),
+        "ownershipRecordsSeen": dataset.records_seen,
+        "ownershipRecordsEligible": len(dataset),
+    }
     with _open_logger(config, policy, payload, device, data) as logger:
         result = train_supervised(
             policy,
@@ -358,9 +379,16 @@ def run_imitation(config: TrainingConfig) -> dict:
             "imitation requires demonstrationPath; no demonstrations were generated"
         )
     configure_runtime(config)
-    dataset = load_imitation_jsonl(config.demonstration_path)
+    dataset = load_imitation_jsonl(config.demonstration_path, "train")
+    split_report: dict[str, Any] = {"trainGameIds": sorted(dataset.game_ids())}
+    validation = None
+    if config.validation_demonstration_path:
+        validation = load_imitation_jsonl(config.validation_demonstration_path, "validation")
+        split_report = validate_imitation_split(dataset, validation)
     device = resolve_device(config)
     policy, _agents, payload = _load_stage_policy(config)
+    if validation is not None:
+        _reject_reused_games(payload, validation)
     resume_state = None
     if payload is not None and config.initialization_mode == "resume":
         extras = payload.get("extras") or {}
@@ -377,18 +405,22 @@ def run_imitation(config: TrainingConfig) -> dict:
             resume_state.pop("shuffleRng")
     policy.to(device)
     data = {
-        **_dataset_metadata(config.demonstration_path, dataset, None),
+        **_dataset_metadata(config.demonstration_path, dataset, validation),
         "imitationRecordsSeen": dataset.records_seen,
         "imitationRecordsEligible": len(dataset),
     }
     with _open_logger(config, policy, payload, device, data) as logger:
-        return _train_imitation(config, policy, dataset, device, resume_state, logger)
+        return _train_imitation(
+            config, policy, dataset, validation, split_report, device, resume_state, logger
+        )
 
 
 def _train_imitation(
     config: TrainingConfig,
     policy: TrainablePolicy,
     dataset: InMemoryImitationDataset,
+    validation: InMemoryImitationDataset | None,
+    split_report: dict[str, Any],
     device: torch.device,
     resume_state: dict[str, Any] | None,
     logger: ExperimentLogger,
@@ -398,10 +430,7 @@ def _train_imitation(
     )
     step = result["global_step"]
     metrics: dict[str, Any] = {"mean_loss": result["mean_loss"]}
-    split_report = None
-    if config.validation_demonstration_path:
-        validation = load_imitation_jsonl(config.validation_demonstration_path)
-        split_report = validate_imitation_split(dataset, validation)
+    if validation is not None:
         started = time.perf_counter()
         measured = evaluate_behavior_cloning(policy, validation.examples, device)
         metrics.update(measured)

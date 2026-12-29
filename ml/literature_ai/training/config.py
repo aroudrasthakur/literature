@@ -20,7 +20,7 @@ from literature_ai.contracts.version import (
     RULESET_ID,
     RULESET_VERSION,
 )
-from literature_ai.training.observability import ObservabilityConfig
+from literature_ai.training.observability import ObservabilityConfig, reject_generation_seed
 
 TRAINING_SCHEMA_VERSION = 1
 SUPPORTED_STAGES = (
@@ -267,6 +267,7 @@ class TrainingConfig:
             if abs(total - 1.0) > 1e-6:
                 raise ContractError("difficulty distribution weights must sum to 1")
         self.observability.validate()
+        reject_generation_seed("experimentId", self.experiment_id)
         if self.memory_limit_mb is not None and self.memory_limit_mb < 1:
             raise ContractError("memory limit must be positive when configured")
         if self.initialization_mode == "resume" and not self.resume_checkpoint:

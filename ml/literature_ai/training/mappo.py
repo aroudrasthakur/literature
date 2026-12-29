@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import numpy as np
 import torch
 from torch import nn
 
+from literature_ai.contracts.catalog import CARD_COUNT, card_index
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import parse_observation
+from literature_ai.contracts.seats import PLAYER_COUNT, seat_index
+from literature_ai.data.training_view import merged_actor_history, parse_actor_input
+from literature_ai.models.embeddings import batch_event_tensors, encode_actor_input_vector
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig
 from literature_ai.training.profiling import StepObserver
@@ -65,36 +70,53 @@ def auxiliary_ownership_loss(
     records: list[DecisionRecord],
     device: torch.device,
 ) -> torch.Tensor:
+    """Ownership loss on rollout records. The true owners are targets, never inputs."""
     losses = []
     for record in records:
-        observation = parse_observation(record.observation, now_ms=record.now_ms)
-        encoded = policy.ownership_logits(
-            [observation],
-            [restore_events(record)],
-            [record.difficulty / 100.0],
-            device,
-        )
-        true_owners = torch.tensor(
-            record.critic_input["trueOwners"], dtype=torch.long, device=device
-        ).unsqueeze(0)
-        unresolved = torch.tensor(
-            [not flag for flag in observation.resolved_mask()],
-            dtype=torch.bool,
-            device=device,
-        ).unsqueeze(0)
-        own_hand = torch.tensor(observation.own_hand_mask(), dtype=torch.bool, device=device)
-        unknown = unresolved.clone()
-        unknown[0] = unresolved[0] & ~own_hand
+        logits, owners, own_hand = _ownership_prediction(policy, record, device)
+        unresolved = owners >= 0
+        unknown = unresolved & ~own_hand
+        if not unknown.any():
+            continue
         constraints = torch.tensor(record.constraints, dtype=torch.int8, device=device).unsqueeze(0)
         loss, _metrics = masked_ownership_loss(
-            encoded["ownership_logits"],
-            true_owners,
-            unresolved,
-            unknown,
+            logits,
+            torch.tensor(owners, dtype=torch.long, device=device).unsqueeze(0),
+            torch.tensor(unresolved, device=device).unsqueeze(0),
+            torch.tensor(unknown, device=device).unsqueeze(0),
             constraints,
         )
         losses.append(loss)
+    if not losses:
+        return torch.zeros((), device=device)
     return torch.stack(losses).mean()
+
+
+def _ownership_prediction(
+    policy: TrainablePolicy, record: DecisionRecord, device: torch.device
+) -> tuple[torch.Tensor, np.ndarray, np.ndarray]:
+    """Ownership logits, with the true owners and own hand in the same seat order."""
+    owners = np.asarray(record.critic_input["trueOwners"], dtype=np.int64)
+    if "playerId" in record.observation:
+        observation = parse_observation(record.observation, now_ms=record.now_ms)
+        encoded = policy.ownership_logits(
+            [observation], [restore_events(record)], [record.difficulty / 100.0], device
+        )
+        owners[np.asarray(observation.resolved_mask(), dtype=bool)] = -1
+        return encoded["ownership_logits"], owners, np.asarray(observation.own_hand_mask(), bool)
+    actor_input = parse_actor_input(record.observation)
+    history = merged_actor_history(actor_input)
+    vector = encode_actor_input_vector(actor_input, record.difficulty / 100.0)
+    events = batch_event_tensors([history], [len(history)])
+    encoded = policy.transformer(
+        torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
+        {key: value.to(device) for key, value in events.items()},
+    )
+    # The critic numbers seats absolutely; the actor counts from its own seat.
+    relative = (owners - seat_index(record.seat_id)) % PLAYER_COUNT
+    own_hand = np.zeros(CARD_COUNT, dtype=bool)
+    own_hand[[card_index(card_id) for card_id in actor_input["ownHand"]]] = True
+    return encoded["ownership_logits"], np.where(owners < 0, -1, relative), own_hand
 
 
 def mappo_update(

@@ -34,6 +34,14 @@ OBSERVABILITY_FIELDS = {
 }
 _LABEL = re.compile(r"[\w][\w .+=-]{0,127}")
 _API_KEY = re.compile(r"[0-9a-f]{40}|wandb_v\d+_\w+", re.IGNORECASE)
+# Dataset master seeds and split salts are 256-bit hexadecimal strings.
+_GENERATION_SEED = re.compile(r"[0-9a-f]{64}", re.IGNORECASE)
+
+
+def reject_generation_seed(name: str, value: str) -> None:
+    """Names end up in logs, checkpoints and W&B, so a seed must never be one."""
+    if _GENERATION_SEED.search(value):
+        raise ContractError(f"{name} looks like a dataset generation seed")
 
 
 @dataclass(frozen=True)
@@ -68,6 +76,7 @@ class ObservabilityConfig:
             # The value is left out of the message, in case it is a pasted key.
             if _API_KEY.fullmatch(value):
                 raise ContractError(f"{name} looks like an API key; use WANDB_API_KEY instead")
+            reject_generation_seed(name, value)
             if not _LABEL.fullmatch(value):
                 raise ContractError(f"{name} must be a short plain name, not a path or URL")
 
@@ -115,6 +124,7 @@ UPLOADED_METRICS = frozenset(
         "validation": ("loss best_loss loss_gap early_stopping_stale early_stopped records games"),
         "ownership": (
             "nll unknown_accuracy known_accuracy brier ece unknown_cards known_cards "
+            "constraint_violation_rate ineligible_probability "
             "uniform_baseline_nll uniform_baseline_accuracy uniform_baseline_brier"
         ),
         "imitation": "train_accuracy train_entropy action_accuracy policy_entropy",
@@ -167,7 +177,8 @@ UPLOADED_METADATA = frozenset(
         "modelSchemaVersion memorySchemaVersion featureSchemaVersion trainingSeed gitCommit "
         "gitDirty datasetSchema trainingViewSchema datasetFingerprint trainRecords "
         "validationRecords trainGames validationGames imitationRecordsSeen "
-        "imitationRecordsEligible parameterCount evaluationProfile evaluationMode "
+        "imitationRecordsEligible ownershipRecordsSeen ownershipRecordsEligible "
+        "parameterCount evaluationProfile evaluationMode "
         "model.cardEmbeddingDim model.seatEmbeddingDim model.eventEmbeddingDim model.modelDim "
         "model.transformerLayers model.attentionHeads model.feedforwardDim model.actorHiddenDim "
         "model.criticHiddenDim model.dropout hardware.gpuName hardware.gpuMemoryGb "
@@ -189,6 +200,8 @@ def is_safe_text(value: str) -> bool:
         return False
     if re.match(r"[A-Za-z]:", value) or "@" in value or "://" in value:
         return False
+    if _GENERATION_SEED.search(value):
+        return False
     secret = os.environ.get("WANDB_API_KEY")
     return not secret or secret not in value
 
@@ -203,6 +216,10 @@ def uploaded_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
             kept[key] = value
         elif isinstance(value, float) and math.isfinite(value):
             kept[key] = value
+        elif key == "datasetFingerprint":
+            # A hash that this module computes itself, although it looks like a seed.
+            if isinstance(value, str) and _GENERATION_SEED.fullmatch(value):
+                kept[key] = value
         elif isinstance(value, str) and is_safe_text(value):
             kept[key] = value
     return kept

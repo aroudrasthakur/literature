@@ -25,7 +25,7 @@ def test_metadata_and_targets_do_not_change_actor_features() -> None:
     payload = make_training_view()
     vector, events = _encode(payload)
     changed = copy.deepcopy(payload)
-    changed["targets"]["owners"] = [0] * 54
+    changed["targets"]["owners"] = [0] * 9 + [2] * 45
     changed["metadata"]["policyId"] = "random-legal/1"
     changed["metadata"]["decisionSource"] = "random"
     changed["metadata"]["eligibility"]["imitation"] = False
