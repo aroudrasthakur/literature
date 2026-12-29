@@ -14,6 +14,7 @@ import numpy as np
 import torch
 
 from literature_ai.contracts.catalog import CARD_COUNT
+from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.outputs import FEATURE_COUNT
 from literature_ai.contracts.seats import PLAYER_COUNT
 from literature_ai.data.training_view import (
@@ -131,6 +132,49 @@ def encode_demonstration(
         phase=PHASE_INDEX[actor_input["table"]["phase"]["kind"]],
         scores=pair,
     )
+
+
+def collate_demonstrations(
+    views: list[EncodedView], device: torch.device, pin_memory: bool = True
+) -> dict[str, Any]:
+    """The actor's inputs for a batch of decisions. Owner labels are left out."""
+    decisions = [view.demonstration for view in views if view.demonstration is not None]
+    if len(decisions) != len(views):
+        raise ContractError("imitation requires records that were encoded with their actions")
+    size = len(views)
+    widest = max(len(decision.kinds) for decision in decisions)
+    candidates = np.zeros((size, widest, decisions[0].candidates.shape[-1]), dtype=np.float32)
+    mask = np.zeros((size, widest), dtype=bool)
+    phase = np.zeros((size, len(PHASE_INDEX)), dtype=np.float32)
+    for row, decision in enumerate(decisions):
+        count = len(decision.kinds)
+        if not 0 <= decision.selected < count:
+            raise ContractError("selected demonstration action is out of range")
+        candidates[row, :count] = decision.candidates
+        mask[row, :count] = True
+        phase[row, decision.phase] = 1.0
+    host = {
+        "observation_vectors": torch.from_numpy(np.stack([view.observation for view in views])),
+        "candidates": torch.from_numpy(candidates),
+        "candidate_mask": torch.from_numpy(mask),
+        "phase": torch.from_numpy(phase),
+        "scores": torch.tensor([decision.scores for decision in decisions], dtype=torch.float32),
+        "difficulty": torch.tensor(
+            [[view.difficulty / 100.0] for view in views], dtype=torch.float32
+        ),
+        "selected": torch.tensor([decision.selected for decision in decisions]),
+        **pad_events([(view.events, view.extras) for view in views]),
+    }
+    if pin_memory and device.type == "cuda":
+        host = {name: value.pin_memory() for name, value in host.items()}
+    batch = {name: value.to(device, non_blocking=True) for name, value in host.items()}
+    events = {name: batch.pop(name) for name in ("columns", "extras", "padding")}
+    return {
+        **batch,
+        "event_batch": event_batch_from(events),
+        "lengths": [view.history_length for view in views],
+        "kinds": [decision.kinds[decision.selected] for decision in decisions],
+    }
 
 
 def collate_views(

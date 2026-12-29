@@ -69,6 +69,7 @@ An action chosen with full memory is not a demonstration for a low-memory agent.
 - Values describe the policies that generated the data, not optimal play. Record which policies they represent.
 - Use outcome targets only from finished games.
 - Dropping truncated games removes long, cautious play from the sample and can bias values. Report the truncated share by policy type beside every value result.
+- No trainer uses the offline value labels yet. The centralized critic is trained on MAPPO rollouts and needs the full hands, which training views do not contain.
 
 ### 4.4 Tactical data
 
@@ -133,7 +134,7 @@ Evaluate tactics by outcome estimates. Do not count a sacrifice as a success bec
 
 Record the dataset release and checksum, engine commit, ruleset fields, memory and provider versions, selection filters, reward configuration, hyperparameters, seeds, results and checkpoint IDs.
 
-Runs are logged locally and, optionally, in Weights & Biases; see [OBSERVABILITY.md](../ml/OBSERVABILITY.md). Checkpoints use PyTorch during development. ONNX export is **Deferred** until numerical equivalence is checked.
+Runs are logged locally and, optionally, in Weights & Biases; see [OBSERVABILITY.md](../ml/OBSERVABILITY.md). Checkpoints use PyTorch during development. Production training settings are described in [TRAINING_PIPELINE.md](../ml/TRAINING_PIPELINE.md). ONNX export is **Deferred** until numerical equivalence is checked.
 
 ## 10. Risks to training correctness
 

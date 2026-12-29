@@ -2,7 +2,7 @@
 
 This note records the untrained model architecture and the training infrastructure implemented from the current repository contracts. [AI.md](AI.md) and [TRAINING.md](TRAINING.md) remain unapproved drafts. [RULES.md](RULES.md) and [GAME_ENGINE.md](GAME_ENGINE.md) stay authoritative for gameplay. The engine ruleset is `literature-6p-v1.1` version `1.2`.
 
-The implementation can accept future datasets, run bounded supervised ownership updates, clone demonstrations with fresh forward passes, collect legal engine-backed rollouts, apply MAPPO updates, execute mixed-opponent self-play, and evaluate checkpoints without updating weights. It does not generate bulk datasets, run full training experiments, deploy, or change Convex or frontend code. Production dataset integration remains pending.
+The implementation can accept future datasets, run bounded supervised ownership updates, clone demonstrations with fresh forward passes, collect legal engine-backed rollouts, apply MAPPO updates, execute mixed-opponent self-play, and evaluate checkpoints without updating weights. It does not generate bulk datasets, run full training experiments, deploy, or change Convex or frontend code. Production view bundles are streamed by the training pipeline, with the optional settings in [ml/TRAINING_PIPELINE.md](../ml/TRAINING_PIPELINE.md).
 
 ## Implemented phases
 
@@ -54,7 +54,7 @@ Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `
 - `EngineBridge` keeps a persistent Node process around `@literature/game-engine`.
 - `LiteratureAECEnv` exposes a PettingZoo AEC loop with logical clocks and explicit termination or truncation.
 - `InMemorySupervisedDataset` and JSONL loaders validate future supervised examples without creating them.
-- Supervised and imitation training follow the stored split: `train` records are optimized, `validation` records select the model, and `test` records are not loaded. Only version 1 fixtures, which store no split, are divided by deal group. A validation game that the starting checkpoint was trained on is refused. Training data is never reused as validation.
+- Supervised and imitation training follow the stored split: `train` records are optimized, `validation` records select the model, and `test` records are read only by the held-out evaluation command. Only version 1 fixtures, which store no split, are divided by deal group. A validation game that the starting checkpoint was trained on is refused. Training data is never reused as validation.
 - `train_behavior_cloning` reconstructs each demonstration independently from that demonstration's authorized observation and exact retained history, then performs a fresh forward pass for every minibatch.
 - `RewardTracker` implements R0 and R1. R2 shaping stays disabled.
 - `collect_policy_rollout` stores the original behavior log probability, value, authorized observation, retained memory, timestamp, legal candidate order, and action mask.

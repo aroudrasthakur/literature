@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -22,6 +25,8 @@ from literature_ai.contracts.version import (
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig, restore_rng_state
+from literature_ai.training.production import FIXED_ON_RESUME as FIXED_PRODUCTION
+from literature_ai.training.production import ProductionConfig
 
 TRAINING_CHECKPOINT_VERSION = 2
 REQUIRED_CHECKPOINT_KEYS = (
@@ -120,6 +125,9 @@ def check_resume(
     """Refuse to resume with other data or other settings than the checkpoint had."""
     saved, current = payload["trainingConfig"], config.to_dict()
     changed = [name for name in FIXED_ON_RESUME if name in saved and saved[name] != current[name]]
+    before = ProductionConfig.from_dict(saved.get("production")).to_dict()
+    after = current["production"]
+    changed += [f"production.{name}" for name in FIXED_PRODUCTION if before[name] != after[name]]
     if changed:
         raise ContractError(f"cannot change {', '.join(changed)} when resuming")
     # Checkpoints from before fingerprints were stored cannot be compared.
@@ -333,3 +341,89 @@ def snapshot_policy_checkpoint(
     snapshot["immutableSnapshot"] = True
     snapshot["resumeBoundary"] = "historical_snapshot"
     _atomic_save(Path(destination), snapshot)
+
+
+def checkpoint_sha256(path: str | Path) -> str:
+    with Path(path).open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def write_json_atomic(path: str | Path, payload: Any) -> None:
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f"{destination.name}.{os.getpid()}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, sort_keys=True, default=str)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def require_finite_state(payload: dict[str, Any]) -> None:
+    for part in ("transformer", "actor", "critic"):
+        for name, value in payload[part].items():
+            if value.is_floating_point() and not torch.isfinite(value).all():
+                raise ContractError(f"checkpoint holds a nonfinite value in {part}.{name}")
+
+
+def recovery_checkpoints(directory: str | Path, stage: str) -> list[Path]:
+    """The kept recovery checkpoints of a stage, newest first."""
+    folder = Path(directory) / "recovery"
+    found = []
+    for path in folder.glob(f"{stage}-*.pt"):
+        number = path.stem.removeprefix(f"{stage}-")
+        if number.isdigit():
+            found.append((int(number), path))
+    return [path for _number, path in sorted(found, reverse=True)]
+
+
+def keep_recovery_checkpoint(source: Path, stage: str, step: int, keep: int) -> Path:
+    """Verify a finished checkpoint and keep a copy among the last `keep` of its stage."""
+    require_finite_state(load_training_checkpoint(source))
+    directory = source.parent
+    folder = directory / "recovery"
+    folder.mkdir(exist_ok=True)
+    target = folder / f"{stage}-{step:010d}.pt"
+    temporary = target.with_suffix(".pt.tmp")
+    try:
+        shutil.copyfile(source, temporary)
+        if checkpoint_sha256(temporary) != checkpoint_sha256(source):
+            raise ContractError("recovery checkpoint copy differs from its source")
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    for old in recovery_checkpoints(directory, stage)[keep:]:
+        old.unlink()
+    return target
+
+
+def latest_recovery_checkpoint(directory: str | Path, stage: str) -> Path:
+    """The newest checkpoint of a stage that loads and holds finite weights."""
+    root = Path(directory)
+    candidates = [root / f"{stage}-latest.pt", *recovery_checkpoints(root, stage)]
+    if stage == "mappo":
+        numbered = [
+            path for path in root.glob("mappo-*.pt") if path.stem.removeprefix("mappo-").isdigit()
+        ]
+        candidates += sorted(
+            numbered, key=lambda path: int(path.stem.removeprefix("mappo-")), reverse=True
+        )
+    candidates.append(root / f"{stage}.pt")
+    loaded: list[tuple[int, Path]] = []
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            payload = load_training_checkpoint(path)
+            require_finite_state(payload)
+        except ContractError:
+            continue
+        extras = payload.get("extras") or {}
+        step = (extras.get("observability") or {}).get("globalStep")
+        loaded.append((int(payload["step"] if step is None else step), path))
+    if not loaded:
+        raise ContractError(f"no usable {stage} checkpoint in {root}")
+    return max(loaded, key=lambda item: item[0])[1]

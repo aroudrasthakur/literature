@@ -22,13 +22,13 @@ Each run has its own folder. `latest.json` names the newest one.
 <logDir>/<runId>/config.json      full configuration, including paths and the seed
 <logDir>/<runId>/metadata.json    code version, hardware, dataset fingerprint, record counts
 <logDir>/<runId>/metrics.jsonl    one row per event
-<logDir>/<runId>/summary.json     status: finished, interrupted or failed
+<logDir>/<runId>/summary.json     status: finished, interrupted, failed or a budget stop
 <logDir>/<runId>/wandb/           W&B files, in offline or online mode
 ```
 
 Earlier versions wrote `metrics.jsonl` directly in `logDir`, where runs mixed. Files already there are left alone.
 
-A row has `event`, `global_step`, `epoch`, `wall_clock_seconds`, `timestamp`, `run_id` and `metrics`. The flat fields of older logs, such as `train_loss` and `nll`, are still present on `epoch` and `update` rows. Events are `train`, `epoch`, `validation`, `update`, `evaluation`, `checkpoint`, `system` and `resumed`. Numbers that are not finite are stored as `null` and named in `nonfinite`.
+A row has `event`, `global_step`, `epoch`, `wall_clock_seconds`, `timestamp`, `run_id` and `metrics`. The flat fields of older logs, such as `train_loss` and `nll`, are still present on `epoch` and `update` rows. Events are `train`, `epoch`, `validation`, `update`, `evaluation`, `checkpoint`, `backup`, `system` and `resumed`. Numbers that are not finite are stored as `null` and named in `nonfinite`.
 
 `global_step` counts optimizer steps in every stage. All W&B charts use it as the horizontal axis.
 
@@ -134,7 +134,7 @@ Get-ChildItem "$logs\$run\wandb" -Directory -Filter "offline-run-*" | ForEach-Ob
 
 ### Kaggle
 
-Not tested yet. Turn on a GPU and internet access, and add a secret named `WANDB_API_KEY` under Add-ons, Secrets. Clone or attach the repository, then:
+Not tested yet. [KAGGLE.md](KAGGLE.md) has the full workflow. Turn on a GPU and internet access, and add a secret named `WANDB_API_KEY` under Add-ons, Secrets. Clone or attach the repository, then:
 
 ```python
 import os
@@ -172,6 +172,7 @@ There is no option to upload checkpoints. They hold game IDs, random states and 
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `train/loss`                                                   | Mean batch loss over the steps in the row                                                                                     |
 | `train/epoch_loss`                                             | Mean loss over the epoch, weighted by unknown cards (supervised) or by actions (imitation), measured while the weights change |
+| `train/effective_batch_size`, `train/skipped_updates`          | With `production.detailedMetrics`: records in one update, and updates skipped by the fp16 scaler                              |
 | `train/learning_rate`, `train/grad_norm`                       | The gradient norm is taken before clipping                                                                                    |
 | `train/nonfinite_losses`, `train/nonfinite_gradients`          | Steps in the row with an infinite or undefined value; averages leave them out                                                 |
 | `validation/loss`                                              | Supervised: mean negative log-likelihood per unknown card. Imitation: per action                                              |
@@ -195,7 +196,11 @@ An unknown card is an unresolved card outside the player's own hand. Only these 
 
 ### `imitation/`
 
-`train_accuracy` and `train_entropy` come from training batches. `action_accuracy`, `policy_entropy` and `by_action/<TYPE>/*` come from the validation file, if one is given. Entropy is in nats. Eligibility counts are in the run configuration.
+`train_accuracy` and `train_entropy` come from training batches. `action_accuracy`, `policy_entropy` and `by_action/<TYPE>/*` come from the validation file, if one is given. Entropy is in nats. Eligibility counts are in the run configuration. With `production.validateImitation`, validation runs after every epoch and adds `legal_action_compliance` and `by_action/<TYPE>/nll`. Imitation accuracy measures agreement with the demonstrators, not playing strength.
+
+### `data/`
+
+With `production.detailedMetrics`: `records_consumed` and `epoch_completion` in the current epoch, `padding_overhead` (extra token slots relative to the used ones) and `mean_history_length`. Precision mode and effective batch size are in the run metadata.
 
 ### `mappo/` and `self_play/`
 
@@ -214,7 +219,7 @@ The measured fields of `evaluation.json`. Win rate has a Wilson 95% interval. Fi
 
 ### `performance/`
 
-`data`, `forward`, `loss`, `backward` and `optimizer` are average seconds per step. On a GPU, forward, backward and optimizer use GPU timestamps, which are read once per row. In imitation and reinforcement learning, `forward` also covers preparing the records and the loss, by CPU clock. For supervised training, `loss` is part of the GPU timestamps, and the optimizer step starts after the loss was checked. `data` is the time spent waiting for records and batches. `eta_seconds` covers the remaining training steps, without validation or early stopping.
+`data`, `forward`, `loss`, `backward` and `optimizer` are average seconds per step. On a GPU, forward, backward and optimizer use GPU timestamps, which are read once per row. In imitation, `forward` also covers preparing the records and the loss. Reinforcement learning measures `forward` by CPU clock. For supervised training, `loss` is part of the GPU timestamps, and the optimizer step starts after the loss was checked. `data` is the time spent waiting for records and batches. `eta_seconds` covers the remaining training steps, without validation or early stopping.
 
 ### `system/`
 
@@ -222,15 +227,15 @@ CPU, RAM and GPU use. Samples are taken when a row is logged, so there are none 
 
 ### `checkpoints/`
 
-Size, save time, step, epoch and validation loss. The run summary names the `latest` and `best` files. Supervised and imitation training save after every epoch by default.
+Size, save time, step, epoch and validation loss. The run summary names the `latest` and `best` files. Supervised and imitation training save after every epoch by default. `production.detailedMetrics` adds `last_step` and `age_seconds`, and remote backups report `remote_backup_*` for availability, failures, age and step.
 
 ### Not reported
 
-| Metric                     | Reason                                                                                             |
-| -------------------------- | -------------------------------------------------------------------------------------------------- |
-| Baseline calibration error | It is 0 by definition: confidence and expected accuracy are both 1/k. Kept in the local epoch rows |
-| Imitation legal compliance | The policy only scores legal actions, so it is always 100%. `mappo/illegal_actions` is measured    |
-| Imitation loss per epoch   | Validation runs once, after the last epoch                                                         |
+| Metric                     | Reason                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Baseline calibration error | It is 0 by definition: confidence and expected accuracy are both 1/k. Kept in the local epoch rows       |
+| Imitation legal compliance | Reported only with `production.validateImitation`. The policy scores legal actions, so it should be 100% |
+| Imitation loss per epoch   | Reported only with `production.validateImitation`; otherwise validation runs once at the end             |
 
 ## Dashboards
 

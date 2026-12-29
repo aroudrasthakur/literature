@@ -490,6 +490,8 @@ Report measured throughput and estimates separately. Simulation and long full-hi
 
 Optimization sequence: profile CPU bridge and simulator, use safe batched inference, bucket sequence lengths, bound joint sampling, reduce worker count if memory-bound, and only then consider accelerator or distributed scaling. Preserve full reconstruction and memory semantics; do not silently add caching or history truncation.
 
+The implemented trainers enforce `maxTrainRecords`, `maxValidationRecords`, `supervisedEpochs` and `memoryLimitMb`, and optionally `maxOptimizerSteps` and `timeBudgetSeconds`. `maxBatchEvents` splits a pass for long histories and keeps every event.
+
 ## 15. Evaluation protocol and promotion
 
 ### 15.1 Evaluation categories
@@ -578,6 +580,8 @@ artifacts/                 # large/private artifacts gitignored
 ```
 
 Pin environment dependency versions, engine commit, Python runtime, PyTorch version, dataset checksum, feature/memory schemas, random seeds, device and configuration. Save checkpoints atomically with weights, optimizers, training step, model version and RNG state. Record whether exact continuation is supported; if not, resume at a clean rollout boundary with a new recorded seed namespace. Keep former promoted checkpoints unchanged.
+
+The implemented production settings, checkpoints and resume contract are described in [ml/TRAINING_PIPELINE.md](../ml/TRAINING_PIPELINE.md). Kaggle setup is in [ml/KAGGLE.md](../ml/KAGGLE.md).
 
 Private ownership truth and raw trajectory data are not committed to Git. Only dataset manifests, small sanitized fixtures, configurations, tooling and permitted aggregate reports belong in version control.
 

@@ -18,6 +18,7 @@ import numpy as np
 from literature_ai.contracts.errors import ContractError
 from literature_ai.data.dataset import (
     Shard,
+    ShardPlan,
     _ViewValidationState,
     plan_shards,
     validate_provenance,
@@ -32,6 +33,7 @@ from literature_ai.data.reader import (
     ShardReader,
     ShardScan,
 )
+from literature_ai.data.validation_cache import ValidationCache
 
 CHUNK_ROWS = 64
 # Reading from several shards at once mixes blocks as well as games.
@@ -47,9 +49,24 @@ class ViewIndex:
     It keeps about 20 bytes per record, plus the names of the games.
     """
 
-    def __init__(self, path: str | Path, reader: ShardReader) -> None:
+    def __init__(
+        self, path: str | Path, reader: ShardReader, cache_dir: str | Path | None = None
+    ) -> None:
         plan = plan_shards(path)
         plan.check_counts([])
+        self.cached = False
+        self.fingerprint: str | None = None
+        if cache_dir is None:
+            self._scan(path, plan, reader)
+            return
+        cache = ValidationCache(path, plan.shards, cache_dir)
+        self.fingerprint = cache.fingerprint
+        self.cached = cache.load(self)
+        if not self.cached:
+            self._scan(path, plan, reader)
+            cache.store(self)
+
+    def _scan(self, path: str | Path, plan: ShardPlan, reader: ShardReader) -> None:
         state = _ViewValidationState()
         written: list[int] = []
         scans: list[ShardScan] = []
@@ -139,12 +156,31 @@ class StreamedRecords:
         self.records_eligible = len(self.positions)
         self._kept: list[EncodedView] | None = None
 
-    def limited(self, limit: int | None, seed: int) -> StreamedRecords:
-        """A random sample of at most `limit` records, always the same for a seed."""
+    def limited(self, limit: int | None, seed: int, mode: str = "random") -> StreamedRecords:
+        """A sample of at most `limit` records, always the same for a seed.
+
+        With `mode="games"` whole games are taken, which reads fewer shards.
+        """
         if limit is None or limit >= len(self.positions):
             return self
         sample = copy.copy(self)
         generator = random.Random(f"limit:{self.split}:{seed}")
+        if mode == "games":
+            codes = self.index.game_of[self.positions]
+            games, counts = np.unique(codes, return_counts=True)
+            order = list(range(len(games)))
+            generator.shuffle(order)
+            taken: list[int] = []
+            total = 0
+            for place in order:
+                if total + int(counts[place]) <= limit:
+                    taken.append(int(games[place]))
+                    total += int(counts[place])
+                    if total == limit:
+                        break
+            mask = np.isin(codes, taken)
+            sample.positions = self.positions[mask] if taken else self.positions[:limit]
+            return sample
         chosen = generator.sample(range(len(self.positions)), limit)
         sample.positions = self.positions[np.sort(np.array(chosen))]
         return sample

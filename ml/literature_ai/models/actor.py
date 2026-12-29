@@ -121,6 +121,8 @@ class ActorNetwork(nn.Module):
         )
         context = context.unsqueeze(1).expand(batch, candidates, context.shape[-1])
         logits = self.scorer(torch.cat([context, candidate_repr], dim=-1)).squeeze(-1)
+        if logits.dtype in (torch.float16, torch.bfloat16):
+            logits = logits.float()
         logits = logits.masked_fill(~candidate_mask, -1e9)
         return logits
 

@@ -187,7 +187,8 @@ class ExperimentLogger:
         finally:
             self._summarize({"run_status": status})
             if self.sink is not None:
-                self.sink.finish(0 if status == "finished" else 1)
+                clean = status in {"finished", "step_budget", "time_budget", "memory_budget"}
+                self.sink.finish(0 if clean else 1)
             payload = {
                 "wall_clock_seconds": time.time() - self.started,
                 "records": len(self.records),

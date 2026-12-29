@@ -121,14 +121,20 @@ class ObservabilityConfig:
 UPLOADED_METRICS = frozenset(
     f"{namespace}/{name}"
     for namespace, names in {
-        "train": ("loss epoch_loss learning_rate grad_norm nonfinite_losses nonfinite_gradients"),
+        "train": (
+            "loss epoch_loss learning_rate grad_norm nonfinite_losses nonfinite_gradients "
+            "effective_batch_size skipped_updates"
+        ),
+        "data": "records_consumed epoch_completion padding_overhead mean_history_length",
         "validation": ("loss best_loss loss_gap early_stopping_stale early_stopped records games"),
         "ownership": (
             "nll unknown_accuracy known_accuracy brier ece unknown_cards known_cards "
             "constraint_violation_rate ineligible_probability "
             "uniform_baseline_nll uniform_baseline_accuracy uniform_baseline_brier"
         ),
-        "imitation": "train_accuracy train_entropy action_accuracy policy_entropy",
+        "imitation": (
+            "train_accuracy train_entropy action_accuracy policy_entropy legal_action_compliance"
+        ),
         "mappo": (
             "update actor_loss critic_loss total_loss entropy approx_kl clip_fraction ratio_mean "
             "explained_variance actor_grad_norm critic_grad_norm actor_learning_rate "
@@ -158,14 +164,18 @@ UPLOADED_METRICS = frozenset(
             "loss_seconds backward_seconds optimizer_seconds epoch_seconds validation_seconds "
             "rollout_seconds update_seconds decisions_per_second elapsed_seconds eta_seconds"
         ),
-        "checkpoints": "size_mb save_seconds step epoch validation_loss created_unix",
+        "checkpoints": (
+            "size_mb save_seconds step epoch validation_loss created_unix last_step age_seconds "
+            "remote_backup_enabled remote_backup_available remote_backup_failures "
+            "remote_backup_age_seconds remote_backup_step"
+        ),
     }.items()
     for name in names.split()
 )
 _UPLOADED_BREAKDOWNS = re.compile(
     r"ownership/by_difficulty/\d{1,3}/(nll|unknown_accuracy|examples)"
     r"|ownership/by_history/\d{3}-(\d{3}|up)/(nll|unknown_accuracy|examples)"
-    r"|imitation/by_action/[A-Z_]{1,40}/(accuracy|count)"
+    r"|imitation/by_action/[A-Z_]{1,40}/(accuracy|count|nll)"
 )
 UPLOADED_METADATA = frozenset(
     (
@@ -186,7 +196,11 @@ UPLOADED_METADATA = frozenset(
         "model.transformerLayers model.attentionHeads model.feedforwardDim model.actorHiddenDim "
         "model.criticHiddenDim model.dropout hardware.gpuName hardware.gpuMemoryGb "
         "hardware.cpuCount hardware.ramGb hardware.system hardware.python hardware.torch "
-        "hardware.cuda resume.parentRunId resume.step resume.epoch resume.checkpoint"
+        "hardware.cuda resume.parentRunId resume.step resume.epoch resume.checkpoint "
+        "precision precisionMode gradientAccumulation effectiveBatchSize maxBatchEvents "
+        "lengthBucketing lrSchedule warmupSteps subsetMode maxOptimizerSteps timeBudgetSeconds "
+        "checkpointEverySteps checkpointEverySeconds validationEveryEpochs validationEverySteps "
+        "validationCacheReused"
     ).split()
 )
 

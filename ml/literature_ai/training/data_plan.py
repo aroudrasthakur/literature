@@ -79,20 +79,21 @@ class DataPlan:
         """Validate every record once, then select. Test records are never selected."""
         config = self.config
         with ShardReader(config.data_workers, config.prefetch_chunks) as reader:
-            index = ViewIndex(self.train_path, reader)
+            index = self._index(self.train_path, reader)
             keep = config.shuffle_buffer
             train = StreamedRecords(index, reader, "train", self.objective, keep)
             validation = None
             if self.validation_path is not None:
                 if self.validation_path != self.train_path:
-                    index = ViewIndex(self.validation_path, reader)
+                    index = self._index(self.validation_path, reader)
                 validation = StreamedRecords(index, reader, "validation", self.objective, keep)
                 # Checked before the limits, which could hide an overlap.
                 self._check_isolation(train, validation)
             eligible = {"train": train, "validation": validation}
-            train = train.limited(config.max_train_records, config.seed)
+            mode = config.production.subset_mode
+            train = train.limited(config.max_train_records, config.seed, mode)
             if validation is not None:
-                validation = validation.limited(config.max_validation_records, config.seed)
+                validation = validation.limited(config.max_validation_records, config.seed, mode)
             for name, selected in (("train", train), ("validation", validation)):
                 if selected is not None:
                     print(
@@ -107,6 +108,15 @@ class DataPlan:
                 self._split_report(train, validation),
                 self._metadata(train, validation),
             )
+
+    def _index(self, path: str, reader: ShardReader) -> ViewIndex:
+        cache_dir = self.config.production.validation_cache_dir
+        if cache_dir is None:
+            return ViewIndex(path, reader)
+        index = ViewIndex(path, reader, cache_dir=cache_dir)
+        state = "reused" if index.cached else "built"
+        print(f"validation index {state}: {index.fingerprint}", file=sys.stderr)
+        return index
 
     def _check_isolation(self, train: StreamedRecords, validation: StreamedRecords) -> None:
         if self.objective == "imitation":
@@ -143,6 +153,8 @@ class DataPlan:
             f"{self.objective}RecordsSeen": train.records_seen,
             f"{self.objective}RecordsEligible": train.records_eligible,
         }
+        if self.config.production.validation_cache_dir is not None:
+            metadata["validationCacheReused"] = train.index.cached
         if validation is not None:
             metadata["validationRecords"] = len(validation)
             metadata["validationRecordsEligible"] = validation.records_eligible

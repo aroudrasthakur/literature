@@ -98,6 +98,8 @@ def test_existing_configs_load_with_wandb_disabled() -> None:
         settings = json.loads(path.read_text(encoding="utf-8"))
         if settings.get("initializationMode") == "stage_init":
             settings["initCheckpoint"] = "previous.pt"
+        if settings.get("device") == "cuda" and not torch.cuda.is_available():
+            settings["device"] = "cpu"
         config = TrainingConfig.from_dict(settings)
         assert config.observability.wandb_mode == "disabled", path
         assert TrainingConfig.from_dict(config.to_dict()) == config

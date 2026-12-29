@@ -70,7 +70,7 @@ uv run python -m literature_ai.training.evaluation_runner --profile smoke
 uv run python -m literature_ai.training.benchmark
 ```
 
-Supervised and imitation training use the split stored in each record. They train on `train` records and measure on `validation` records, also when every path points to the same full export. `test` records are never used, and nothing in the runner evaluates on them yet. Views exported before generator `0.6.0` are refused; export them again from the same tables.
+Supervised and imitation training use the split stored in each record. They train on `train` records and measure on `validation` records, also when every path points to the same full export. `test` records are never used for training or model selection. Evaluate a selected checkpoint on them with `python -m literature_ai.training.heldout`. Views exported before generator `0.6.0` are refused; export them again from the same tables.
 
 CPU smoke defaults live in `configs/training/smoke.json`. Stage configs live under `configs/training/`. Supervised training requires a dataset with at least two games, or an external validation file. Later stages require the preceding checkpoint unless `allowRandomInit` is true. `--device` overrides the configured device. `--set KEY=VALUE` overrides any other field and can be repeated. Resume continues supervised and imitation training from the saved epoch or minibatch, and continues MAPPO or self-play from the next unused rollout seed.
 
@@ -147,6 +147,17 @@ Measured on 2026-12-28 on the laptop, with bounded training on 1,024 real record
 
 Training from the stream with batches of 32 ran at 714 records per second with 2 workers and 405 without. Indexing 35,224 records and filling the buffer added 71 MB to the process. A checkpoint is 6 to 7 MB and takes under 0.1 seconds.
 
+## Production training
+
+The `production` settings add a reusable validation cache, mixed precision, gradient accumulation, learning-rate schedules, budgets, recovery checkpoints, remote backups and imitation validation. [TRAINING_PIPELINE.md](TRAINING_PIPELINE.md) describes them, and [KAGGLE.md](KAGGLE.md) covers running on Kaggle.
+
+```bash
+cd ml
+uv run python -m literature_ai.data.validation_cache /path/to/merged-views --workers 4
+uv run python -m literature_ai.training.runner --stage supervised --config configs/training/pilot.json --set datasetPath=/path/to/merged-views --set production.maxOptimizerSteps=1000
+uv run python -m literature_ai.training.runner --stage supervised --resume runs/pilot --set production.maxOptimizerSteps=2000
+```
+
 ## Logging
 
 Each run writes live metrics to its own folder, `<logDir>/<runId>/`. Weights & Biases is optional and off by default. Turn it on with `--wandb offline` or `--wandb online`. Datasets, checkpoints and hidden cards are never uploaded. [OBSERVABILITY.md](OBSERVABILITY.md) covers setup, metrics and dashboards, and [TRAINING_FOLLOW_UPS.md](TRAINING_FOLLOW_UPS.md) lists known training issues.
@@ -164,5 +175,6 @@ Each run writes live metrics to its own folder, `<logDir>/<runId>/`. Weights & B
 - `literature_ai/training/` configs, supervised learning, rewards, rollouts, MAPPO, self-play, and the runner
 - `bridge/engine_server.ts` persistent TypeScript engine process
 - `configs/` experimental starting configurations
+- `notebooks/` Kaggle training notebook
 
 See [docs/AI_IMPLEMENTATION.md](../docs/AI_IMPLEMENTATION.md) for interfaces, tensor shapes, measurements, and remaining limits.

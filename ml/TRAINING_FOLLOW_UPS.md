@@ -11,17 +11,17 @@ Open issues, updated on 2026-12-28 after the training speed work on `feat/ml-tra
 
 3. **There is no symbolic baseline** for training views. The uniform baseline ignores requests, so beating it is a low bar.
 4. **The model does not see all the evidence it is given.** The encoder drops the cards of `initial_hand`, and the assignments of `own_declaration` and `declaration_result`. Changing this changes the model input.
-5. **Nothing evaluates on the test split.** `load_supervised_jsonl(path, "test")` loads it, but there is no command for a final measurement.
-6. **Imitation validates once, after the last epoch,** so it has no validation curve or early stopping.
-7. **Imitation scores one record at a time.** It takes about 8 ms per record on the GPU, or 13 minutes per epoch for 91,660 demonstrations. Batching the actor would be the next large gain.
-8. **MAPPO can delete checkpoints of other stages.** `prune_checkpoints` removes the oldest `.pt` files in `checkpointDir`, whatever wrote them. Give every stage its own folder.
+5. **The production settings have only been tested on CPU.** Mixed precision, the Kaggle notebook and Kaggle backups still need a GPU run. Start with the pilot in [KAGGLE.md](KAGGLE.md).
+6. **Imitation validation during training is opt-in.** Set `production.validateImitation` for a validation curve and early stopping.
+7. **Checkpoints store game IDs in plain text.** Keep checkpoint backups private.
+8. **Offline value labels are unused.** The critic needs full hands, which training views do not contain.
 9. **Approved imitation policies are listed twice.** Python holds fixed policy IDs that include a settings hash. After a change to a heuristic's settings, update `APPROVED_IMITATION_POLICIES` and `contracts/imitation-eligibility.json`, or its records are refused.
 
 The blockers for MAPPO are listed in [readiness.md](../benchmark/phase-6/final-cleanup/readiness.md).
 
 ## Priority 3
 
-10. `wallClockSeconds`, `maxUpdates` and `memoryLimitMb` have no effect on supervised training.
+10. `wallClockSeconds` and `maxUpdates` have no effect on supervised training. Use `production.timeBudgetSeconds` and `production.maxOptimizerSteps`.
 11. CI does not run `ruff`, which now passes.
 12. The run log keeps all its rows in memory until the run ends. At one row per 10 steps this is small, but it grows with the run.
 13. The runner cannot validate on its own training records. For an overfitting test, read `train/epoch_loss`.

@@ -21,6 +21,7 @@ from literature_ai.contracts.version import (
     RULESET_VERSION,
 )
 from literature_ai.training.observability import ObservabilityConfig, reject_generation_seed
+from literature_ai.training.production import ProductionConfig
 
 TRAINING_SCHEMA_VERSION = 1
 SUPPORTED_STAGES = (
@@ -111,6 +112,7 @@ ALLOWED_CONFIG_FIELDS = {
     "prefetchChunks",
     "pinMemory",
     "checkpointEverySteps",
+    "production",
     *RESERVED_CONFIG_FIELDS,
 }
 
@@ -180,6 +182,7 @@ class TrainingConfig:
     prefetch_chunks: int = 4
     pin_memory: bool = True
     checkpoint_every_steps: int | None = None
+    production: ProductionConfig = field(default_factory=ProductionConfig)
     observability: ObservabilityConfig = field(default_factory=ObservabilityConfig)
 
     def actor_lr(self) -> float:
@@ -289,6 +292,7 @@ class TrainingConfig:
                 total += weight
             if abs(total - 1.0) > 1e-6:
                 raise ContractError("difficulty distribution weights must sum to 1")
+        self.production.validate()
         self.observability.validate()
         reject_generation_seed("experimentId", self.experiment_id)
         if self.memory_limit_mb is not None and self.memory_limit_mb < 1:
@@ -374,6 +378,7 @@ class TrainingConfig:
             "prefetchChunks": self.prefetch_chunks,
             "pinMemory": self.pin_memory,
             "checkpointEverySteps": self.checkpoint_every_steps,
+            "production": self.production.to_dict(),
             "observability": self.observability.to_dict(),
             "rulesetId": RULESET_ID,
             "rulesetVersion": RULESET_VERSION,
@@ -459,6 +464,7 @@ class TrainingConfig:
             prefetch_chunks=int(payload.get("prefetchChunks", 4)),
             pin_memory=bool(payload.get("pinMemory", True)),
             checkpoint_every_steps=_optional_int(payload.get("checkpointEverySteps")),
+            production=ProductionConfig.from_dict(payload.get("production")),
             observability=ObservabilityConfig.from_dict(payload.get("observability")),
         )
         config.validate()

@@ -32,7 +32,9 @@ from literature_ai.training.ownership import (
     ownership_loss,
     ownership_statistics,
 )
+from literature_ai.training.precision import Precision, full_precision
 from literature_ai.training.profiling import StepObserver
+from literature_ai.training.session import TrainingSession, history_length, micro_batches
 
 __all__ = ["expected_calibration_error", "masked_ownership_loss"]
 
@@ -74,6 +76,8 @@ def train_supervised(
         raise ContractError("supervised validation cannot reuse the training dataset object")
     train_data.require("train", "ownership")
     validation_data.require("validation", "ownership")
+    if config.production.selection_metric != "nll":
+        raise ContractError("supervised training selects by validation nll")
     resumed = resume_state or {}
     if "supervisedOptimizer" in resumed:
         optimizer.load_state_dict(resumed["supervisedOptimizer"])
@@ -84,7 +88,8 @@ def train_supervised(
     best_state = resumed.get("best_state") or _cpu_state(policy)
     history: list[dict[str, Any]] = list(resumed.get("history", []))
     nll_sum, card_count = resumed.get("epoch_totals") or (0.0, 0.0)
-    steps_per_epoch = batch_count(len(train_data), config.batch_size)
+    window = config.batch_size * config.production.gradient_accumulation
+    steps_per_epoch = batch_count(len(train_data), window)
     saved_step = resumed.get("global_step")
     observer = StepObserver(
         logger,
@@ -94,9 +99,18 @@ def train_supervised(
     observer.total_steps = observer.step + max(
         steps_per_epoch * (config.supervised_epochs - start_epoch) - skip, 0
     )
+    session = TrainingSession(
+        config,
+        device,
+        optimizer,
+        config.encoder_lr(),
+        observer.total_steps,
+        resumed.get("session"),
+    )
+    baseline: dict[str, float] = {}
 
     def state(epoch: int, minibatch: int) -> dict[str, Any]:
-        return {
+        current = {
             "history": history,
             "best_validation_nll": best,
             "optimizer": optimizer,
@@ -107,38 +121,21 @@ def train_supervised(
             "early_stopping_stale": stale,
             "global_step": observer.step,
         }
+        extra = session.state()
+        if extra:
+            current["session"] = extra
+        return current
 
-    saved_at: tuple[int, int] | None = None
-    epoch = start_epoch
-    # A run that had already stopped early does not start again when it is resumed.
-    while epoch < config.supervised_epochs and stale < config.early_stopping_patience:
-        epoch_started = time.perf_counter()
-        observer.restart_clock()
-        order = EpochOrder(config.seed, epoch, config.shuffle_buffer)
-        batches = train_data.batches(config.batch_size, order, skip)
-        minibatch = skip
-        while True:
-            with observer.phase("data"):
-                records = next(batches, None)
-                if records is None:
-                    break
-                batch = collate_supervised(records, device, config.pin_memory)
-            nll, cards, metrics = _train_step(policy, optimizer, batch, config, observer)
-            nll_sum += nll
-            card_count += cards
-            minibatch += 1
-            observer.end_step(metrics, samples=len(records), epoch=epoch)
-            if (
-                save is not None
-                and config.checkpoint_every_steps is not None
-                and observer.step % config.checkpoint_every_steps == 0
-                and minibatch < steps_per_epoch
-            ):
-                save(state(epoch, minibatch))
-        observer.flush(epoch)
-        validation_started = time.perf_counter()
-        validation = evaluate_supervised(policy, validation_data, config, device)
-        validation_seconds = time.perf_counter() - validation_started
+    def store(epoch: int, minibatch: int) -> None:
+        if save is not None:
+            save(state(epoch, minibatch))
+            session.saved(observer.step)
+
+    def validate(epoch: int) -> tuple[dict[str, Any], float]:
+        nonlocal best, stale, best_state
+        started = time.perf_counter()
+        validation = evaluate_supervised(policy, validation_data, config, device, baseline)
+        seconds = time.perf_counter() - started
         if not math.isfinite(validation["nll"]):
             raise ContractError("nonfinite supervised validation loss")
         history.append(
@@ -149,40 +146,170 @@ def train_supervised(
                 **validation,
             }
         )
-        if validation["nll"] < best:
+        if session.improved(validation["nll"], best):
             best = validation["nll"]
             stale = 0
             best_state = _cpu_state(policy)
         else:
             stale += 1
-        if logger is not None:
-            logger.emit(
-                "epoch",
-                {
-                    **ownership_metrics(validation),
-                    "train/epoch_loss": history[-1]["train_loss"],
-                    "validation/best_loss": best,
-                    "validation/loss_gap": validation["nll"] - history[-1]["train_loss"],
-                    "validation/early_stopping_stale": stale,
-                    "validation/early_stopped": stale >= config.early_stopping_patience,
-                    "performance/epoch_seconds": validation_started - epoch_started,
-                    "performance/validation_seconds": validation_seconds,
-                },
-                step=observer.step,
-                epoch=epoch,
-                record=history[-1],
-            )
         policy.transformer.train()
-        nll_sum, card_count, skip = 0.0, 0.0, 0
-        epoch += 1
-        if save is not None and epoch % config.checkpoint_frequency == 0:
-            save(state(epoch, 0))
-            saved_at = (epoch, 0)
-    if save is not None and saved_at != (epoch, 0):
-        save(state(epoch, 0))
+        return validation, seconds
+
+    def report(event: str, epoch: int, validation: dict[str, Any], **timings: float) -> None:
+        if logger is None:
+            return
+        logger.emit(
+            event,
+            {
+                **ownership_metrics(validation),
+                "train/epoch_loss": history[-1]["train_loss"],
+                "validation/best_loss": best,
+                "validation/loss_gap": validation["nll"] - history[-1]["train_loss"],
+                "validation/early_stopping_stale": stale,
+                "validation/early_stopped": stale >= config.early_stopping_patience,
+                **{f"performance/{name}": value for name, value in timings.items()},
+            },
+            step=observer.step,
+            epoch=epoch,
+            record=history[-1],
+        )
+
+    saved_at: tuple[int, int] | None = None
+    epoch = start_epoch
+    minibatch = skip
+
+    def current() -> dict[str, Any]:
+        return state(epoch, minibatch)
+
+    with session.guarded(save):
+        # A run that had already stopped early does not start again when it is resumed.
+        while epoch < config.supervised_epochs and stale < config.early_stopping_patience:
+            session.stop_reason = session.budget(observer.step)
+            if session.stop_reason is not None:
+                break
+            epoch_started = time.perf_counter()
+            observer.restart_clock()
+            order = EpochOrder(config.seed, epoch, config.shuffle_buffer)
+            batches = train_data.batches(window, order, skip)
+            minibatch = skip
+            session.mark(current)
+            while True:
+                with observer.phase("data"):
+                    records = next(batches, None)
+                    if records is None:
+                        break
+                    if not session.custom_update:
+                        batch = collate_supervised(records, device, config.pin_memory)
+                if session.custom_update:
+                    nll, cards, metrics = _update_window(
+                        policy, session, records, config, device, observer
+                    )
+                else:
+                    session.safe = False
+                    nll, cards, metrics = _train_step(policy, optimizer, batch, config, observer)
+                nll_sum += nll
+                card_count += cards
+                minibatch += 1
+                metrics.update(session.progress(len(train_data), minibatch, steps_per_epoch))
+                observer.end_step(metrics, samples=len(records), epoch=epoch)
+                session.mark(current)
+                if minibatch >= steps_per_epoch:
+                    continue
+                if session.validates_step(observer.step):
+                    observer.flush(epoch)
+                    validation, seconds = validate(epoch)
+                    report("validation", epoch, validation, validation_seconds=seconds)
+                    observer.restart_clock()
+                    if stale >= config.early_stopping_patience:
+                        break
+                session.stop_reason = session.budget(observer.step)
+                if session.stop_reason is not None:
+                    break
+                if save is not None and session.checkpoint_due(observer.step):
+                    store(epoch, minibatch)
+            observer.flush(epoch)
+            if session.stop_reason is not None or stale >= config.early_stopping_patience:
+                break
+            if session.validates_epoch(epoch, config.supervised_epochs):
+                epoch_seconds = time.perf_counter() - epoch_started
+                validation, seconds = validate(epoch)
+                report(
+                    "epoch",
+                    epoch,
+                    validation,
+                    epoch_seconds=epoch_seconds,
+                    validation_seconds=seconds,
+                )
+            elif logger is not None:
+                logger.emit(
+                    "epoch",
+                    {
+                        "train/epoch_loss": nll_sum / max(card_count, 1.0),
+                        "performance/epoch_seconds": time.perf_counter() - epoch_started,
+                    },
+                    step=observer.step,
+                    epoch=epoch,
+                )
+            policy.transformer.train()
+            nll_sum, card_count, skip = 0.0, 0.0, 0
+            epoch += 1
+            minibatch = 0
+            if save is not None and epoch % config.checkpoint_frequency == 0:
+                store(epoch, 0)
+                saved_at = (epoch, 0)
+        if save is not None and saved_at != (epoch, minibatch):
+            store(epoch, minibatch)
     latest_state = _cpu_state(policy)
     policy.transformer.load_state_dict(best_state)
-    return {**state(epoch, 0), "latest_state": latest_state}
+    result = {**state(epoch, minibatch), "latest_state": latest_state}
+    if session.stop_reason is not None:
+        result["stop_reason"] = session.stop_reason
+    return result
+
+
+def _update_window(
+    policy: TrainablePolicy,
+    session: TrainingSession,
+    records: list[Any],
+    config: TrainingConfig,
+    device: torch.device,
+    observer: StepObserver,
+) -> tuple[float, float, dict[str, float]]:
+    """One update from several passes. Each pass counts by its number of scored cards."""
+    parts = micro_batches(records, config.batch_size, config.production)
+    session.prepare_update(observer.step)
+    counts = [sum(int(_baseline_owners(record)[1].sum()) for record in part) for part in parts]
+    expected = max(sum(counts), 1)
+    sums = torch.zeros(3, dtype=torch.float64, device=device)
+    for part, count in zip(parts, counts, strict=True):
+        with observer.phase("data"):
+            batch = collate_supervised(part, device, config.pin_memory)
+        with observer.phase("forward", on_device=True), session.precision.autocast():
+            encoded = policy.transformer(batch["observation_vectors"], batch["event_batch"])
+        with observer.phase("loss", on_device=True):
+            loss, checks = ownership_loss(
+                full_precision(encoded["ownership_logits"]),
+                batch["true_owners"],
+                batch["unresolved_mask"],
+                batch["unknown_owner_mask"],
+                batch["constraints"],
+            )
+        sums += checks
+        with observer.phase("backward", on_device=True):
+            session.precision.backward(loss * (count / expected))
+    total, cards, excluded = sums.tolist()
+    check_ownership_labels(cards, excluded)
+    parameters = list(policy.transformer.parameters())
+    loss_value = total / cards
+    with observer.phase("optimizer", on_device=True):
+        norm = session.apply_update(parameters, loss_value, "supervised")
+    metrics = {
+        "train/loss": loss_value,
+        "train/grad_norm": norm,
+        "train/learning_rate": float(session.optimizer.param_groups[0]["lr"]),
+        **session.update_metrics(records, parts),
+    }
+    return total, cards, metrics
 
 
 def _cpu_state(policy: TrainablePolicy) -> dict[str, torch.Tensor]:
@@ -282,17 +409,17 @@ class _Groups:
         return rows
 
 
-def _history_length(record: Any) -> int:
-    return record.history_length if isinstance(record, EncodedView) else len(record.history)
-
-
 def evaluate_supervised(
     policy: TrainablePolicy,
     dataset: Records,
     config: TrainingConfig,
     device: torch.device,
+    known_baseline: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Measure a whole split in stored order. Only sums are kept between batches."""
+    """Measure a whole split in stored order. Only sums are kept between batches.
+
+    `known_baseline` is filled on the first call and reused on later ones.
+    """
     policy.transformer.eval()
     totals = dict.fromkeys(
         (
@@ -312,12 +439,17 @@ def evaluate_supervised(
     games: set[str] = set()
     by_difficulty, by_history = _Groups(), _Groups()
     depths: Counter[str] = Counter()
+    settings = config.production
+    precision = Precision(settings.precision, device)
+    size = settings.validation_batch_size or config.batch_size
+    reuse = bool(known_baseline)
     with torch.no_grad():
-        for records in dataset.batches(config.batch_size):
+        for records in _evaluation_batches(dataset, size, config):
             batch = collate_supervised(records, device, config.pin_memory)
-            encoded = policy.transformer(batch["observation_vectors"], batch["event_batch"])
+            with precision.autocast():
+                encoded = policy.transformer(batch["observation_vectors"], batch["event_batch"])
             measured = ownership_statistics(
-                encoded["ownership_logits"],
+                full_precision(encoded["ownership_logits"]),
                 batch["true_owners"],
                 batch["unresolved_mask"],
                 batch["unknown_owner_mask"],
@@ -328,14 +460,17 @@ def evaluate_supervised(
                 totals[name] += measured[name]
             calibration += measured["calibration"]
             for record, result in zip(records, measured["per_example"], strict=True):
-                baseline.add(record)
+                if not reuse:
+                    baseline.add(record)
                 games.add(record.game_id)
-                length = _history_length(record)
+                length = history_length(record)
                 by_difficulty.add(str(record.difficulty), result)
                 by_history.add(history_bucket(length), result)
                 depths[str(length)] += 1
     unknown = max(totals["unknown_count"], 1.0)
-    guess = baseline.result()
+    guess = dict(known_baseline) if reuse and known_baseline else baseline.result()
+    if known_baseline is not None and not reuse:
+        known_baseline.update(guess)
     return {
         "nll": totals["nll_sum"] / unknown,
         "brier": totals["brier_sum"] / unknown,
@@ -355,6 +490,15 @@ def evaluate_supervised(
         "by_history": by_history.rows(),
         "by_observation_depth": {name: {"examples": float(n)} for name, n in depths.items()},
     }
+
+
+def _evaluation_batches(dataset: Records, size: int, config: TrainingConfig):
+    settings = config.production
+    if settings.max_batch_events is None:
+        yield from dataset.batches(size)
+        return
+    for records in dataset.batches(size):
+        yield from micro_batches(records, size, settings)
 
 
 def _baseline_owners(

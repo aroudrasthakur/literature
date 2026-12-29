@@ -21,6 +21,8 @@ from literature_ai.training.advantages import compute_rollout_advantages, normal
 from literature_ai.training.checkpoints import (
     check_outputs,
     check_resume,
+    keep_recovery_checkpoint,
+    latest_recovery_checkpoint,
     load_training_checkpoint,
     prune_checkpoints,
     restore_training_checkpoint,
@@ -41,7 +43,13 @@ from literature_ai.training.controllers import PolicyCache
 from literature_ai.training.curriculum import CurriculumConfig, CurriculumScheduler
 from literature_ai.training.data_plan import DataPlan, TrainingData
 from literature_ai.training.difficulty import DifficultySampler, assign_match_difficulties
-from literature_ai.training.imitation import evaluate_behavior_cloning, train_behavior_cloning
+from literature_ai.training.imitation import (
+    _policy_state,
+    evaluate_behavior_cloning,
+    imitation_metrics,
+    load_policy_state,
+    train_behavior_cloning,
+)
 from literature_ai.training.mappo import mappo_optimize, recompute_record_outputs
 from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.observability import (
@@ -49,11 +57,14 @@ from literature_ai.training.observability import (
     environment_metadata,
     training_metadata,
 )
+from literature_ai.training.persistence import RemoteBackup
 from literature_ai.training.population import (
     OpponentPopulation,
     OpponentSpec,
     default_self_play_population,
 )
+from literature_ai.training.precision import resolve_precision
+from literature_ai.training.production import ProductionConfig
 from literature_ai.training.profiling import StepObserver
 from literature_ai.training.rewards import RewardConfig, RewardTracker
 from literature_ai.training.rollout_buffer import LOG_PROB_TOLERANCE, RolloutBuffer
@@ -69,6 +80,14 @@ from literature_ai.training.supervised import train_supervised
 
 def _model_config(config: TrainingConfig) -> ModelConfig:
     if config.model_config_path:
+        if (
+            config.initialization_mode == "resume"
+            and config.resume_checkpoint
+            and not Path(config.model_config_path).exists()
+        ):
+            return ModelConfig.from_dict(
+                load_training_checkpoint(config.resume_checkpoint)["modelConfig"]
+            )
         return ModelConfig.load(config.model_config_path)
     return ModelConfig()
 
@@ -140,6 +159,8 @@ def _open_logger(
         "parameterCount": sum(parameter.numel() for parameter in policy.parameters()),
         **(data or {}),
     }
+    if config.production != ProductionConfig():
+        metadata.update(_production_metadata(config, device))
     parent = _saved_observability(payload).get("runId")
     if payload is not None:
         metadata.update(
@@ -160,6 +181,76 @@ def _open_logger(
         device=device,
         parent_run_id=parent if config.initialization_mode == "resume" else None,
     )
+
+
+def _production_metadata(config: TrainingConfig, device: torch.device) -> dict[str, Any]:
+    settings = config.production
+    return {
+        "precision": settings.precision,
+        "precisionMode": resolve_precision(settings.precision, device),
+        "gradientAccumulation": settings.gradient_accumulation,
+        "effectiveBatchSize": config.batch_size * settings.gradient_accumulation,
+        "maxBatchEvents": settings.max_batch_events,
+        "lengthBucketing": settings.length_bucketing,
+        "lrSchedule": settings.lr_schedule,
+        "warmupSteps": settings.warmup_steps,
+        "subsetMode": settings.subset_mode,
+        "maxOptimizerSteps": settings.max_optimizer_steps,
+        "timeBudgetSeconds": settings.time_budget_seconds,
+        "checkpointEverySteps": config.checkpoint_every_steps,
+        "checkpointEverySeconds": settings.checkpoint_every_seconds,
+        "validationEveryEpochs": settings.validation_every_epochs,
+        "validationEverySteps": settings.validation_every_steps,
+    }
+
+
+class _Backups:
+    """Keeps recovery copies of the newest checkpoint and sends them to a remote store."""
+
+    def __init__(self, config: TrainingConfig, stage: str, logger: ExperimentLogger) -> None:
+        self.settings = config.production
+        self.stage = stage
+        self.logger = logger
+        self.directory = Path(config.checkpoint_dir)
+        self.latest: tuple[Path, int] | None = None
+        self.remote: RemoteBackup | None = None
+        if self.settings.remote_backup_backend != "none":
+            self.remote = RemoteBackup(
+                {
+                    "kind": self.settings.remote_backup_backend,
+                    "destination": self.settings.remote_backup_target,
+                    "everySeconds": self.settings.remote_backup_every_seconds,
+                },
+                companions=self._companions,
+            )
+
+    def _companions(self) -> list[Path]:
+        best = self.directory / f"{self.stage}.pt"
+        snapshots = sorted(self.directory.glob("*.snapshot.pt"))
+        return [best, *snapshots]
+
+    def saved(self, path: Path, step: int) -> None:
+        self.latest = (path, step)
+        if self.settings.recovery_checkpoints:
+            keep_recovery_checkpoint(path, self.stage, step, self.settings.recovery_checkpoints)
+        if self.remote is not None:
+            self.remote.offer(path, step)
+            self.logger.emit("backup", self.remote.status(), step=step, record={"kind": path.name})
+
+    def close(self) -> dict[str, Any]:
+        if self.remote is None:
+            return {}
+        if self.latest is not None and self.remote.last_step != self.latest[1]:
+            self.remote.offer(*self.latest, force=True)
+        self.remote.close()
+        return {"remote_backup": self.remote.summary()}
+
+
+def _close_logger(
+    logger: ExperimentLogger, summary: dict[str, Any], result: dict[str, Any], backups: _Backups
+) -> None:
+    reason = result.get("stop_reason")
+    logger.close({**summary, **backups.close()}, status=reason or "finished")
 
 
 def _reject_reused_games(
@@ -206,6 +297,7 @@ def run_supervised(config: TrainingConfig) -> dict:
             "best_state": extras.get("bestState"),
             "history": extras.get("history", []),
             "global_step": _saved_observability(payload).get("globalStep"),
+            "session": extras.get("session"),
         }
         if payload.get("supervisedOptimizer") is not None:
             resume_state["supervisedOptimizer"] = payload["supervisedOptimizer"]
@@ -215,18 +307,27 @@ def run_supervised(config: TrainingConfig) -> dict:
         with _open_logger(config, policy, payload, device, data.metadata) as logger:
             saver = _SupervisedSaver(config, policy, data, logger, resume_state)
             _restore_generators(payload, resume_state)
-            result = train_supervised(
-                policy,
-                data.train,
-                data.validation,
-                config,
-                device,
-                resume_state=resume_state,
-                logger=logger,
-                save=saver,
-            )
+            try:
+                result = train_supervised(
+                    policy,
+                    data.train,
+                    data.validation,
+                    config,
+                    device,
+                    resume_state=resume_state,
+                    logger=logger,
+                    save=saver,
+                )
+            except BaseException:
+                saver.backups.close()
+                raise
             saver.save_best(result)
-            logger.close({"best_validation_nll": result["best_validation_nll"]})
+            _close_logger(
+                logger,
+                {"best_validation_nll": result["best_validation_nll"]},
+                result,
+                saver.backups,
+            )
     result["split_manifest"] = data.split_report
     return result
 
@@ -255,6 +356,7 @@ class _SupervisedSaver:
         self.data = data
         self.logger = logger
         self.best = (resume_state or {}).get("best_validation_nll", float("inf"))
+        self.backups = _Backups(config, "supervised", logger)
 
     def __call__(self, state: dict[str, Any]) -> None:
         history = state["history"]
@@ -266,6 +368,8 @@ class _SupervisedSaver:
             }
             self.save_best({**state, "latest_state": latest})
             self.policy.transformer.load_state_dict(latest)
+        path = Path(self.config.checkpoint_dir) / "supervised-latest.pt"
+        self.backups.saved(path, state["global_step"])
 
     def save_best(self, state: dict[str, Any]) -> None:
         """Also keeps the latest weights, so that this file can be resumed too."""
@@ -297,6 +401,8 @@ class _SupervisedSaver:
         }
         if "latest_state" in state:
             extras["latestState"] = state["latest_state"]
+        if "session" in state:
+            extras["session"] = state["session"]
         save_training_checkpoint(
             path,
             self.policy,
@@ -323,18 +429,24 @@ class _SupervisedSaver:
 def run_imitation(config: TrainingConfig) -> dict:
     configure_runtime(config)
     data_plan = DataPlan.for_imitation(config)
+    if config.production.validate_imitation and data_plan.validation_path is None:
+        raise ContractError("validateImitation requires validationDemonstrationPath")
     check_outputs(config, ("imitation.pt", "imitation-latest.pt"))
     device = resolve_device(config)
     policy, _agents, payload = _load_stage_policy(config)
     extras = _resumed_extras(config, payload, data_plan)
     resume_state = None
     if payload is not None and extras is not None:
+        if extras.get("latestState"):
+            load_policy_state(policy, extras["latestState"])
         resume_state = {
             "epoch": extras.get("epoch", payload.get("epoch", 0)),
             "minibatch": extras.get("minibatch", 0),
             "epoch_totals": extras.get("epochTotals"),
             "losses": extras.get("losses", []),
             "last_epoch_loss": extras.get("lastEpochLoss", float("nan")),
+            "session": extras.get("session"),
+            "selection": extras.get("selection"),
         }
         if payload.get("imitationOptimizer") is not None:
             resume_state["imitationOptimizer"] = payload["imitationOptimizer"]
@@ -355,9 +467,30 @@ def _train_imitation(
     resume_state: dict[str, Any] | None,
     logger: ExperimentLogger,
 ) -> dict:
-    def save(state: dict[str, Any], name: str = "imitation-latest", **metrics: Any) -> None:
+    backups = _Backups(config, "imitation", logger)
+    best = ((resume_state or {}).get("selection") or {}).get("best", float("inf"))
+
+    def write(
+        state: dict[str, Any], name: str, kind: str, extra: dict[str, Any], **metrics: Any
+    ) -> Path:
         started = time.perf_counter()
         path = Path(config.checkpoint_dir) / f"{name}.pt"
+        extras = {
+            "datasetManifest": config.demonstration_path,
+            "dataFingerprints": data.fingerprints,
+            "metrics": {"mean_loss": state["mean_loss"], **metrics},
+            "epoch": state["epoch"],
+            "minibatch": state["minibatch"],
+            "epochTotals": state["epoch_totals"],
+            "losses": state["losses"],
+            "lastEpochLoss": state["last_epoch_loss"],
+            "splitReport": data.split_report,
+            "observability": logger.checkpoint_state(state["global_step"]),
+            **extra,
+        }
+        for key in ("session", "selection"):
+            if key in state:
+                extras[key] = state[key]
         save_training_checkpoint(
             path,
             policy,
@@ -366,60 +499,77 @@ def _train_imitation(
             step=len(state["losses"]),
             policy_version=name,
             imitation_optimizer=state["optimizer"],
-            extras={
-                "datasetManifest": config.demonstration_path,
-                "dataFingerprints": data.fingerprints,
-                "metrics": {"mean_loss": state["mean_loss"], **metrics},
-                "epoch": state["epoch"],
-                "minibatch": state["minibatch"],
-                "epochTotals": state["epoch_totals"],
-                "losses": state["losses"],
-                "lastEpochLoss": state["last_epoch_loss"],
-                "splitReport": data.split_report,
-                "observability": logger.checkpoint_state(state["global_step"]),
-            },
+            extras=extras,
             rng_state=capture_rng_state(),
             resume_boundary="completed_minibatch",
             replace_own=True,
         )
         logger.checkpoint(
             path,
-            "latest",
+            kind,
             step=state["global_step"],
             epoch=state["epoch"],
             validation_loss=metrics.get("nll"),
             save_seconds=time.perf_counter() - started,
         )
+        return path
 
-    result = train_behavior_cloning(
-        policy, data.train, config, device, resume_state=resume_state, logger=logger, save=save
-    )
-    metrics: dict[str, Any] = {}
-    if data.validation is not None:
-        started = time.perf_counter()
-        metrics = evaluate_behavior_cloning(policy, data.validation, device)
-        logger.emit(
-            "validation",
-            {
-                "validation/loss": metrics["nll"],
-                "validation/loss_gap": metrics["nll"] - result["last_epoch_loss"],
-                "validation/records": metrics["count"],
-                "validation/games": len(data.validation.game_ids()),
-                "imitation/action_accuracy": metrics["accuracy"],
-                "imitation/policy_entropy": metrics["policy_entropy"],
-                "performance/validation_seconds": time.perf_counter() - started,
-                **{
-                    f"imitation/by_action/{kind}/{name}": value
-                    for kind, row in metrics["by_action_type"].items()
-                    for name, value in row.items()
-                },
-            },
-            step=result["global_step"],
-            epoch=result["epoch"],
+    def write_best(state: dict[str, Any]) -> None:
+        nonlocal best
+        selection = state["selection"]
+        best = selection["best"]
+        latest = _policy_state(policy)
+        load_policy_state(policy, selection["best_state"])
+        metrics = selection.get("best_metrics") or {}
+        write(state, "imitation", "best", {"latestState": latest}, **metrics)
+        load_policy_state(policy, latest)
+
+    def save(state: dict[str, Any]) -> None:
+        path = write(state, "imitation-latest", "latest", {})
+        if "selection" in state and state["selection"]["best"] < best:
+            write_best(state)
+        backups.saved(path, state["global_step"])
+
+    options: dict[str, Any] = {}
+    if config.production.validate_imitation:
+        options["validation"] = data.validation
+    try:
+        result = train_behavior_cloning(
+            policy,
+            data.train,
+            config,
+            device,
+            resume_state=resume_state,
+            logger=logger,
+            save=save,
+            **options,
         )
-    save(result, "imitation", **metrics)
+    except BaseException:
+        backups.close()
+        raise
+    metrics: dict[str, Any] = {}
+    if "selection" in result:
+        write_best(result)
+        metrics = dict(result["selection"].get("best_metrics") or {})
+        load_policy_state(policy, result["selection"]["best_state"])
+    else:
+        if data.validation is not None:
+            started = time.perf_counter()
+            metrics = evaluate_behavior_cloning(policy, data.validation, device)
+            logger.emit(
+                "validation",
+                {
+                    **imitation_metrics(
+                        metrics, result["last_epoch_loss"], len(data.validation.game_ids())
+                    ),
+                    "performance/validation_seconds": time.perf_counter() - started,
+                },
+                step=result["global_step"],
+                epoch=result["epoch"],
+            )
+        write(result, "imitation", "latest", {}, **metrics)
     result.update(metrics)
-    logger.close({"mean_loss": result["mean_loss"], **metrics})
+    _close_logger(logger, {"mean_loss": result["mean_loss"], **metrics}, result, backups)
     return result
 
 
@@ -557,6 +707,20 @@ class _SelfPlayTally:
         return metrics
 
 
+def _rl_deadline(config: TrainingConfig, started: float) -> float:
+    deadline = started + config.wall_clock_seconds
+    settings = config.production
+    if settings.time_budget_seconds is not None:
+        budget = settings.time_budget_seconds - settings.stop_margin_seconds
+        deadline = min(deadline, started + budget)
+    return deadline
+
+
+def _timed_save(config: TrainingConfig, last: float) -> bool:
+    every = config.production.checkpoint_every_seconds
+    return every is not None and time.monotonic() - last >= every
+
+
 def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
     if resume_path:
         config = TrainingConfig.from_dict(
@@ -594,7 +758,7 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
         if extras.get("difficultySampler"):
             difficulty_sampler.restore(extras["difficultySampler"])
     started = time.time()
-    deadline = started + config.wall_clock_seconds
+    deadline = _rl_deadline(config, started)
     frequency = config.checkpoint_frequency
     planned = range(start_step + 1, start_step + config.max_updates + 1)
     check_outputs(config, ["mappo.pt", *(f"mappo-{n}.pt" for n in planned if n % frequency == 0)])
@@ -611,6 +775,8 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
         else 0,
         automatic=False,
     )
+    backups = _Backups(config, "mappo", logger)
+    last_save = time.monotonic()
     try:
         for update in range(start_step, start_step + config.max_updates):
             if time.time() > deadline or games >= config.max_games:
@@ -658,7 +824,8 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
                     / max(time.time() - started, 1e-6),
                 },
             )
-            if (update + 1) % config.checkpoint_frequency == 0:
+            if (update + 1) % config.checkpoint_frequency == 0 or _timed_save(config, last_save):
+                last_save = time.monotonic()
                 save_started = time.perf_counter()
                 periodic_path = Path(config.checkpoint_dir) / f"mappo-{update + 1}.pt"
                 save_training_checkpoint(
@@ -682,7 +849,10 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
                     step=observer.step,
                     save_seconds=time.perf_counter() - save_started,
                 )
-                prune_checkpoints(config.checkpoint_dir, config.max_retained_checkpoints)
+                backups.saved(periodic_path, update + 1)
+                prune_checkpoints(
+                    config.checkpoint_dir, config.max_retained_checkpoints, pattern="mappo-*.pt"
+                )
         save_started = time.perf_counter()
         final_path = Path(config.checkpoint_dir) / "mappo.pt"
         save_training_checkpoint(
@@ -706,7 +876,15 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
             step=observer.step,
             save_seconds=time.perf_counter() - save_started,
         )
-        logger.close({"updates": len(updates), "completed": completed, "truncated": truncated})
+        backups.latest = (final_path, start_step + len(updates))
+        logger.close(
+            {
+                "updates": len(updates),
+                "completed": completed,
+                "truncated": truncated,
+                **backups.close(),
+            }
+        )
     except KeyboardInterrupt:
         interrupted_path = Path(config.checkpoint_dir) / "interrupted.pt"
         save_training_checkpoint(
@@ -725,11 +903,26 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
             },
         )
         logger.checkpoint(interrupted_path, "interrupted", step=observer.step)
+        backups.latest = (interrupted_path, start_step + len(updates))
+        backups.close()
         raise
     finally:
         logger.__exit__(*sys.exc_info())
         env.close()
     return {"updates": updates, "completed": completed, "truncated": truncated}
+
+
+def _relocate_snapshots(population: OpponentPopulation, beside: Path) -> None:
+    """Find policy snapshots next to a checkpoint that was moved to another machine."""
+    folders = [beside, beside.parent] if beside.name == "recovery" else [beside]
+    for member in population.members:
+        if not member.checkpoint or Path(member.checkpoint).exists():
+            continue
+        name = Path(member.checkpoint.replace("\\", "/")).name
+        found = next((folder / name for folder in folders if (folder / name).exists()), None)
+        if found is None:
+            raise ContractError(f"referenced policy snapshot is missing: {name}")
+        member.checkpoint = str(found)
 
 
 def run_self_play(config: TrainingConfig) -> dict:
@@ -755,6 +948,8 @@ def run_self_play(config: TrainingConfig) -> dict:
             population = OpponentPopulation.from_state({"members": stored})
     elif extras.get("populationState"):
         population = OpponentPopulation.from_state(extras["populationState"])
+    if payload is not None and config.initialization_mode == "resume":
+        _relocate_snapshots(population, Path(str(config.resume_checkpoint)).parent)
     if payload and payload.get("curriculumState"):
         curriculum.restore(payload["curriculumState"])
     actor_params = list(policy.actor.parameters())
@@ -782,7 +977,7 @@ def run_self_play(config: TrainingConfig) -> dict:
         if extras.get("opponentRng"):
             opponent_rng.setstate(extras["opponentRng"])
     started = time.time()
-    deadline = started + config.wall_clock_seconds
+    deadline = _rl_deadline(config, started)
     updates = []
     frozen_cache = PolicyCache(config.policy_cache_capacity)
     streams = seat_rng_streams(config.seed)
@@ -804,10 +999,53 @@ def run_self_play(config: TrainingConfig) -> dict:
         else 0,
         automatic=False,
     )
+
+    def write_state(path: Path, version: str, replace_own: bool = False) -> None:
+        save_training_checkpoint(
+            path,
+            policy,
+            config,
+            policy.config,
+            step=start_step + len(updates),
+            policy_version=version,
+            actor_optimizer=actor_optimizer,
+            critic_optimizer=critic_optimizer,
+            extras={
+                "population": population.state()["members"],
+                "populationState": population.state(),
+                "curriculumState": curriculum.state(),
+                "snapshotCounter": snapshot_counter,
+                "difficultySampler": difficulty_sampler.state(),
+                "opponentRng": opponent_rng.getstate(),
+                "observability": logger.checkpoint_state(observer.step),
+            },
+            rng_state=capture_rng_state(streams),
+            replace_own=replace_own,
+        )
+
+    backups = _Backups(config, "self_play", logger)
+    last_save = time.monotonic()
+    latest_path = Path(config.checkpoint_dir) / "self_play-latest.pt"
+    safe = True
+
+    def save_latest() -> None:
+        nonlocal last_save
+        save_started = time.perf_counter()
+        write_state(latest_path, "self-play-latest", replace_own=True)
+        logger.checkpoint(
+            latest_path,
+            "periodic",
+            step=observer.step,
+            save_seconds=time.perf_counter() - save_started,
+        )
+        backups.saved(latest_path, start_step + len(updates))
+        last_save = time.monotonic()
+
     try:
         for update in range(start_step, start_step + config.max_updates):
             if time.time() > deadline or games >= config.max_games:
                 break
+            safe = False
             mode = curriculum.next_mode(random.Random(config.seed + update).random())
             buffer = None
             difficulties = {}
@@ -917,28 +1155,13 @@ def run_self_play(config: TrainingConfig) -> dict:
                     str(snapshot_path),
                     f"snapshot-{snapshot_counter}",
                 )
+            safe = True
+            every = config.checkpoint_every_steps
+            if (every is not None and (update + 1) % every == 0) or _timed_save(config, last_save):
+                save_latest()
         save_started = time.perf_counter()
         final_path = Path(config.checkpoint_dir) / "self_play.pt"
-        save_training_checkpoint(
-            final_path,
-            policy,
-            config,
-            policy.config,
-            step=start_step + len(updates),
-            policy_version="self-play",
-            actor_optimizer=actor_optimizer,
-            critic_optimizer=critic_optimizer,
-            extras={
-                "population": population.state()["members"],
-                "populationState": population.state(),
-                "curriculumState": curriculum.state(),
-                "snapshotCounter": snapshot_counter,
-                "difficultySampler": difficulty_sampler.state(),
-                "opponentRng": opponent_rng.getstate(),
-                "observability": logger.checkpoint_state(observer.step),
-            },
-            rng_state=capture_rng_state(streams),
-        )
+        write_state(final_path, "self-play")
         logger.checkpoint(
             final_path,
             "latest",
@@ -946,7 +1169,13 @@ def run_self_play(config: TrainingConfig) -> dict:
             save_seconds=time.perf_counter() - save_started,
         )
         population.save(Path(config.checkpoint_dir) / "population.json")
-        logger.close({"updates": len(updates)})
+        backups.latest = (final_path, start_step + len(updates))
+        logger.close({"updates": len(updates), **backups.close()})
+    except KeyboardInterrupt:
+        if config.production.emergency_checkpoint and safe:
+            save_latest()
+        backups.close()
+        raise
     finally:
         logger.__exit__(*sys.exc_info())
         env.close()
@@ -961,16 +1190,55 @@ def run_joint_finetuning(config: TrainingConfig) -> dict:
     return run_mappo(config)
 
 
+def _apply_settings(base: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """Merge overrides into a config. `production.KEY` changes one production setting."""
+    merged = dict(base)
+    production = dict(base.get("production") or {})
+    for name, value in settings.items():
+        if name.startswith("production."):
+            production[name.removeprefix("production.")] = value
+        elif name == "production":
+            production = dict(value or {})
+        else:
+            merged[name] = value
+    if production or "production" in merged:
+        merged["production"] = production
+    return merged
+
+
+def _relocated(saved: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """Move a validation path along when it was the same dataset as the training path."""
+    changes = dict(settings)
+    for train, validation in (
+        ("datasetPath", "validationDatasetPath"),
+        ("demonstrationPath", "validationDemonstrationPath"),
+    ):
+        if train in changes and saved.get(train) and saved.get(validation) == saved.get(train):
+            changes.setdefault(validation, changes[train])
+    return changes
+
+
+def _stop_status(result: dict[str, Any]) -> dict[str, Any]:
+    return {"status": result["stop_reason"]} if "stop_reason" in result else {}
+
+
 def resume(
     checkpoint: str,
     observability: dict[str, Any] | None = None,
     overrides: dict[str, Any] | None = None,
+    stage: str | None = None,
 ) -> dict:
+    if Path(checkpoint).is_dir():
+        if stage is None:
+            raise ContractError("resuming from a directory needs --stage")
+        checkpoint = str(latest_recovery_checkpoint(checkpoint, stage))
     payload = load_training_checkpoint(checkpoint)
+    if payload.get("immutableSnapshot"):
+        raise ContractError("a historical policy snapshot cannot resume training")
+    saved = payload["trainingConfig"]
     config = TrainingConfig.from_dict(
         {
-            **payload["trainingConfig"],
-            **(overrides or {}),
+            **_apply_settings(saved, _relocated(saved, overrides or {})),
             "initializationMode": "resume",
             "resumeCheckpoint": checkpoint,
             "allowOverwrite": True,
@@ -1004,6 +1272,7 @@ def resume(
             "resumeBoundary": payload["resumeBoundary"],
             "best_validation_nll": result["best_validation_nll"],
             "epoch": result["epoch"],
+            **_stop_status(result),
         }
     if config.stage == "imitation":
         result = run_imitation(config)
@@ -1013,6 +1282,7 @@ def resume(
             "resumeBoundary": payload["resumeBoundary"],
             "mean_loss": result["mean_loss"],
             "epoch": result["epoch"],
+            **_stop_status(result),
         }
     raise ContractError(f"unsupported resume stage: {config.stage}")
 
@@ -1036,7 +1306,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=["supervised", "imitation", "mappo", "self_play", "joint_finetuning"],
     )
     parser.add_argument("--config", default="configs/training/smoke.json")
-    parser.add_argument("--resume")
+    parser.add_argument("--resume", help="a checkpoint, or with --stage a checkpoint directory")
     parser.add_argument("--device", choices=["cpu", "cuda"], help="override the config")
     parser.add_argument("--wandb", choices=WANDB_MODES, help="override observability.wandbMode")
     parser.add_argument("--run-name", help="override observability.runName")
@@ -1045,7 +1315,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="override one config field, as JSON or plain text; also works with --resume",
+        help="override one config field or production.KEY, as JSON or text; also with --resume",
     )
     args = parser.parse_args(argv)
     settings = dict(_parse_setting(text) for text in args.set)
@@ -1057,25 +1327,32 @@ def main(argv: list[str] | None = None) -> int:
         if value is not None
     }
     if args.resume:
-        print(json.dumps(resume(args.resume, tracking, settings)))
+        print(json.dumps(resume(args.resume, tracking, settings, args.stage)))
         return 0
     if not args.stage:
         raise ContractError("explicit --stage is required")
-    config = TrainingConfig.load(args.config)
+    # Overrides apply before validation, so that a CUDA config can run with --device cpu.
+    supplied = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    if not isinstance(supplied, dict):
+        raise ContractError("training configuration must be an object")
     config = TrainingConfig.from_dict(
         {
-            **config.to_dict(),
-            **settings,
+            **_apply_settings(supplied, settings),
             "stage": args.stage,
-            "observability": {**config.observability.to_dict(), **tracking},
+            "observability": {**(supplied.get("observability") or {}), **tracking},
         }
     )
     if args.stage == "supervised":
-        print(json.dumps({"best_validation_nll": run_supervised(config)["best_validation_nll"]}))
+        result = run_supervised(config)
+        print(
+            json.dumps(
+                {"best_validation_nll": result["best_validation_nll"], **_stop_status(result)}
+            )
+        )
         return 0
     if args.stage == "imitation":
         result = run_imitation(config)
-        print(json.dumps({"mean_loss": result["mean_loss"]}))
+        print(json.dumps({"mean_loss": result["mean_loss"], **_stop_status(result)}))
         return 0
     if args.stage == "mappo":
         result = run_mappo(config)
