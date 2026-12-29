@@ -29,7 +29,7 @@ uv run pytest
 uv run python -m literature_ai.data.validate_views <view-directory>
 ```
 
-`validate_views` checks nested manifests as one dataset, including duplicate decisions, split isolation, nested checksums, portable relative paths and record counts. Manifest-backed shards need a declared row count and SHA-256 of the decompressed JSONL bytes. A declared empty split block is accepted as an artifact; training loaders still reject a required empty split. Streaming ingestion validates once, then workers read disjoint files. Call `StreamingTrainingViews.validate()` before starting DataLoader workers. After transferring a sealed training bundle, revalidate it on the destination machine:
+`validate_views` checks nested manifests as one dataset, including duplicate decisions, split isolation, nested checksums, portable relative paths and record counts. Manifest-backed shards need a declared row count and SHA-256 of the decompressed JSONL bytes. A declared empty split block is accepted as an artifact; training loaders still reject a required empty split. The runner validates an export by itself before training. For other uses of `StreamingTrainingViews`, call `validate()` before starting DataLoader workers. After transferring a sealed training bundle, revalidate it on the destination machine:
 
 ```bash
 cd ml
@@ -72,7 +72,80 @@ uv run python -m literature_ai.training.benchmark
 
 Supervised and imitation training use the split stored in each record. They train on `train` records and measure on `validation` records, also when every path points to the same full export. `test` records are never used, and nothing in the runner evaluates on them yet. Views exported before generator `0.6.0` are refused; export them again from the same tables.
 
-CPU smoke defaults live in `configs/training/smoke.json`. Stage configs live under `configs/training/`. Supervised training requires a dataset with at least two games, or an external validation file. Later stages require the preceding checkpoint unless `allowRandomInit` is true. `--device` overrides the configured device. Resume continues supervised and imitation training from the saved epoch or minibatch, and continues MAPPO or self-play from the next unused rollout seed.
+CPU smoke defaults live in `configs/training/smoke.json`. Stage configs live under `configs/training/`. Supervised training requires a dataset with at least two games, or an external validation file. Later stages require the preceding checkpoint unless `allowRandomInit` is true. `--device` overrides the configured device. `--set KEY=VALUE` overrides any other field and can be repeated. Resume continues supervised and imitation training from the saved epoch or minibatch, and continues MAPPO or self-play from the next unused rollout seed.
+
+### Data and checkpoint settings
+
+These fields apply to supervised and imitation training:
+
+| Field                  | Default | Meaning                                                                               |
+| ---------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `maxTrainRecords`      | `null`  | Random sample of the eligible training records, fixed by `seed`; null uses all        |
+| `maxValidationRecords` | `null`  | The same for validation records, chosen independently                                 |
+| `shuffleBuffer`        | `8192`  | Records held in memory for shuffling, about 8 KB each; `0` keeps the stored order     |
+| `dataWorkers`          | `0`     | Processes that read and decode records; they never change the order                   |
+| `prefetchChunks`       | `4`     | Chunks of 64 records that each worker prepares ahead                                  |
+| `pinMemory`            | `true`  | Copy batches to a GPU from pinned memory; no effect on the CPU                        |
+| `checkpointFrequency`  | `1`     | Save after every so many epochs. The last epoch is always saved. MAPPO counts updates |
+| `checkpointEverySteps` | `null`  | Also save after every so many optimizer steps within an epoch                         |
+
+Records are streamed from disk. A run first validates the whole export once, and prints how many records it selected. Each epoch then reads the parts again and checks their checksums again. A selection that fits in the shuffle buffer stays in memory after the first epoch.
+
+The order depends only on `seed`, the epoch, `shuffleBuffer` and the selected records. It takes records from four parts at a time, so batches mix games.
+
+### Checkpoints and resuming
+
+| File                                     | Content                                                                    |
+| ---------------------------------------- | -------------------------------------------------------------------------- |
+| `supervised-latest.pt`                   | State after the last save. Resume from this one                            |
+| `supervised.pt`                          | The weights with the lowest validation loss. Start imitation from this one |
+| `imitation-latest.pt` and `imitation.pt` | State after the last save, and the finished run with validation results    |
+
+```bash
+uv run python -m literature_ai.training.runner --resume runs/pilot/supervised-latest.pt --device cuda
+# Train longer than planned, or from a copy of the data in another place:
+uv run python -m literature_ai.training.runner --resume runs/pilot/supervised-latest.pt --set supervisedEpochs=12 --set datasetPath=/new/place/views
+```
+
+A resumed run ends with the same weights, optimizer state and history as a run that never stopped, on the same machine and software. Resuming is refused when the content of the dataset changed, or when a setting changed that would make it a different run, such as `seed`, `batchSize`, `shuffleBuffer`, the record limits or the learning rates. The checkpoint remembers its device; `--device` changes it, but then the result is no longer identical.
+
+Each file is written beside the old one and then swapped, so an interruption cannot damage a finished checkpoint. With `allowOverwrite` off, a run that would replace existing results stops before it reads any data.
+
+### Recommended settings
+
+| Config                                     | Purpose                                                                                   |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `configs/training/overfit_256.json`        | 256 records for 60 epochs. `train/epoch_loss` should approach 0; validation is only shown |
+| `configs/training/generalization_10k.json` | 10,000 training and 2,000 validation records                                              |
+| `configs/training/pilot.json`              | All eligible records in batches of 32, saved every epoch and every 1,000 steps            |
+
+```bash
+uv run python -m literature_ai.training.runner --stage supervised --config configs/training/pilot.json --device cuda --set datasetPath=/path/to/views
+```
+
+- **Laptop** (RTX 3050 Ti 4 GB, 16 GB RAM): keep `dataWorkers` at 2. That already keeps the GPU busy about 98% of the time. Each worker takes about 500 MB, so 4 workers cost 1 GB more and gain nothing.
+- **Kaggle:** not tested. Start with the same files and `--set dataWorkers=2`. If `performance/data_seconds` is a large part of `performance/step_seconds`, try as many workers as there are CPU cores. With enough RAM, a `shuffleBuffer` larger than the dataset gives a full shuffle and reads the files only once. Checkpoints must be under `/kaggle/working` to survive the session.
+
+### Speed and memory
+
+Measured on 2026-12-28 on the laptop, with bounded training on 1,024 real records from throwaway games and an average history of 117 events. "Before" is commit `74d9e86`.
+
+| Measurement                            |      Before |         After |
+| -------------------------------------- | ----------: | ------------: |
+| GPU step, batch of 8                   |      304 ms |         20 ms |
+| GPU step, batch of 32                  |    1,196 ms |         39 ms |
+| CPU step, one thread, batch of 8       |      196 ms |        105 ms |
+| CPU step, one thread, batch of 32      |    1,011 ms |        691 ms |
+| GPU ownership loss, batch of 32        |      596 ms |        1.1 ms |
+| Imitation on the GPU, per record       |     24.2 ms |        8.3 ms |
+| Imitation on the CPU, per record       |     14.4 ms |        5.4 ms |
+| First read, per second                 | 369 records |   945 records |
+| First read with 2 workers, per second  |             | 1,677 records |
+| Later reads with 2 workers, per second |             | 2,426 records |
+| Memory per record held                 |      107 KB |          8 KB |
+| Peak GPU memory, batches of 8 and 32   | 124, 287 MB |   128, 296 MB |
+
+Training from the stream with batches of 32 ran at 714 records per second with 2 workers and 405 without. Indexing 35,224 records and filling the buffer added 71 MB to the process. A checkpoint is 6 to 7 MB and takes under 0.1 seconds.
 
 ## Logging
 

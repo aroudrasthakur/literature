@@ -214,7 +214,7 @@ The measured fields of `evaluation.json`. Win rate has a Wilson 95% interval. Fi
 
 ### `performance/`
 
-`data`, `forward`, `loss`, `backward` and `optimizer` are average seconds per step. On a GPU, forward, backward and optimizer use GPU timestamps, which are read once per row. In imitation and reinforcement learning, `forward` also covers preparing the records and the loss, by CPU clock. `eta_seconds` covers the remaining training steps, without validation or early stopping.
+`data`, `forward`, `loss`, `backward` and `optimizer` are average seconds per step. On a GPU, forward, backward and optimizer use GPU timestamps, which are read once per row. In imitation and reinforcement learning, `forward` also covers preparing the records and the loss, by CPU clock. For supervised training, `loss` is part of the GPU timestamps, and the optimizer step starts after the loss was checked. `data` is the time spent waiting for records and batches. `eta_seconds` covers the remaining training steps, without validation or early stopping.
 
 ### `system/`
 
@@ -222,7 +222,7 @@ CPU, RAM and GPU use. Samples are taken when a row is logged, so there are none 
 
 ### `checkpoints/`
 
-Size, save time, step, epoch and validation loss. The run summary names the `latest` and `best` files.
+Size, save time, step, epoch and validation loss. The run summary names the `latest` and `best` files. Supervised and imitation training save after every epoch by default.
 
 ### Not reported
 
@@ -247,12 +247,12 @@ W&B groups charts by the part before the slash. For each view below, add line pl
 
 Measured on the RTX 3050 Ti laptop with batches of 8 synthetic records and 128 events of history each:
 
-| Device | Step without logging | Logging, local only | Logging, W&B offline |
-| ------ | -------------------: | ------------------: | -------------------: |
-| CPU    |               180 ms |             0.15 ms |              0.35 ms |
-| GPU    |               446 ms |             0.73 ms |              0.78 ms |
+| Device | Step without logging, before the 2026-12-28 speedup | Logging, local only | Logging, W&B offline |
+| ------ | --------------------------------------------------: | ------------------: | -------------------: |
+| CPU    |                                              180 ms |             0.15 ms |              0.35 ms |
+| GPU    |                                              446 ms |             0.73 ms |              0.78 ms |
 
-That is about 0.2% of a step. In whole training loops the difference was smaller than the variation between runs. The first W&B start of a process took 2 to 4 seconds. Online mode has not been measured. To repeat it:
+That was about 0.2% of a step. Steps are now 15 to 30 times faster on the GPU, so the share is larger; it has not been measured again. In whole training loops the difference was smaller than the variation between runs. The first W&B start of a process took 2 to 4 seconds. Online mode has not been measured. To repeat it:
 
 ```powershell
 & $py -m tests.training.measure_observability --device cpu

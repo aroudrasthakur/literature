@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "generalization-10k",
+  "stage": "supervised",
+  "device": "cpu",
+  "seed": 7,
+  "batchSize": 32,
+  "learningRate": 0.0003,
+  "encoderLearningRate": 0.0003,
+  "supervisedEpochs": 10,
+  "earlyStoppingPatience": 3,
+  "freezeBeliefEncoder": false,
+  "initializationMode": "from_scratch",
+  "allowRandomInit": true,
+  "allowOverwrite": false,
+  "shuffleBuffer": 10000,
+  "dataWorkers": 2,
+  "checkpointFrequency": 1,
+  "checkpointDir": "runs/generalization_10k",
+  "logDir": "runs/generalization_10k/logs",
+  "maxTrainRecords": 10000,
+  "maxValidationRecords": 2000
+}

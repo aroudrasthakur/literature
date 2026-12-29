@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "overfit-256",
+  "stage": "supervised",
+  "device": "cpu",
+  "seed": 7,
+  "batchSize": 8,
+  "learningRate": 0.0003,
+  "encoderLearningRate": 0.0003,
+  "supervisedEpochs": 60,
+  "earlyStoppingPatience": 60,
+  "freezeBeliefEncoder": false,
+  "initializationMode": "from_scratch",
+  "allowRandomInit": true,
+  "allowOverwrite": false,
+  "shuffleBuffer": 8192,
+  "dataWorkers": 2,
+  "checkpointFrequency": 20,
+  "checkpointDir": "runs/overfit_256",
+  "logDir": "runs/overfit_256/logs",
+  "maxTrainRecords": 256,
+  "maxValidationRecords": 256
+}
