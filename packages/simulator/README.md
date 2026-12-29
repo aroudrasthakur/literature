@@ -51,6 +51,8 @@ npm run eval:dataset -- --profile smoke
 npm run eval:dataset -- --profile standard
 ```
 
+Use the same commit on every machine from generation through export, because these commands compare the exact simulator source. [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md#use-one-commit-from-generation-to-export) explains this, the allowed merge layout and how to export the older pilot.
+
 Settings can also come from a JSON file with `--config`; unknown settings are rejected. Paths are relative to where the command is run.
 
 ## Output

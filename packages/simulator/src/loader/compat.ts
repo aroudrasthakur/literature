@@ -9,9 +9,7 @@
 import { createHash } from 'node:crypto'
 import {
   createWriteStream,
-  existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -23,6 +21,11 @@ import { canonicalJson } from '../record/canonical.ts'
 import { DATASET_SCHEMA, SchemaError } from '../record/schema.ts'
 import type { GameRow } from '../record/schema.ts'
 import type { ActorInput } from './actor.ts'
+import {
+  createWorkingDirectory,
+  publishDirectory,
+  requireEmptyOutput,
+} from '../runner/output.ts'
 import { gameReader, shardCountOf } from './read.ts'
 import { loadTrainingExamples } from './training.ts'
 import type {
@@ -236,12 +239,8 @@ export async function writeTrainingViewDirectory(
   outDir: string,
   split: GameRow['split'] | 'all' = 'all',
 ): Promise<ViewManifest> {
-  if (existsSync(outDir) && readdirSync(outDir).length > 0) {
-    throw new Error(`View output directory is not empty: ${outDir}`)
-  }
-  const temporary = `${outDir}.tmp`
-  rmSync(temporary, { recursive: true, force: true })
-  mkdirSync(temporary, { recursive: true })
+  requireEmptyOutput(outDir, 'view')
+  const temporary = createWorkingDirectory(outDir)
   const files: ViewFileEntry[] = []
   let count = 0
   let part = 0
@@ -285,7 +284,7 @@ export async function writeTrainingViewDirectory(
       join(temporary, 'manifest.json'),
       `${JSON.stringify(manifest, null, 2)}\n`,
     )
-    renameSync(temporary, outDir)
+    publishDirectory(temporary, outDir)
     return manifest
   } catch (error) {
     rmSync(temporary, { recursive: true, force: true })
