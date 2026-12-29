@@ -401,12 +401,14 @@ C:\literature-production\
 After each corpus verifies, combine them without copying the canonical tables:
 
 ```powershell
+npm run simulate -- corpus-verify --in C:\literature-production\pc1 --workers 2
+npm run simulate -- corpus-verify --in C:\literature-production\pc2 --workers 2
 npm run simulate -- corpus-merge --out C:\literature-production\merged --workers 2 C:\literature-production\pc1 C:\literature-production\pc2
 npm run simulate -- corpus-verify --in C:\literature-production\merged --workers 2
 npm run simulate -- export-views --in C:\literature-production\merged --out C:\literature-production\merged-views --split all
 ```
 
-`merge-views` combines already exported training-view directories. Both commands refuse duplicate sources, incompatible versions, corrupted manifests, missing provenance and equivalent deals. A failed merge or export does not publish a completion manifest. Export re-verifies the merged sources and refuses a corpus that changed after the merge.
+`merge-views` combines already exported training-view directories. Both commands refuse duplicate sources, incompatible versions, incompatible generation settings, corrupted manifests, missing provenance and equivalent deals. The default `corpus-merge` requires one shared master seed. A failed merge or export does not publish a completion manifest and does not delete an existing destination manifest. Export re-verifies the merged sources, checks completeness against the canonical ACT selection, and refuses a corpus that changed after the merge.
 
 Player-action mode counts `ACT` rows only. The last block is kept whole, so the corpus may overshoot. Blocks before the final block must still be below the target. Resume regenerates only missing or invalid blocks. A completed corpus resumes without writing extra games.
 

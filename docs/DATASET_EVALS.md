@@ -2,7 +2,7 @@
 
 **Version:** 0.11 (Phase 6 distributed generation release gate)  
 **Date:** 2026-12-28  
-**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable gameplay evaluations. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass. Distributed generation integrity is covered by targeted simulator tests, Python validation tests and a small two-corpus CLI release test. Those checks do not replace a later approved production evaluation of the one-million-record corpus.  
+**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable gameplay evaluations. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass. Distributed generation integrity is covered by targeted simulator tests, Python validation tests and a small two-corpus CLI release test. Those checks do not replace a later approved production evaluation of the one-million-record corpus. While production generation is running, only lightweight merge, provenance and export-completeness tests should run. The full simulator suite, full Python suite, cross-version corpus generation, distributed CLI integration, large corruption batches and production-scale verification remain deferred until generation finishes. Smoke, standard and extended dataset evaluations are not required for these merge-tooling fixes.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.

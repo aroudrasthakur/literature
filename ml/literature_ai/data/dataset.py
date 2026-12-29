@@ -76,6 +76,7 @@ class _ViewValidationState:
     def __init__(self) -> None:
         self.decisions: set[str] = set()
         self.games: dict[str, tuple[str, str]] = {}
+        self.game_deals: dict[str, str] = {}
         self.deals: dict[str, str] = {}
         self.visiting: set[str] = set()
         self.records = 0
@@ -300,7 +301,14 @@ def iter_training_views(
                             )
                         if previous_source != origin:
                             raise ContractError(f"duplicate game {view.game_id} across blocks")
+                    previous_deal_group = state.game_deals.get(view.game_id)
+                    if (
+                        previous_deal_group is not None
+                        and previous_deal_group != view.deal_group_id
+                    ):
+                        raise ContractError(f"game {view.game_id} has conflicting deal groups")
                     state.games[view.game_id] = (view.split, origin)
+                    state.game_deals[view.game_id] = view.deal_group_id
                     previous_deal = state.deals.get(view.deal_group_id)
                     if previous_deal is not None and previous_deal != view.split:
                         raise ContractError(f"deal group {view.deal_group_id} crosses splits")
@@ -328,11 +336,163 @@ def iter_training_views(
         return
 
 
+VIEW_PROVENANCE_SCHEMA = "literature-view-provenance/1"
+VERSION_FIELDS = (
+    "engineSourceHash",
+    "rulesetId",
+    "rulesetVersion",
+    "generatorVersion",
+    "generatorSourceHash",
+    "streamVersion",
+    "memoryVersion",
+    "beliefProvider",
+)
+
+
+def _canonical_json(value: object) -> str:
+    if value is None or isinstance(value, bool):
+        return "true" if value is True else "false" if value is False else "null"
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return json.dumps(value)
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            raise ContractError("provenance contains a non-finite number")
+        return json.dumps(value)
+    if isinstance(value, list):
+        return "[" + ",".join(_canonical_json(item) for item in value) + "]"
+    if isinstance(value, dict):
+        fields = []
+        for key in sorted(value):
+            fields.append(
+                f"{json.dumps(str(key), ensure_ascii=False)}:{_canonical_json(value[key])}"
+            )
+        return "{" + ",".join(fields) + "}"
+    raise ContractError(f"provenance value cannot be serialized: {type(value).__name__}")
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _collect_shard_identities(directory: Path, prefix: str = "") -> list[dict[str, object]]:
+    manifest = _read_manifest(directory / "manifest.json")
+    nested = manifest.get("blocks") or manifest.get("sources")
+    bundle_root = _bundle_root_for(directory, nested)
+    if nested is not None and "files" not in manifest:
+        shards: list[dict[str, object]] = []
+        for block in nested:
+            name = block.get("name") or block.get("path")
+            normalized = _normalize_manifest_path(name, "block")
+            child = _child_path(directory, name, "block", bundle_root)
+            child_prefix = f"{prefix}/{normalized}" if prefix else normalized
+            shards.extend(_collect_shard_identities(child, child_prefix))
+        return shards
+    shards = []
+    for entry in manifest.get("files", []):
+        normalized = _normalize_manifest_path(entry["path"], "file")
+        shards.append(
+            {
+                "path": f"{prefix}/{normalized}" if prefix else normalized,
+                "rows": entry.get("rows"),
+                "contentSha256": entry.get("contentSha256"),
+            }
+        )
+    return sorted(shards, key=lambda item: str(item["path"]))
+
+
+def _validate_view_provenance(directory: Path, state: _ViewValidationState) -> None:
+    sidecar = directory / "restricted-provenance.json"
+    if not sidecar.exists():
+        return
+    try:
+        provenance = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ContractError("view provenance is unreadable") from error
+    if not isinstance(provenance, dict):
+        raise ContractError("view provenance must be an object")
+    if provenance.get("schemaVersion") != VIEW_PROVENANCE_SCHEMA:
+        raise ContractError("unsupported provenance version")
+    if provenance.get("datasetSchema") != "literature-dataset/2":
+        raise ContractError("provenance dataset schema differs")
+    if provenance.get("trainingViewSchema") != "literature-training-view/3":
+        raise ContractError("provenance training-view schema differs")
+    if provenance.get("eligibilityContract") != "literature-imitation-eligibility/1":
+        raise ContractError("incorrect eligibility-contract version")
+    if provenance.get("views") != state.records:
+        raise ContractError("incorrect record count")
+    versions = provenance.get("versions")
+    if not isinstance(versions, dict):
+        raise ContractError("missing required provenance fields")
+    for field in VERSION_FIELDS:
+        value = versions.get(field)
+        if not isinstance(value, str) or not value:
+            raise ContractError("missing required provenance fields")
+    deals = provenance.get("deals")
+    if not isinstance(deals, list):
+        raise ContractError("missing required provenance fields")
+    seen: set[str] = set()
+    represented = {
+        game_id: (split, state.game_deals.get(game_id, ""))
+        for game_id, (split, _source) in state.games.items()
+    }
+    for entry in deals:
+        if not isinstance(entry, dict):
+            raise ContractError("provenance deal entry is malformed")
+        game_id = entry.get("gameId")
+        if not isinstance(game_id, str) or not game_id:
+            raise ContractError("missing required provenance fields")
+        if game_id in seen:
+            raise ContractError(f"duplicate provenance game {game_id}")
+        seen.add(game_id)
+        fingerprint = entry.get("fingerprint")
+        related = entry.get("relatedDealKey")
+        if not isinstance(fingerprint, str) or not SHA256_HEX.fullmatch(fingerprint):
+            raise ContractError(f"malformed fingerprint for {game_id}")
+        if not isinstance(related, str) or not SHA256_HEX.fullmatch(related):
+            raise ContractError(f"malformed related-deal key for {game_id}")
+        actual = represented.get(game_id)
+        if actual is None:
+            raise ContractError(f"unexpected provenance game {game_id}")
+        if entry.get("dealGroupId") != actual[1]:
+            raise ContractError(f"incorrect deal-group assignment for {game_id}")
+        if entry.get("split") != actual[0]:
+            raise ContractError(f"incorrect split assignment for {game_id}")
+    for game_id in represented:
+        if game_id not in seen:
+            raise ContractError(f"actual game missing from provenance: {game_id}")
+    integrity = provenance.get("integritySha256")
+    if not isinstance(integrity, str) or not SHA256_HEX.fullmatch(integrity):
+        raise ContractError("provenance integrity binding is missing")
+    unsigned = {key: value for key, value in provenance.items() if key != "integritySha256"}
+    payload = {
+        "datasetSchema": unsigned.get("datasetSchema"),
+        "deals": sorted(unsigned.get("deals") or [], key=lambda item: str(item.get("gameId"))),
+        "eligibilityContract": unsigned.get("eligibilityContract"),
+        "exportManifestSha256": _sha256_text(
+            (directory / "manifest.json").read_text(encoding="utf-8")
+        ),
+        "schemaVersion": unsigned.get("schemaVersion"),
+        "shards": _collect_shard_identities(directory),
+        "sourceManifestSha256": unsigned.get("sourceManifestSha256"),
+        "split": unsigned.get("split"),
+        "trainingViewSchema": unsigned.get("trainingViewSchema"),
+        "versions": {field: versions.get(field) for field in VERSION_FIELDS},
+        "views": unsigned.get("views"),
+    }
+    if _sha256_text(_canonical_json(payload)) != integrity:
+        raise ContractError("provenance integrity binding differs")
+
+
 def validate_training_views(path: str | Path) -> dict[str, int]:
     """Validate one dataset, including nested manifests, without keeping records."""
     state = _ViewValidationState()
     for _view in iter_training_views(path, state):
         pass
+    root = Path(path)
+    if root.is_dir():
+        _validate_view_provenance(root, state)
     return {
         "records": state.records,
         "games": len(state.games),

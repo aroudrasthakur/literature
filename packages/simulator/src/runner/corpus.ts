@@ -23,12 +23,17 @@ import {
 } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { canonicalJson, sha256Hex } from '../record/canonical.ts'
 import { splitConflicts, verifyDataset } from '../record/verify.ts'
 import type { VerifyReport } from '../record/verify.ts'
 import type { DealEntry } from '../record/verify-shard.ts'
 import { parseMasterSeed } from '../rng/streams.ts'
-import { collectVersions } from '../version.ts'
+import {
+  collectVersions,
+  recordedVersionsCompatible,
+  resumeVersionsMatch,
+} from '../version.ts'
 import type { Versions } from '../record/replay.ts'
 import { configHash, resolveConfig } from './config.ts'
 import type { ConfigOverrides, GenerationConfig } from './config.ts'
@@ -37,22 +42,33 @@ import type { PublicManifest } from './generate.ts'
 import { opaqueId } from './game.ts'
 import { POLICIES, policyNames } from './policies.ts'
 import {
+  loadTrainingViews,
   writeTrainingViewDirectory,
   type ViewManifest,
 } from '../loader/compat.ts'
 import { ELIGIBILITY_CONTRACT } from '../loader/training.ts'
 import {
+  bindProvenanceIntegrity,
+  readViewProvenance,
   validateViewDirectory,
   VIEW_PROVENANCE_SCHEMA,
   type ViewDealProvenance,
   type ViewProvenance,
 } from '../loader/views-validate.ts'
+import {
+  describeConfigIncompatibility,
+  incompatibleConfigFields,
+  seedWorkflowFailure,
+  type SeedWorkflow,
+} from './compat-config.ts'
 import { gameReader, shardCountOf } from '../loader/read.ts'
 import type { GameRow } from '../record/schema.ts'
 import {
   commonBundleRoot,
   normalizeManifestPath,
+  pathsOverlap,
   resolveManifestPath,
+  sameFsPath,
   storedManifestPath,
 } from './paths.ts'
 
@@ -125,6 +141,18 @@ export interface CorpusHooks {
   readonly beforeRename?: (block: BlockPlan) => void
   readonly afterRename?: (block: BlockPlan) => void
   readonly freeBytes?: (path: string) => number
+}
+
+export interface PublishHooks {
+  readonly beforeTemp?: () => void
+  readonly afterTempManifest?: () => void
+  readonly beforePublish?: () => void
+  readonly afterExportWrite?: (temporary: string) => void
+}
+
+export interface MergeOptions {
+  readonly seedWorkflow?: SeedWorkflow
+  readonly hooks?: PublishHooks
 }
 
 function reject(detail: string): never {
@@ -487,7 +515,7 @@ async function verifyBlockIdentity(
   if (publicManifest.schemaVersion !== 'literature-dataset/2') {
     reject(`${block.name}: dataset schema differs`)
   }
-  if (!sameVersions(publicManifest.versions, collectVersions())) {
+  if (!recordedVersionsCompatible(publicManifest.versions)) {
     reject(
       `${block.name}: generator, engine, memory or ruleset version differs`,
     )
@@ -825,7 +853,7 @@ export async function runCorpus(options: {
       if (canonicalJson(previous.config) !== canonicalJson(config)) {
         reject('configuration differs')
       }
-      if (!sameVersions(previous.versions, versions)) {
+      if (!resumeVersionsMatch(previous.versions)) {
         reject('generator, engine, memory or ruleset version differs')
       }
       if (existsSync(join(outDir, 'manifest.json'))) {
@@ -1054,7 +1082,7 @@ export async function verifyCorpus(
     if (!sameVersions(corpusRestricted.versions, manifest.versions)) {
       failures.push('corpus versions differ from the restricted manifest')
     }
-    if (!sameVersions(manifest.versions, collectVersions())) {
+    if (!recordedVersionsCompatible(manifest.versions)) {
       failures.push('generator, engine, memory or ruleset version differs')
     }
     try {
@@ -1313,45 +1341,299 @@ export async function corpusStatistics(outDir: string): Promise<{
   }
 }
 
-function writeViewProvenance(outDir: string, provenance: ViewProvenance): void {
-  writeJson(join(outDir, 'restricted-provenance.json'), provenance)
+function writeViewProvenance(
+  outDir: string,
+  provenance: Omit<ViewProvenance, 'integritySha256'>,
+): void {
+  writeJson(
+    join(outDir, 'restricted-provenance.json'),
+    bindProvenanceIntegrity(outDir, provenance),
+  )
 }
 
 function provenanceDeals(
   deals: readonly DealEntry[],
-  split: GameRow['split'] | 'all',
+  represented: ReadonlyMap<string, { dealGroupId: string; split: string }>,
 ): ViewDealProvenance[] {
-  return deals
-    .filter((deal) => split === 'all' || deal.split === split)
-    .map((deal) => ({
-      gameId: deal.gameId,
-      dealGroupId: deal.dealGroupId,
-      split: deal.split,
-      fingerprint: deal.fingerprint,
-      relatedDealKey: deal.relatedDealKey,
-    }))
+  const byGame = new Map(deals.map((deal) => [deal.gameId, deal]))
+  return [...represented.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([gameId, game]) => {
+      const deal = byGame.get(gameId)
+      if (!deal) reject(`canonical deal provenance is missing for ${gameId}`)
+      if (deal.dealGroupId !== game.dealGroupId || deal.split !== game.split) {
+        reject(`canonical identity differs for represented game ${gameId}`)
+      }
+      return {
+        gameId: deal.gameId,
+        dealGroupId: deal.dealGroupId,
+        split: deal.split,
+        fingerprint: deal.fingerprint,
+        relatedDealKey: deal.relatedDealKey,
+      }
+    })
+}
+
+function destinationIsOccupied(outDir: string): boolean {
+  return existsSync(outDir) && readdirSync(outDir).length > 0
+}
+
+function assertSafeDestination(
+  outDir: string,
+  sources: readonly string[],
+  kind: string,
+): void {
+  if (destinationIsOccupied(outDir)) {
+    reject(`${kind} output directory is not empty: ${outDir}`)
+  }
+  for (const source of sources) {
+    if (sameFsPath(outDir, source) || pathsOverlap(outDir, source)) {
+      reject(`${kind} output overlaps a source dataset`)
+    }
+  }
+}
+
+function ownedTemporaryPath(outDir: string): string {
+  return `${resolve(outDir)}.tmp-${process.pid}-${randomBytes(8).toString('hex')}`
+}
+
+function assertTemporaryIsolated(
+  temporary: string,
+  sources: readonly string[],
+  kind: string,
+): void {
+  for (const source of sources) {
+    if (pathsOverlap(temporary, source)) {
+      reject(`${kind} temporary output overlaps a source dataset`)
+    }
+  }
+}
+
+function uniqueResolvedSources(sources: readonly string[]): string[] {
+  const resolved = sources.map((source) => resolve(source))
+  const seen: string[] = []
+  for (const source of resolved) {
+    if (seen.some((previous) => sameFsPath(previous, source))) {
+      reject('the same source was supplied twice')
+    }
+    seen.push(source)
+  }
+  return resolved
+}
+
+function readRestrictedCorpus(directory: string): {
+  masterSeed: string
+  config: ProductionConfig
+  versions: Versions
+} {
+  return JSON.parse(
+    readFileSync(join(directory, 'restricted-corpus.json'), 'utf8'),
+  ) as {
+    masterSeed: string
+    config: ProductionConfig
+    versions: Versions
+  }
+}
+
+function assertCompatibleSources(
+  leftDir: string,
+  rightDir: string,
+  workflow: SeedWorkflow,
+): void {
+  const left = readRestrictedCorpus(leftDir)
+  const right = readRestrictedCorpus(rightDir)
+  const fields = incompatibleConfigFields(left.config, right.config)
+  if (fields.length > 0) {
+    reject(describeConfigIncompatibility(rightDir, fields))
+  }
+  const seedFailure = seedWorkflowFailure(
+    workflow,
+    left.masterSeed === right.masterSeed,
+  )
+  if (seedFailure) reject(seedFailure)
+}
+
+const EXPORT_SPLITS = ['train', 'validation', 'test'] as const
+
+interface ExpectedDecision {
+  readonly gameId: string
+  readonly dealGroupId: string
+  readonly split: string
+}
+
+async function collectExpectedDecisions(
+  corpusDir: string,
+  split: GameRow['split'] | 'all',
+): Promise<Map<string, ExpectedDecision>> {
+  const expected = new Map<string, ExpectedDecision>()
+  const raw = JSON.parse(
+    readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
+  ) as {
+    schemaVersion?: string
+    sources?: MergeManifest['sources']
+    blocks?: CorpusManifest['blocks']
+  }
+  const directories: string[] = []
+  if (raw.schemaVersion === MERGE_SCHEMA) {
+    const sources = raw.sources ?? []
+    const bundleRoot = sourceBundleRoot(
+      corpusDir,
+      sources.map((source) => source.path),
+    )
+    for (const source of sources) {
+      const sourceDir = resolveSourcePath(corpusDir, source.path, bundleRoot)
+      const manifest = readCorpusManifest(sourceDir)
+      for (const block of manifest.blocks) {
+        directories.push(join(sourceDir, 'blocks', block.name))
+      }
+    }
+  } else {
+    for (const block of raw.blocks ?? []) {
+      directories.push(join(corpusDir, 'blocks', block.name))
+    }
+  }
+  const splits =
+    split === 'all' ? EXPORT_SPLITS : ([split] as readonly GameRow['split'][])
+  for (const directory of directories) {
+    for (const current of splits) {
+      if (current === 'tactical_holdout') continue
+      for await (const view of loadTrainingViews(directory, {
+        split: current,
+      })) {
+        if (expected.has(view.decisionId)) {
+          reject(`canonical export selection repeated ${view.decisionId}`)
+        }
+        expected.set(view.decisionId, {
+          gameId: view.gameId,
+          dealGroupId: view.dealGroupId,
+          split: view.split,
+        })
+      }
+    }
+  }
+  return expected
+}
+
+async function collectExportedDecisions(
+  directory: string,
+): Promise<Map<string, ExpectedDecision>> {
+  const exported = new Map<string, ExpectedDecision>()
+  const visit = (current: string, bundleRoot?: string) => {
+    const manifest = JSON.parse(
+      readFileSync(join(current, 'manifest.json'), 'utf8'),
+    ) as {
+      files?: { path: string }[]
+      blocks?: { name?: string; path?: string }[]
+      sources?: { name?: string; path?: string }[]
+    }
+    const nested = manifest.blocks ?? manifest.sources
+    const references = (nested ?? []).map((entry) =>
+      String(entry.name ?? entry.path ?? ''),
+    )
+    const allowedRoot = bundleRoot ?? resolve(current)
+    if (nested && !manifest.files) {
+      const root =
+        bundleRoot ?? sourceBundleRoot(current, references.filter(Boolean))
+      for (const block of nested) {
+        const name = block.name ?? block.path
+        visit(resolveManifestPath(current, name, 'block', root), root)
+      }
+      return
+    }
+    for (const entry of manifest.files ?? []) {
+      const filePath = resolveManifestPath(
+        current,
+        entry.path,
+        'file',
+        allowedRoot,
+      )
+      const bytes = readFileSync(filePath)
+      const text = filePath.endsWith('.gz')
+        ? gunzipSync(bytes).toString('utf8')
+        : bytes.toString('utf8')
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue
+        const record = JSON.parse(line) as {
+          decisionId?: string
+          gameId?: string
+          dealGroupId?: string
+          split?: string
+        }
+        if (!record.decisionId || !record.gameId || !record.dealGroupId) {
+          reject('exported record is missing identity fields')
+        }
+        if (exported.has(record.decisionId)) {
+          reject(`duplicate exported decision ${record.decisionId}`)
+        }
+        exported.set(record.decisionId, {
+          gameId: record.gameId,
+          dealGroupId: record.dealGroupId,
+          split: String(record.split ?? ''),
+        })
+      }
+    }
+  }
+  visit(directory)
+  return exported
+}
+
+async function assertExportCompleteness(
+  corpusDir: string,
+  viewsDir: string,
+  split: GameRow['split'] | 'all',
+): Promise<void> {
+  const expected = await collectExpectedDecisions(corpusDir, split)
+  const exported = await collectExportedDecisions(viewsDir)
+  if (exported.size !== expected.size) {
+    reject(
+      `exported record count ${exported.size} differs from the canonical selection ${expected.size}`,
+    )
+  }
+  for (const [decisionId, identity] of expected) {
+    const actual = exported.get(decisionId)
+    if (!actual) reject(`exported views omitted decision ${decisionId}`)
+    if (actual.gameId !== identity.gameId) {
+      reject(`exported decision ${decisionId} has the wrong game identity`)
+    }
+    if (actual.dealGroupId !== identity.dealGroupId) {
+      reject(
+        `exported decision ${decisionId} has the wrong deal-group identity`,
+      )
+    }
+    if (actual.split !== identity.split) {
+      reject(`exported decision ${decisionId} has the wrong split assignment`)
+    }
+  }
+  for (const decisionId of exported.keys()) {
+    if (!expected.has(decisionId)) {
+      reject(`exported views contain unexpected decision ${decisionId}`)
+    }
+  }
 }
 
 export async function exportCorpusViews(
   corpusDir: string,
   outDir: string,
   split: GameRow['split'] | 'all' = 'all',
+  hooks: PublishHooks = {},
 ): Promise<{
   views: number
   blocks: readonly { name: string; views: number }[]
+  eligibility: { ownership: number; imitation: number; value: number }
 }> {
   if (outDir.toLowerCase().includes('onedrive')) {
     reject('write production output outside OneDrive')
   }
+  assertSafeDestination(outDir, [corpusDir], 'view')
   acquireDestinationLock(outDir)
-  const temporary = `${resolve(outDir)}.tmp`
+  let temporary: string | null = null
   try {
-    if (existsSync(outDir) && readdirSync(outDir).length > 0) {
-      reject(`view output directory is not empty: ${outDir}`)
-    }
+    assertSafeDestination(outDir, [corpusDir], 'view')
     const verified = await verifyCorpus(corpusDir)
     if (verified.failures.length > 0) reject(verified.failures[0])
-    rmSync(temporary, { recursive: true, force: true })
+    hooks.beforeTemp?.()
+    temporary = ownedTemporaryPath(outDir)
+    assertTemporaryIsolated(temporary, [corpusDir], 'view')
     mkdirSync(temporary, { recursive: true })
     const raw = JSON.parse(
       readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
@@ -1361,6 +1643,7 @@ export async function exportCorpusViews(
       blocks?: CorpusManifest['blocks']
       versions?: Versions
     }
+    if (!raw.versions) reject('source corpus versions are missing')
     const blocks: { name: string; views: number }[] = []
     let views = 0
     if (raw.schemaVersion === MERGE_SCHEMA) {
@@ -1405,6 +1688,9 @@ export async function exportCorpusViews(
       views,
       blocks,
     })
+    hooks.afterTempManifest?.()
+    const preview = await validateViewDirectory(temporary)
+    if (preview.failures.length > 0) reject(preview.failures[0])
     writeViewProvenance(temporary, {
       schemaVersion: VIEW_PROVENANCE_SCHEMA,
       datasetSchema: 'literature-dataset/2',
@@ -1415,22 +1701,34 @@ export async function exportCorpusViews(
       sourceManifestSha256: sha256Hex(
         readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
       ),
-      versions: (raw.versions ?? collectVersions()) as unknown as Record<
-        string,
-        unknown
-      >,
-      deals: provenanceDeals(verified.deals, split),
+      versions: raw.versions as unknown as Record<string, unknown>,
+      deals: provenanceDeals(verified.deals, preview.representedGames),
     })
+    hooks.afterExportWrite?.(temporary)
     const report = await validateViewDirectory(temporary, {
       requireProvenance: true,
     })
     if (report.failures.length > 0) reject(report.failures[0])
     if (report.records !== views) reject('exported view count differs')
+    await assertExportCompleteness(corpusDir, temporary, split)
+    if (split === 'all') {
+      let splitTotal = 0
+      for (const current of EXPORT_SPLITS) {
+        splitTotal += (await collectExpectedDecisions(corpusDir, current)).size
+      }
+      if (splitTotal !== report.records) {
+        reject(
+          'split-specific counts do not reconcile with the all-split export',
+        )
+      }
+    }
+    hooks.beforePublish?.()
     if (existsSync(outDir)) rmSync(outDir, { recursive: true, force: true })
     renameSync(temporary, outDir)
-    return { views, blocks }
+    temporary = null
+    return { views, blocks, eligibility: report.eligibility }
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true })
+    if (temporary) rmSync(temporary, { recursive: true, force: true })
     throw error
   } finally {
     releaseDestinationLock(outDir)
@@ -1469,6 +1767,8 @@ async function exportCorpusViewsUnlocked(
     views,
     blocks,
   })
+  const preview = await validateViewDirectory(outDir)
+  if (preview.failures.length > 0) reject(preview.failures[0])
   writeViewProvenance(outDir, {
     schemaVersion: VIEW_PROVENANCE_SCHEMA,
     datasetSchema: 'literature-dataset/2',
@@ -1480,8 +1780,13 @@ async function exportCorpusViewsUnlocked(
       readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
     ),
     versions: raw.versions as unknown as Record<string, unknown>,
-    deals: provenanceDeals(verified.deals, split),
+    deals: provenanceDeals(verified.deals, preview.representedGames),
   })
+  const report = await validateViewDirectory(outDir, {
+    requireProvenance: true,
+  })
+  if (report.failures.length > 0) reject(report.failures[0])
+  await assertExportCompleteness(corpusDir, outDir, split)
   return { views, blocks }
 }
 
@@ -1501,6 +1806,7 @@ async function collectCorpusDecisionIds(
 async function verifyMergedCorpus(
   outDir: string,
   workers: number,
+  workflow: SeedWorkflow = 'independent',
 ): Promise<{
   games: number
   playerActions: number
@@ -1591,8 +1897,22 @@ async function verifyMergedCorpus(
     if (!sameVersions(sourceManifest.versions, manifest.versions)) {
       failures.push(`${source.path}: merged versions differ`)
     }
-    if (!sameVersions(manifest.versions, collectVersions())) {
+    if (!recordedVersionsCompatible(manifest.versions)) {
       failures.push('merged versions differ from the installed generator')
+    }
+    try {
+      if (manifest.sources[0]) {
+        const first = resolveSourcePath(
+          outDir,
+          manifest.sources[0].path,
+          bundleRoot,
+        )
+        if (!sameFsPath(first, directory)) {
+          assertCompatibleSources(first, directory, workflow)
+        }
+      }
+    } catch (error) {
+      failures.push((error as Error).message)
     }
     games += report.games
     playerActions += report.playerActions
@@ -1627,22 +1947,20 @@ export async function mergeCorpora(
   sources: readonly string[],
   outDir: string,
   workers = 1,
+  options: MergeOptions = {},
 ): Promise<MergeManifest> {
   if (sources.length < 2) reject('a merge needs at least two sources')
   if (outDir.toLowerCase().includes('onedrive')) {
     reject('write production output outside OneDrive')
   }
+  const workflow = options.seedWorkflow ?? 'shared'
+  const hooks = options.hooks ?? {}
+  const resolved = uniqueResolvedSources(sources)
+  assertSafeDestination(outDir, resolved, 'merge')
   acquireDestinationLock(outDir)
-  const temporary = `${resolve(outDir)}.tmp`
+  let temporary: string | null = null
   try {
-    if (existsSync(outDir) && readdirSync(outDir).length > 0) {
-      reject(`merge output directory is not empty: ${outDir}`)
-    }
-    const resolved = sources.map((source) => resolve(source))
-    if (new Set(resolved).size !== resolved.length) {
-      reject('the same corpus was supplied twice')
-    }
-    const bundleRoot = mergeBundleRoot(temporary, resolved)
+    assertSafeDestination(outDir, resolved, 'merge')
     const deals: DealEntry[] = []
     const gamesSeen = new Set<string>()
     const decisionsSeen = new Set<string>()
@@ -1651,14 +1969,8 @@ export async function mergeCorpora(
     let versions: Versions | null = null
     let games = 0
     let playerActions = 0
+    let baseline: string | null = null
     for (const directory of resolved) {
-      if (
-        resolve(outDir) === directory ||
-        resolve(outDir).startsWith(`${directory}\\`) ||
-        resolve(outDir).startsWith(`${directory}/`)
-      ) {
-        reject('merge output cannot be inside a source corpus')
-      }
       const report = await verifyCorpus(directory, workers)
       if (report.failures.length > 0) reject(report.failures[0])
       const manifest = readCorpusManifest(directory)
@@ -1672,13 +1984,13 @@ export async function mergeCorpora(
       else if (!sameVersions(versions, manifest.versions)) {
         reject('generator, engine, ruleset, memory or schema versions differ')
       }
-      const restricted = JSON.parse(
-        readFileSync(join(directory, 'restricted-corpus.json'), 'utf8'),
-      ) as { config: ProductionConfig }
+      const restricted = readRestrictedCorpus(directory)
       if (namespaces.has(restricted.config.generation.corpus)) {
         reject('duplicate corpus namespace')
       }
       namespaces.add(restricted.config.generation.corpus)
+      if (baseline === null) baseline = directory
+      else assertCompatibleSources(baseline, directory, workflow)
       for (const deal of report.deals) {
         if (gamesSeen.has(deal.gameId)) reject(`duplicate game ${deal.gameId}`)
         gamesSeen.add(deal.gameId)
@@ -1693,6 +2005,19 @@ export async function mergeCorpora(
         }
         decisionsSeen.add(decisionId)
       }
+      games += report.games
+      playerActions += report.playerActions
+    }
+    const conflicts = productionDealConflicts(deals)
+    if (conflicts.length > 0) reject(conflicts[0])
+    if (versions === null) reject('merge has no sources')
+    hooks.beforeTemp?.()
+    temporary = ownedTemporaryPath(outDir)
+    assertTemporaryIsolated(temporary, resolved, 'merge')
+    const bundleRoot = mergeBundleRoot(temporary, resolved)
+    for (const directory of resolved) {
+      const report = await verifyCorpus(directory, workers)
+      const restricted = readRestrictedCorpus(directory)
       entries.push({
         path: storedSourcePath(temporary, directory, bundleRoot),
         corpus: restricted.config.generation.corpus,
@@ -1702,13 +2027,7 @@ export async function mergeCorpora(
           readFileSync(join(directory, 'manifest.json'), 'utf8'),
         ),
       })
-      games += report.games
-      playerActions += report.playerActions
     }
-    const conflicts = productionDealConflicts(deals)
-    if (conflicts.length > 0) reject(conflicts[0])
-    if (versions === null) reject('merge has no sources')
-    rmSync(temporary, { recursive: true, force: true })
     mkdirSync(temporary, { recursive: true })
     const merged: MergeManifest = {
       schemaVersion: MERGE_SCHEMA,
@@ -1719,46 +2038,75 @@ export async function mergeCorpora(
       sources: entries,
     }
     writeJson(join(temporary, 'manifest.json'), merged)
-    const verified = await verifyMergedCorpus(temporary, workers)
+    hooks.afterTempManifest?.()
+    const verified = await verifyMergedCorpus(temporary, workers, workflow)
     if (verified.failures.length > 0) reject(verified.failures[0])
+    hooks.beforePublish?.()
     if (existsSync(outDir)) rmSync(outDir, { recursive: true, force: true })
     renameSync(temporary, outDir)
+    temporary = null
     return merged
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true })
-    if (existsSync(join(outDir, 'manifest.json'))) {
-      rmSync(join(outDir, 'manifest.json'), { force: true })
-    }
+    if (temporary) rmSync(temporary, { recursive: true, force: true })
     throw error
   } finally {
     releaseDestinationLock(outDir)
   }
 }
 
+function sourceViewVersions(directory: string): Record<string, unknown> {
+  const provenance = readViewProvenance(directory)
+  if (!provenance || typeof provenance.versions !== 'object') {
+    reject(`${directory}: trusted view provenance is missing`)
+  }
+  return provenance.versions
+}
+
+function assertCompatibleViewVersions(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+  source: string,
+): void {
+  const fields = [
+    ['generatorVersion', 'incompatible generator versions'],
+    ['generatorSourceHash', 'incompatible generator versions'],
+    ['engineSourceHash', 'incompatible engine versions'],
+    ['memoryVersion', 'incompatible memory versions'],
+    ['beliefProvider', 'incompatible memory versions'],
+    ['streamVersion', 'incompatible generator versions'],
+    ['rulesetId', 'incompatible engine versions'],
+    ['rulesetVersion', 'incompatible engine versions'],
+  ] as const
+  for (const [field, message] of fields) {
+    if (left[field] !== right[field]) reject(`${source}: ${message}`)
+  }
+}
+
 export async function mergeViews(
   sources: readonly string[],
   outDir: string,
+  hooks: PublishHooks = {},
 ): Promise<{
   schemaVersion: 'literature-training-view/3'
   views: number
   sources: readonly { name: string; views: number }[]
 }> {
   if (sources.length < 2) reject('a merge needs at least two sources')
+  const resolved = uniqueResolvedSources(sources)
+  assertSafeDestination(outDir, resolved, 'merge')
   acquireDestinationLock(outDir)
-  const temporary = `${resolve(outDir)}.tmp`
+  let temporary: string | null = null
   try {
-    if (existsSync(outDir) && readdirSync(outDir).length > 0) {
-      reject(`merge output directory is not empty: ${outDir}`)
-    }
-    const resolved = sources.map((source) => resolve(source))
-    if (new Set(resolved).size !== resolved.length) {
-      reject('the same view directory was supplied twice')
-    }
-    const bundleRoot = mergeBundleRoot(temporary, resolved)
+    assertSafeDestination(outDir, resolved, 'merge')
     const entries: { name: string; views: number }[] = []
     const games = new Set<string>()
     const deals: DealEntry[] = []
+    const represented = new Map<
+      string,
+      { dealGroupId: string; split: string }
+    >()
     let views = 0
+    let versions: Record<string, unknown> | null = null
     for (const directory of resolved) {
       const report = await validateViewDirectory(directory, {
         requireProvenance: true,
@@ -1786,6 +2134,9 @@ export async function mergeViews(
       if (report.provenanceDeals.length === 0 && report.records > 0) {
         reject(`${directory}: restricted view provenance is missing`)
       }
+      const sourceVersions = sourceViewVersions(directory)
+      if (versions === null) versions = sourceVersions
+      else assertCompatibleViewVersions(versions, sourceVersions, directory)
       for (const deal of report.provenanceDeals) {
         if (games.has(deal.gameId)) reject(`duplicate game ${deal.gameId}`)
         games.add(deal.gameId)
@@ -1796,16 +2147,29 @@ export async function mergeViews(
           fingerprint: deal.fingerprint,
           relatedDealKey: deal.relatedDealKey,
         })
+        represented.set(deal.gameId, {
+          dealGroupId: deal.dealGroupId,
+          split: deal.split,
+        })
       }
-      entries.push({
-        name: storedSourcePath(temporary, directory, bundleRoot),
-        views: report.records,
-      })
       views += report.records
     }
     const conflicts = productionDealConflicts(deals)
     if (conflicts.length > 0) reject(conflicts[0])
-    rmSync(temporary, { recursive: true, force: true })
+    if (versions === null) reject('trusted view provenance is missing')
+    hooks.beforeTemp?.()
+    temporary = ownedTemporaryPath(outDir)
+    assertTemporaryIsolated(temporary, resolved, 'merge')
+    const bundleRoot = mergeBundleRoot(temporary, resolved)
+    for (const directory of resolved) {
+      const report = await validateViewDirectory(directory, {
+        requireProvenance: true,
+      })
+      entries.push({
+        name: storedSourcePath(temporary, directory, bundleRoot),
+        views: report.records,
+      })
+    }
     mkdirSync(temporary, { recursive: true })
     const merged = {
       schemaVersion: 'literature-training-view/3' as const,
@@ -1814,6 +2178,7 @@ export async function mergeViews(
       sources: entries,
     }
     writeJson(join(temporary, 'manifest.json'), merged)
+    hooks.afterTempManifest?.()
     writeViewProvenance(temporary, {
       schemaVersion: VIEW_PROVENANCE_SCHEMA,
       datasetSchema: 'literature-dataset/2',
@@ -1822,8 +2187,8 @@ export async function mergeViews(
       split: 'all',
       views,
       sourceManifestSha256: sha256Hex(canonicalJson(entries)),
-      versions: collectVersions() as unknown as Record<string, unknown>,
-      deals: provenanceDeals(deals, 'all'),
+      versions,
+      deals: provenanceDeals(deals, represented),
     })
     const verified = await validateViewDirectory(temporary, {
       requireProvenance: true,
@@ -1831,11 +2196,13 @@ export async function mergeViews(
     })
     if (verified.failures.length > 0) reject(verified.failures[0])
     if (verified.records !== views) reject('merged view count differs')
+    hooks.beforePublish?.()
     if (existsSync(outDir)) rmSync(outDir, { recursive: true, force: true })
     renameSync(temporary, outDir)
+    temporary = null
     return { schemaVersion: merged.schemaVersion, views, sources: entries }
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true })
+    if (temporary) rmSync(temporary, { recursive: true, force: true })
     throw error
   } finally {
     releaseDestinationLock(outDir)

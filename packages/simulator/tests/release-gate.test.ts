@@ -21,6 +21,7 @@ import {
   resetDatasetReplayPasses,
   resolveProductionConfig,
   runCorpus,
+  bindProvenanceIntegrity,
   validateViewDirectory,
   verifyCorpus,
 } from '../src/index.ts'
@@ -339,13 +340,21 @@ describe('distributed dataset release gate', () => {
         2,
       )}\n`,
     )
-    cpSync(
-      join(viewsA, 'restricted-provenance.json'),
+    const provenanceA = JSON.parse(
+      readFileSync(join(viewsA, 'restricted-provenance.json'), 'utf8'),
+    ) as Record<string, unknown>
+    const provenanceB = JSON.parse(
+      readFileSync(join(viewsB, 'restricted-provenance.json'), 'utf8'),
+    ) as Record<string, unknown>
+    delete provenanceA.integritySha256
+    delete provenanceB.integritySha256
+    writeFileSync(
       join(nestedA, 'restricted-provenance.json'),
+      `${JSON.stringify(bindProvenanceIntegrity(nestedA, provenanceA as never), null, 2)}\n`,
     )
-    cpSync(
-      join(viewsB, 'restricted-provenance.json'),
+    writeFileSync(
       join(nestedB, 'restricted-provenance.json'),
+      `${JSON.stringify(bindProvenanceIntegrity(nestedB, provenanceB as never), null, 2)}\n`,
     )
     const nestedMerged = await mergeViews(
       [nestedA, nestedB],

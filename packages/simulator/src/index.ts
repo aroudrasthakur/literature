@@ -51,6 +51,7 @@ export {
   VIEW_PROVENANCE_SCHEMA,
 } from './loader/views-validate.ts'
 export type {
+  RepresentedGame,
   ViewDealProvenance,
   ViewProvenance,
   ViewValidationReport,
@@ -113,6 +114,8 @@ export {
   isolateCorpora,
   mergeCorpora,
   mergeViews,
+  type MergeOptions,
+  type PublishHooks,
   planBlocks,
   productionDealConflicts,
   resolveProductionConfig,
@@ -131,7 +134,16 @@ export type {
   MergeManifest,
   ProductionConfig,
 } from './runner/corpus.ts'
-export { collectVersions } from './version.ts'
+export {
+  collectVersions,
+  recordedVersionsCompatible,
+  resumeVersionsMatch,
+  COMPATIBLE_GENERATOR_SOURCE_HASHES,
+} from './version.ts'
+export {
+  bindProvenanceIntegrity,
+  provenanceIntegrityPayload,
+} from './loader/views-validate.ts'
 export { detectAll } from './scenarios/detectors.ts'
 export {
   coverageGaps,

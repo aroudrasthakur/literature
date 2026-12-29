@@ -39,7 +39,7 @@ const HELP = `Literature synthetic game generator
   corpus-verify --in <dir> [--workers N]
   corpus-status --in <dir>
   corpus-stats --in <dir>
-  corpus-merge --out <dir> [--workers N] <corpus> <corpus> [...]
+  corpus-merge --out <dir> [--workers N] [--independent-seeds] <corpus> <corpus> [...]
   merge-views --out <dir> <views> <views> [...]
 
 Without --policy the configured mix of policies plays. --policy seats one
@@ -103,6 +103,7 @@ async function main(): Promise<number> {
       resume: { type: 'boolean' },
       'block-size': { type: 'string' },
       'player-actions': { type: 'string' },
+      'independent-seeds': { type: 'boolean' },
       help: { type: 'boolean' },
     },
   })
@@ -266,6 +267,9 @@ async function main(): Promise<number> {
       sources,
       fromCaller(values.out),
       workers,
+      {
+        seedWorkflow: values['independent-seeds'] ? 'independent' : 'shared',
+      },
     )
     console.log(
       JSON.stringify(
