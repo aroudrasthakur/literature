@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
+import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -53,10 +57,76 @@ def engine_commit() -> str:
 
 
 def _atomic_save(path: Path, payload: dict[str, Any]) -> None:
+    """Write beside the target and swap, so that the old file stays valid until then."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    torch.save(payload, temporary)
-    temporary.replace(path)
+    try:
+        with temporary.open("wb") as handle:
+            torch.save(payload, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        for wait in (0.1, 0.3, 1.0, 3.0, None):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError:
+                # On Windows a virus scanner or file sync can hold the old file for a moment.
+                if wait is None:
+                    raise
+                time.sleep(wait)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def check_outputs(config: TrainingConfig, names: Iterable[str]) -> None:
+    """Refuse a run whose results could not be saved, before it does any work."""
+    directory = Path(config.checkpoint_dir)
+    if not config.allow_overwrite:
+        existing = [name for name in names if (directory / name).exists()]
+        if existing:
+            raise ContractError(
+                f"refusing to overwrite existing checkpoint: {directory / existing[0]}. "
+                "Choose another checkpointDir, resume it, or set allowOverwrite"
+            )
+    for folder in (directory, Path(config.log_dir)):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=folder):
+                pass
+        except OSError as error:
+            raise ContractError(f"output directory is not writable: {folder}") from error
+
+
+# With any of these changed, a resumed run would not continue the run it came from.
+FIXED_ON_RESUME = (
+    "seed",
+    "batchSize",
+    "shuffleBuffer",
+    "maxTrainRecords",
+    "maxValidationRecords",
+    "optimizer",
+    "weightDecay",
+    "learningRate",
+    "actorLearningRate",
+    "encoderLearningRate",
+    "gradClip",
+    "freezeBeliefEncoder",
+)
+
+
+def check_resume(
+    payload: dict[str, Any], config: TrainingConfig, fingerprints: dict[str, str | None]
+) -> None:
+    """Refuse to resume with other data or other settings than the checkpoint had."""
+    saved, current = payload["trainingConfig"], config.to_dict()
+    changed = [name for name in FIXED_ON_RESUME if name in saved and saved[name] != current[name]]
+    if changed:
+        raise ContractError(f"cannot change {', '.join(changed)} when resuming")
+    # Checkpoints from before fingerprints were stored cannot be compared.
+    known = (payload.get("extras") or {}).get("dataFingerprints")
+    if known is not None and known != fingerprints:
+        different = [name for name in fingerprints if known.get(name) != fingerprints[name]]
+        raise ContractError(f"the {' and '.join(different)} dataset changed since the checkpoint")
 
 
 def save_training_checkpoint(
@@ -73,9 +143,11 @@ def save_training_checkpoint(
     extras: dict[str, Any] | None = None,
     rng_state: dict[str, Any] | None = None,
     resume_boundary: str | None = None,
+    replace_own: bool = False,
 ) -> None:
+    """`replace_own` allows a run to renew a file that it wrote itself."""
     destination = Path(path)
-    if destination.exists() and not config.allow_overwrite:
+    if destination.exists() and not (config.allow_overwrite or replace_own):
         raise ContractError(f"refusing to overwrite existing checkpoint: {destination}")
     extras = extras or {}
     payload: dict[str, Any] = {
