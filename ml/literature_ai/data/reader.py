@@ -58,6 +58,7 @@ class ShardScan:
     stamp: tuple[int, int]
     games: list[str]
     game_splits: list[str]
+    game_deals: list[str]
     deals: dict[str, str]
     deal_names: list[str]
     # One value per record.
@@ -101,6 +102,7 @@ def scan_shard(shard: Shard) -> ShardScan:
         stamp=stamp,
         games=list(games),
         game_splits=[state.games[game][0] for game in games],
+        game_deals=[state.game_deals[game] for game in games],
         deals=state.deals,
         deal_names=list(deals),
         game_codes=table[:, 0],

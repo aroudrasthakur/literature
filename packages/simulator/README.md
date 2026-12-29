@@ -41,7 +41,9 @@ npm run simulate -- corpus --out C:\literature-production\pc1 --player-actions 4
 npm run simulate -- corpus-status --in C:\literature-production\pc1
 npm run simulate -- corpus-verify --in C:\literature-production\pc1 --workers 2
 npm run simulate -- corpus-stats --in C:\literature-production\pc1
+npm run simulate -- corpus-verify --in C:\literature-production\pc2 --workers 2
 npm run simulate -- corpus-merge --out C:\literature-production\merged --workers 2 C:\literature-production\pc1 C:\literature-production\pc2
+npm run simulate -- corpus-verify --in C:\literature-production\merged --workers 2
 npm run simulate -- export-views --in C:\literature-production\merged --out C:\literature-production\merged-views --split all
 npm run simulate -- merge-views --out C:\literature-production\combined-views C:\literature-production\pc1-views C:\literature-production\pc2-views
 
@@ -51,7 +53,7 @@ npm run eval:dataset -- --profile smoke
 npm run eval:dataset -- --profile standard
 ```
 
-Use the same commit on every machine from generation through export, because these commands compare the exact simulator source. [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md#use-one-commit-from-generation-to-export) explains this, the allowed merge layout and how to export the older pilot.
+Resume requires the same commit that generated the corpus. Verify, merge and export may also read the documented compatible generator hashes. [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md#use-one-commit-from-generation-to-export) explains this, the allowed merge layout and how to export the older pilot.
 
 Settings can also come from a JSON file with `--config`; unknown settings are rejected. Paths are relative to where the command is run.
 

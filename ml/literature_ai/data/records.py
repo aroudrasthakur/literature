@@ -16,7 +16,12 @@ from typing import Any
 import numpy as np
 
 from literature_ai.contracts.errors import ContractError
-from literature_ai.data.dataset import Shard, _ViewValidationState, plan_shards
+from literature_ai.data.dataset import (
+    Shard,
+    _ViewValidationState,
+    plan_shards,
+    validate_provenance,
+)
 from literature_ai.data.encoding import EncodedView
 from literature_ai.data.ordering import EpochOrder, batches_of, shuffled_order
 from literature_ai.data.reader import (
@@ -37,7 +42,8 @@ class ViewIndex:
     """Where every record of a dataset is, and what it may be used for.
 
     Building it validates the whole dataset: schemas, eligibility, checksums and
-    counts per record and shard, then duplicates and split isolation across them.
+    counts per record and shard, then duplicates, split isolation and provenance
+    across them.
     It keeps about 20 bytes per record, plus the names of the games.
     """
 
@@ -51,8 +57,10 @@ class ViewIndex:
         deals: dict[str, int] = {}
         results = reader.run([ScanTask(shard) for shard in plan.shards])
         for shard, scan in zip(plan.shards, results, strict=True):
-            for game, split in zip(scan.games, scan.game_splits, strict=True):
-                state.add_game(game, split, shard.origin)
+            for game, split, deal in zip(
+                scan.games, scan.game_splits, scan.game_deals, strict=True
+            ):
+                state.add_game(game, split, deal, shard.origin)
             for deal, split in scan.deals.items():
                 state.add_deal(deal, split)
             game_codes = [games.setdefault(game, len(games)) for game in scan.games]
@@ -79,6 +87,8 @@ class ViewIndex:
         self.splits = _join([scan.splits for scan in scans], np.uint8)
         self.objectives = _join([scan.objectives for scan in scans], np.uint8)
         self._reject_duplicate_decisions([scan.decisions for scan in scans])
+        state.records = self.records
+        validate_provenance(path, state)
 
     def _reject_duplicate_decisions(self, digests: list[np.ndarray]) -> None:
         if not self.records:

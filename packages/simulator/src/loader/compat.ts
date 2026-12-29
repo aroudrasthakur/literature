@@ -244,33 +244,48 @@ export async function writeTrainingViewDirectory(
   const files: ViewFileEntry[] = []
   let count = 0
   let part = 0
-  let rows: string[] = []
-  const flush = async () => {
-    if (rows.length === 0) return
+  let current: ReturnType<typeof openPart> | null = null
+  const openPart = () => {
     const path = `part-${String(part).padStart(5, '0')}.jsonl.gz`
-    const text = rows.join('')
     const gzip = createGzip()
     const output = createWriteStream(join(temporary, path))
-    gzip.pipe(output)
-    gzip.end(text)
-    await new Promise<void>((resolve, rejectWrite) => {
+    const done = new Promise<void>((resolve, rejectWrite) => {
       output.on('finish', resolve)
       output.on('error', rejectWrite)
       gzip.on('error', rejectWrite)
     })
+    done.catch(() => {})
+    gzip.pipe(output)
+    return { path, gzip, output, done, rows: 0, digest: createHash('sha256') }
+  }
+  const flush = async () => {
+    if (!current) return
+    const open = current
+    current = null
+    open.gzip.end()
+    await open.done
     files.push({
-      path,
-      rows: rows.length,
-      contentSha256: createHash('sha256').update(text).digest('hex'),
+      path: open.path,
+      rows: open.rows,
+      contentSha256: open.digest.digest('hex'),
     })
     part += 1
-    rows = []
   }
   try {
     for await (const view of selectedViews(directory, split)) {
-      rows.push(`${canonicalJson(view)}\n`)
+      current ??= openPart()
+      const line = `${canonicalJson(view)}\n`
+      current.digest.update(line)
+      current.rows += 1
       count += 1
-      if (rows.length >= VIEW_PART_ROWS) await flush()
+      if (!current.gzip.write(line)) {
+        const gzip = current.gzip
+        await Promise.race([
+          new Promise<void>((resolve) => gzip.once('drain', resolve)),
+          current.done,
+        ])
+      }
+      if (current.rows >= VIEW_PART_ROWS) await flush()
     }
     await flush()
     const manifest: ViewManifest = {
@@ -287,6 +302,11 @@ export async function writeTrainingViewDirectory(
     publishDirectory(temporary, outDir)
     return manifest
   } catch (error) {
+    if (current) {
+      const open = current
+      open.gzip.destroy()
+      await new Promise<void>((resolve) => open.output.close(() => resolve()))
+    }
     rmSync(temporary, { recursive: true, force: true })
     throw error
   }

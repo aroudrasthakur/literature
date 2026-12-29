@@ -11,6 +11,9 @@ import pytest
 import torch
 from literature_ai.contracts.errors import ContractError
 from literature_ai.data.dataset import (
+    _canonical_json,
+    _collect_shard_identities,
+    _sha256_text,
     load_supervised_jsonl,
     validate_training_views,
 )
@@ -384,26 +387,54 @@ def test_restricted_provenance_never_reaches_training(tmp_path, monkeypatch) -> 
         return weights, len(fake.runs)
 
     without, _ = train("without")
-    provenance.write_text(
-        json.dumps(
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    provenance_payload = {
+        "schemaVersion": "literature-view-provenance/1",
+        "datasetSchema": "literature-dataset/2",
+        "trainingViewSchema": "literature-training-view/3",
+        "eligibilityContract": "literature-imitation-eligibility/1",
+        "split": manifest.get("split", "all"),
+        "views": manifest["views"],
+        "sourceManifestSha256": hidden["sourceManifestSha256"],
+        "versions": {
+            "engineSourceHash": "e" * 64,
+            "rulesetId": "literature",
+            "rulesetVersion": "1",
+            "generatorVersion": "0.6.0",
+            "generatorSourceHash": hidden["generatorSourceHash"],
+            "streamVersion": "1",
+            "memoryVersion": "symbolic-v1.1",
+            "beliefProvider": "symbolic/1.1",
+        },
+        "deals": [
             {
-                "schemaVersion": "literature-view-provenance/1",
-                "sourceManifestSha256": hidden["sourceManifestSha256"],
-                "versions": {"generatorSourceHash": hidden["generatorSourceHash"]},
-                "deals": [
-                    {
-                        "gameId": row["gameId"],
-                        "dealGroupId": row["dealGroupId"],
-                        "split": row["split"],
-                        "fingerprint": hidden["fingerprint"],
-                        "relatedDealKey": hidden["relatedDealKey"],
-                    }
-                    for row in rows
-                ],
+                "gameId": row["gameId"],
+                "dealGroupId": row["dealGroupId"],
+                "split": row["split"],
+                "fingerprint": hidden["fingerprint"],
+                "relatedDealKey": hidden["relatedDealKey"],
             }
+            for row in rows
+        ],
+    }
+    binding = {
+        "datasetSchema": provenance_payload["datasetSchema"],
+        "deals": sorted(provenance_payload["deals"], key=lambda item: str(item.get("gameId"))),
+        "eligibilityContract": provenance_payload["eligibilityContract"],
+        "exportManifestSha256": _sha256_text(
+            (directory / "manifest.json").read_text(encoding="utf-8")
         ),
-        encoding="utf-8",
-    )
+        "schemaVersion": provenance_payload["schemaVersion"],
+        "shards": _collect_shard_identities(directory),
+        "sourceManifestSha256": provenance_payload["sourceManifestSha256"],
+        "split": provenance_payload["split"],
+        "trainingViewSchema": provenance_payload["trainingViewSchema"],
+        "versions": provenance_payload["versions"],
+        "views": provenance_payload["views"],
+    }
+    provenance_payload["integritySha256"] = _sha256_text(_canonical_json(binding))
+    provenance.write_text(json.dumps(provenance_payload), encoding="utf-8")
+    assert StreamingTrainingViews(directory).validate()["records"] == 3
 
     opened: list[str] = []
     recording = True
@@ -414,12 +445,15 @@ def test_restricted_provenance_never_reaches_training(tmp_path, monkeypatch) -> 
 
     sys.addaudithook(record)
     try:
-        assert StreamingTrainingViews(directory).validate()["records"] == 3
         beside, runs = train("beside")
     finally:
         recording = False
-    assert any(path.endswith("part-00000.jsonl.gz") for path in opened)
-    assert not [path for path in opened if "restricted-provenance" in path]
+    # Read once, for the check at the end of the first pass over the records.
+    # Training starts after it, and never opens the file.
+    places = [place for place, path in enumerate(opened) if "restricted-provenance" in path]
+    records = [place for place, path in enumerate(opened) if path.endswith("part-00000.jsonl.gz")]
+    assert len(places) == 1
+    assert records[0] < places[0] < records[1]
     assert all(torch.equal(a, b) for a, b in zip(without, beside, strict=True))
 
     assert runs == 2

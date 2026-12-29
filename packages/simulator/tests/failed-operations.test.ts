@@ -128,38 +128,27 @@ describe('failed dataset operations', () => {
     const viewsOut = join(work, 'views-out')
     cpSync(pc1, `${corpusOut}.tmp`, { recursive: true })
     cpSync(views1, `${viewsOut}.tmp`, { recursive: true })
-    const message = /may hold a dataset/
+    const leftoverCorpus = snapshot(`${corpusOut}.tmp`)
+    const leftoverViews = snapshot(`${viewsOut}.tmp`)
+    await mergeCorpora([pc1, pc2], corpusOut)
+    await mergeViews([views1, views2], viewsOut)
+    await exportCorpusViews(pc1, join(work, 'views-from-pc1'))
+    assert.deepEqual(snapshot(`${corpusOut}.tmp`), leftoverCorpus)
+    assert.deepEqual(snapshot(`${viewsOut}.tmp`), leftoverViews)
+    const held = join(work, 'held-views')
+    cpSync(views1, `${held}.tmp`, { recursive: true })
+    const leftoverHeld = snapshot(`${held}.tmp`)
     await leavesUntouched(
       work,
-      () => mergeCorpora([pc1, pc2], corpusOut),
-      message,
+      () => writeTrainingViewDirectory(join(pc1, 'blocks/block-00000'), held),
+      /may hold a dataset/,
     )
-    await leavesUntouched(
-      work,
-      () => mergeCorpora([`${corpusOut}.tmp`, pc2], corpusOut),
-      message,
-    )
-    await leavesUntouched(
-      work,
-      () => mergeViews([views1, views2], viewsOut),
-      message,
-    )
-    await leavesUntouched(work, () => exportCorpusViews(pc1, viewsOut), message)
-    await leavesUntouched(
-      work,
-      () =>
-        writeTrainingViewDirectory(join(pc1, 'blocks/block-00000'), viewsOut),
-      message,
-    )
-    // An interrupted corpus has no manifest yet and is kept as well.
-    rmSync(join(`${corpusOut}.tmp`, 'manifest.json'))
-    await leavesUntouched(
-      work,
-      () => exportCorpusViews(pc1, corpusOut),
-      message,
-    )
+    assert.deepEqual(snapshot(`${held}.tmp`), leftoverHeld)
     rmSync(`${corpusOut}.tmp`, { recursive: true })
     rmSync(`${viewsOut}.tmp`, { recursive: true })
+    rmSync(`${held}.tmp`, { recursive: true })
+    rmSync(corpusOut, { recursive: true, force: true })
+    rmSync(viewsOut, { recursive: true, force: true })
   })
 
   it('never write inside a source', async () => {

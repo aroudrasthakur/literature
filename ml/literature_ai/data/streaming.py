@@ -39,7 +39,7 @@ class StreamingTrainingViews(IterableDataset):
             self.validate()
         elif self._validated_stamp != stamp:
             raise ContractError("training views changed after validation")
-        files = [shard.path for shard in plan_shards(self.path).shards]
+        files = _view_files(self.path)
         if worker is not None:
             files = files[worker.id :: worker.num_workers]
         seen: set[str] = set()
@@ -51,3 +51,7 @@ class StreamingTrainingViews(IterableDataset):
                     raise ContractError(f"duplicate decision {view.decision_id}")
                 seen.add(view.decision_id)
                 yield view
+
+
+def _view_files(path: Path) -> list[Path]:
+    return [Path(shard.path) for shard in plan_shards(path).shards]

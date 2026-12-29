@@ -109,6 +109,24 @@ export function storedManifestPath(
   return stored
 }
 
+export function canonicalFsPath(path: string): string {
+  const resolved = realOrResolved(path)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+export function sameFsPath(left: string, right: string): boolean {
+  return canonicalFsPath(left) === canonicalFsPath(right)
+}
+
+export function pathsOverlap(left: string, right: string): boolean {
+  const a = canonicalFsPath(left)
+  const b = canonicalFsPath(right)
+  if (a === b) return true
+  const prefixA = a.endsWith(sep) ? a : `${a}${sep}`
+  const prefixB = b.endsWith(sep) ? b : `${b}${sep}`
+  return a.startsWith(prefixB) || b.startsWith(prefixA)
+}
+
 export function commonBundleRoot(paths: readonly string[]): string {
   if (paths.length === 0) reject('bundle has no paths')
   const resolved = paths.map((path) => resolve(path))

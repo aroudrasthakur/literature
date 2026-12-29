@@ -52,4 +52,4 @@ Training and validation must be partitioned by `dealGroupId`. A deal group canno
 
 Do not introduce a second competing dataset. The training view is an adapter over the seven `/2` tables, not a replacement for them.
 
-Validate a transferred training bundle with `python -m literature_ai.data.validate_views <view-directory>` after the move. The validator resolves portable relative paths from the manifest that names them and rejects absolute machine-specific paths. Restricted provenance, when present, stays outside actor inputs.
+Validate a transferred training bundle with `python -m literature_ai.data.validate_views <view-directory>` after the move. The validator resolves portable relative paths from the manifest that names them and rejects absolute machine-specific paths. When `restricted-provenance.json` is present, validation checks the provenance contract, represented-game identities and the integrity binding. Restricted provenance stays outside actor inputs.

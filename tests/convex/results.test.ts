@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { api } from '../../convex/_generated/api'
 import {
+  connectSeat,
   createBackendTest,
   expectAppError,
   expireGraceNow,
@@ -10,7 +11,6 @@ import {
   signInTestUser,
   startFilledMatch,
   startMatchUntilHostTurn,
-  submitFirstLegalAction,
 } from './helpers'
 
 describe('results', () => {
@@ -33,49 +33,48 @@ describe('results', () => {
     const t = createBackendTest()
     const host = await signInTestUser(t, 'Host')
 
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      const match = await startMatchUntilHostTurn(t, host)
-      await submitFirstLegalAction(
-        t,
-        host,
-        match.gameId,
-        `host-request-${attempt}`,
-      )
-      await expireHumanLeases(t, match.gameId)
-      await expireGraceNow(t, match.gameId)
-      try {
-        await runBotsUntilSeatBotAction(t, match.gameId, 'A1')
-      } catch {
-        continue
-      }
-      await finishMatchWithBots(t, match.gameId)
+    const match = await startMatchUntilHostTurn(t, host)
+    const sessionEpoch = await connectSeat(host, match.gameId)
+    const view = await host.asUser.query(api.games.getView, {
+      gameId: match.gameId,
+    })
+    // Starting a declaration keeps the turn on this seat, so the substitute
+    // bot is guaranteed the next action.
+    const submitted = await host.asUser.mutation(api.games.submitAction, {
+      gameId: match.gameId,
+      actionId: 'host-declaration',
+      expectedPhaseId: view.observation.public.phaseId,
+      expectedRevision: view.observation.public.revision,
+      controllerEpoch: view.controllerEpoch,
+      sessionEpoch,
+      action: { type: 'START_DECLARATION' },
+    })
+    expect(submitted.status).toBe('accepted')
+    await expireHumanLeases(t, match.gameId)
+    await expireGraceNow(t, match.gameId)
+    await runBotsUntilSeatBotAction(t, match.gameId, 'A1')
+    await finishMatchWithBots(t, match.gameId)
 
-      const result = await host.asUser.query(api.results.get, {
-        gameId: match.gameId,
-      })
-      expect(result).not.toBeNull()
-      const hostSeat = result?.participants.find(
-        (participant) => participant.seatIndex === 0,
-      )
-      expect(hostSeat?.humanActionCount).toBeGreaterThan(0)
-      expect(hostSeat?.botActionCount).toBeGreaterThan(0)
-      expect(hostSeat?.humanEvidence).toBe('partial')
-      expect(
-        hostSeat?.segments.some(
-          (segment) => segment.controllerKind === 'human',
-        ),
-      ).toBe(true)
-      expect(
-        hostSeat?.segments.some((segment) => segment.controllerKind === 'bot'),
-      ).toBe(true)
-      expect(
-        result?.participants.every(
-          (participant) => !('originalUserId' in participant),
-        ),
-      ).toBe(true)
-      return
-    }
-
-    throw new Error('The substitute bot never acted before the match ended.')
+    const result = await host.asUser.query(api.results.get, {
+      gameId: match.gameId,
+    })
+    expect(result).not.toBeNull()
+    const hostSeat = result?.participants.find(
+      (participant) => participant.seatIndex === 0,
+    )
+    expect(hostSeat?.humanActionCount).toBeGreaterThan(0)
+    expect(hostSeat?.botActionCount).toBeGreaterThan(0)
+    expect(hostSeat?.humanEvidence).toBe('partial')
+    expect(
+      hostSeat?.segments.some((segment) => segment.controllerKind === 'human'),
+    ).toBe(true)
+    expect(
+      hostSeat?.segments.some((segment) => segment.controllerKind === 'bot'),
+    ).toBe(true)
+    expect(
+      result?.participants.every(
+        (participant) => !('originalUserId' in participant),
+      ),
+    ).toBe(true)
   })
 })

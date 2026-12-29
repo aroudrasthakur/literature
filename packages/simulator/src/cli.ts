@@ -22,7 +22,9 @@ import {
   runCorpus,
   verifyCorpus,
 } from './runner/corpus.ts'
+import { checkpointCounts, enableCheckpoints } from './runner/checkpoints.ts'
 import { generateDataset } from './runner/generate.ts'
+import { pathsOverlap } from './runner/paths.ts'
 import { POLICIES } from './runner/policies.ts'
 
 const HELP = `Literature synthetic game generator
@@ -39,8 +41,13 @@ const HELP = `Literature synthetic game generator
   corpus-verify --in <dir> [--workers N]
   corpus-status --in <dir>
   corpus-stats --in <dir>
-  corpus-merge --out <dir> [--workers N] <corpus> <corpus> [...]
+  corpus-merge --out <dir> [--workers N] [--independent-seeds] <corpus> <corpus> [...]
   merge-views --out <dir> <views> <views> [...]
+
+corpus-merge, corpus-verify and export-views accept --checkpoints <dir>.
+Finished blocks are kept there and reused only while the block content, the
+corpus manifests and the installed code still match. With --checkpoints,
+--workers also spreads blocks across threads, and export-views honors it.
 
 Without --policy the configured mix of policies plays. --policy seats one
 everywhere: ${Object.keys(POLICIES).join(', ')}.
@@ -103,11 +110,39 @@ async function main(): Promise<number> {
       resume: { type: 'boolean' },
       'block-size': { type: 'string' },
       'player-actions': { type: 'string' },
+      'independent-seeds': { type: 'boolean' },
+      checkpoints: { type: 'string' },
       help: { type: 'boolean' },
     },
   })
   const command = positionals[0]
   const workers = number(values.workers) ?? Math.min(8, availableParallelism())
+  if (values.checkpoints) {
+    if (!['corpus-merge', 'corpus-verify', 'export-views'].includes(command)) {
+      throw new Error(`--checkpoints is not supported by ${command}`)
+    }
+    const checkpoints = fromCaller(values.checkpoints)
+    const used = [values.in, values.out, ...positionals.slice(1)]
+      .filter((path): path is string => path !== undefined)
+      .map(fromCaller)
+    if (values.in && existsSync(join(fromCaller(values.in), 'manifest.json'))) {
+      const manifest = JSON.parse(
+        readFileSync(join(fromCaller(values.in), 'manifest.json'), 'utf8'),
+      ) as { sources?: { path?: string }[] }
+      for (const source of manifest.sources ?? []) {
+        if (source.path) used.push(resolve(fromCaller(values.in), source.path))
+      }
+    }
+    if (used.some((path) => pathsOverlap(checkpoints, path))) {
+      throw new Error('--checkpoints must be outside the inputs and output')
+    }
+    enableCheckpoints(checkpoints)
+  }
+  const reportCheckpoints = () => {
+    if (values.checkpoints) {
+      console.error(`checkpoints ${JSON.stringify(checkpointCounts())}`)
+    }
+  }
 
   if (command === 'generate' && values.out) {
     const fromFile: ConfigOverrides = values.config
@@ -231,7 +266,11 @@ async function main(): Promise<number> {
   }
 
   if (command === 'corpus-verify' && values.in) {
-    const report = await verifyCorpus(fromCaller(values.in), workers)
+    const report = await verifyCorpus(
+      fromCaller(values.in),
+      workers,
+      (message) => console.error(message),
+    )
     console.log(
       JSON.stringify(
         {
@@ -245,6 +284,7 @@ async function main(): Promise<number> {
         2,
       ),
     )
+    reportCheckpoints()
     return report.failures.length === 0 ? 0 : 1
   }
 
@@ -266,6 +306,10 @@ async function main(): Promise<number> {
       sources,
       fromCaller(values.out),
       workers,
+      {
+        seedWorkflow: values['independent-seeds'] ? 'independent' : 'shared',
+        hooks: { progress: (message) => console.error(message) },
+      },
     )
     console.log(
       JSON.stringify(
@@ -278,12 +322,15 @@ async function main(): Promise<number> {
         2,
       ),
     )
+    reportCheckpoints()
     return 0
   }
 
   if (command === 'merge-views' && values.out) {
     const sources = positionals.slice(1).map(fromCaller)
-    const manifest = await mergeViews(sources, fromCaller(values.out))
+    const manifest = await mergeViews(sources, fromCaller(values.out), {
+      progress: (message) => console.error(message),
+    })
     console.log(JSON.stringify(manifest, null, 2))
     return 0
   }
@@ -310,8 +357,27 @@ async function main(): Promise<number> {
         schema === 'literature-production/1' ||
         schema === 'literature-corpus-merge/1'
       ) {
-        const exported = await exportCorpusViews(input, output, split)
-        console.log(JSON.stringify({ views: exported.views, split }, null, 2))
+        const exported = await exportCorpusViews(
+          input,
+          output,
+          split,
+          { progress: (message) => console.error(message) },
+          values.checkpoints ? workers : 1,
+        )
+        console.log(
+          JSON.stringify(
+            values.checkpoints
+              ? {
+                  views: exported.views,
+                  split,
+                  eligibility: exported.eligibility,
+                }
+              : { views: exported.views, split },
+            null,
+            2,
+          ),
+        )
+        reportCheckpoints()
         return 0
       }
     }
