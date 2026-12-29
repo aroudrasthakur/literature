@@ -37,8 +37,10 @@ class InMemorySupervisedDataset:
 
 
 class InMemoryImitationDataset:
-    def __init__(self, examples: list[ImitationRecord]) -> None:
+    def __init__(self, examples: list[ImitationRecord], records_seen: int | None = None) -> None:
         self.examples = examples
+        # Counts the records before the eligibility filter, when known.
+        self.records_seen = records_seen
         for example in examples:
             example.validate()
 
@@ -128,9 +130,11 @@ def load_imitation_jsonl(
     path: str | Path, split: str | None = None
 ) -> InMemoryImitationDataset:
     examples = []
+    records_seen = 0
     for view in iter_training_views(path):
         if split is not None and view.split != split:
             continue
+        records_seen += 1
         if not view.metadata["eligibility"]["imitation"]:
             continue
         if view.targets.get("action") is None:
@@ -138,7 +142,7 @@ def load_imitation_jsonl(
         examples.append(view)
     if not examples:
         raise ContractError("demonstration dataset is empty")
-    return InMemoryImitationDataset(examples)
+    return InMemoryImitationDataset(examples, records_seen)
 
 
 def validate_game_split(

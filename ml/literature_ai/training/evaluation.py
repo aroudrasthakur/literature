@@ -18,6 +18,7 @@ from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.checkpoints import load_training_checkpoint
 from literature_ai.training.config import TrainingConfig
+from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.population import OpponentSpec
 from literature_ai.training.rewards import RewardConfig, RewardTracker
 from literature_ai.training.rollout_buffer import RolloutBuffer
@@ -252,10 +253,39 @@ def measure_gameplay_metrics(buffer: RolloutBuffer) -> dict[str, Any]:
     }
 
 
+EVALUATION_METRICS = {
+    "evaluated_win_rate": "win_rate",
+    **{
+        name: name
+        for name in (
+            "matches completed truncated failed completion_rate truncation_rate "
+            "request_success_rate declaration_accuracy average_sets_won average_sets_lost "
+            "average_set_difference average_completed_game_length average_decisions "
+            "illegal_action_rate timeout_frequency inference_latency_seconds wall_clock_seconds"
+        ).split()
+    },
+}
+
+
+def evaluation_metrics(summary: dict[str, Any]) -> dict[str, float]:
+    """The measured fields of a summary. Fields that are null were not measured."""
+    metrics = {
+        f"evaluation/{name}": summary[key]
+        for key, name in EVALUATION_METRICS.items()
+        if summary.get(key) is not None
+    }
+    interval = summary.get("evaluated_win_rate_ci")
+    if interval:
+        metrics["evaluation/win_rate_low"] = interval["low"]
+        metrics["evaluation/win_rate_high"] = interval["high"]
+    return metrics
+
+
 def evaluate_checkpoint(
     checkpoint: str | None,
     profile: dict[str, Any],
     output_dir: str | Path,
+    logger: ExperimentLogger | None = None,
 ) -> dict[str, Any]:
     started = time.time()
     mode = resolve_evaluation_mode(profile)
@@ -537,6 +567,8 @@ def evaluate_checkpoint(
             summary["declaration_accuracy"] = (
                 None if correct + incorrect == 0 else correct / (correct + incorrect)
             )
+    if logger is not None:
+        logger.emit("evaluation", evaluation_metrics(summary), step=0)
     payload = {"profile": profile, "matches": matches, "summary": summary}
     (destination / "evaluation.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return payload

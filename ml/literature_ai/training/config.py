@@ -20,6 +20,7 @@ from literature_ai.contracts.version import (
     RULESET_ID,
     RULESET_VERSION,
 )
+from literature_ai.training.observability import ObservabilityConfig
 
 TRAINING_SCHEMA_VERSION = 1
 SUPPORTED_STAGES = (
@@ -102,6 +103,7 @@ ALLOWED_CONFIG_FIELDS = {
     "memoryLimitMb",
     "modelConfigPath",
     "policyCacheCapacity",
+    "observability",
     *RESERVED_CONFIG_FIELDS,
 }
 
@@ -164,6 +166,7 @@ class TrainingConfig:
     memory_limit_mb: int | None = None
     model_config_path: str | None = None
     policy_cache_capacity: int = 4
+    observability: ObservabilityConfig = field(default_factory=ObservabilityConfig)
 
     def actor_lr(self) -> float:
         return self.learning_rate if self.actor_learning_rate is None else self.actor_learning_rate
@@ -263,6 +266,7 @@ class TrainingConfig:
                 total += weight
             if abs(total - 1.0) > 1e-6:
                 raise ContractError("difficulty distribution weights must sum to 1")
+        self.observability.validate()
         if self.memory_limit_mb is not None and self.memory_limit_mb < 1:
             raise ContractError("memory limit must be positive when configured")
         if self.initialization_mode == "resume" and not self.resume_checkpoint:
@@ -339,6 +343,7 @@ class TrainingConfig:
             "memoryLimitMb": self.memory_limit_mb,
             "modelConfigPath": self.model_config_path,
             "policyCacheCapacity": self.policy_cache_capacity,
+            "observability": self.observability.to_dict(),
             "rulesetId": RULESET_ID,
             "rulesetVersion": RULESET_VERSION,
             "modelSchemaVersion": MODEL_SCHEMA_VERSION,
@@ -416,6 +421,7 @@ class TrainingConfig:
             memory_limit_mb=_optional_int(payload.get("memoryLimitMb")),
             model_config_path=payload.get("modelConfigPath"),
             policy_cache_capacity=int(payload.get("policyCacheCapacity", 4)),
+            observability=ObservabilityConfig.from_dict(payload.get("observability")),
         )
         config.validate()
         return config

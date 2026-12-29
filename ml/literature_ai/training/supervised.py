@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import numpy as np
@@ -12,6 +13,18 @@ from literature_ai.data.dataset import InMemorySupervisedDataset
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.reasoning.constraints import IMPOSSIBLE
 from literature_ai.training.config import TrainingConfig, build_optimizer
+from literature_ai.training.metrics import ExperimentLogger
+from literature_ai.training.profiling import StepObserver
+
+# First history length of each reported group.
+HISTORY_BUCKETS = (0, 32, 64, 128, 256)
+
+
+def history_bucket(length: int) -> str:
+    index = max(place for place, start in enumerate(HISTORY_BUCKETS) if length >= start)
+    if index + 1 == len(HISTORY_BUCKETS):
+        return f"{HISTORY_BUCKETS[index]:03d}-up"
+    return f"{HISTORY_BUCKETS[index]:03d}-{HISTORY_BUCKETS[index + 1] - 1:03d}"
 
 
 def expected_calibration_error(
@@ -56,7 +69,9 @@ def masked_ownership_loss(
     brier_values = []
     confidences: list[float] = []
     corrects: list[int] = []
+    per_example: list[tuple[int, int, float]] = []
     for batch_index in range(batch):
+        first_value, first_correct = len(nll_values), unknown_correct
         for card in range(cards):
             if not bool(unresolved_mask[batch_index, card]):
                 continue
@@ -88,6 +103,8 @@ def masked_ownership_loss(
             else:
                 known_total += 1
                 known_correct += int(predicted == owner)
+        values = nll_values[first_value:]
+        per_example.append((len(values), unknown_correct - first_correct, sum(values)))
     if not losses:
         raise ContractError("supervised batch has no unknown unresolved labels")
     loss = torch.stack(losses).mean()
@@ -105,6 +122,7 @@ def masked_ownership_loss(
         "known_correct": float(known_correct),
         "confidences": confidences,
         "corrects": corrects,
+        "per_example": per_example,
         "constraint_violations": 0.0,
     }
     return loss, metrics
@@ -122,6 +140,7 @@ def train_supervised(
     config: TrainingConfig,
     device: torch.device,
     resume_state: dict[str, Any] | None = None,
+    logger: ExperimentLogger | None = None,
 ) -> dict[str, Any]:
     policy.transformer.train()
     for parameter in policy.transformer.parameters():
@@ -147,24 +166,53 @@ def train_supervised(
         if "best_state" in resume_state:
             best_state = resume_state["best_state"]
         history = list(resume_state.get("history", []))
+    steps_per_epoch = len(_iter_batches(train_data, config.batch_size))
+    saved_step = (resume_state or {}).get("global_step")
+    observer = StepObserver(
+        logger,
+        device,
+        start_step=start_epoch * steps_per_epoch if saved_step is None else int(saved_step),
+    )
+    observer.total_steps = observer.step + steps_per_epoch * max(
+        config.supervised_epochs - start_epoch, 0
+    )
     for epoch in range(start_epoch, config.supervised_epochs):
         epoch_losses = []
+        epoch_started = time.perf_counter()
+        observer.restart_clock()
         for batch_indices in _iter_batches(train_data, config.batch_size):
-            batch = collate_supervised([train_data[index] for index in batch_indices], device)
-            encoded = policy.transformer(batch["observation_vectors"], batch["event_batch"])
-            loss, _metrics = masked_ownership_loss(
-                encoded["ownership_logits"],
-                batch["true_owners"],
-                batch["unresolved_mask"],
-                batch["unknown_owner_mask"],
-                batch["constraints"],
-            )
+            with observer.phase("data"):
+                batch = collate_supervised([train_data[index] for index in batch_indices], device)
+            with observer.phase("forward", on_device=True):
+                encoded = policy.transformer(batch["observation_vectors"], batch["event_batch"])
+            with observer.phase("loss"):
+                loss, _metrics = masked_ownership_loss(
+                    encoded["ownership_logits"],
+                    batch["true_owners"],
+                    batch["unresolved_mask"],
+                    batch["unknown_owner_mask"],
+                    batch["constraints"],
+                )
             optimizer.zero_grad()
-            loss.backward()
-            nn.utils.clip_grad_norm_(policy.transformer.parameters(), config.grad_clip)
-            optimizer.step()
+            with observer.phase("backward", on_device=True):
+                loss.backward()
+            grad_norm = nn.utils.clip_grad_norm_(policy.transformer.parameters(), config.grad_clip)
+            with observer.phase("optimizer", on_device=True):
+                optimizer.step()
             epoch_losses.append(float(loss.detach()))
+            observer.end_step(
+                {
+                    "train/loss": epoch_losses[-1],
+                    "train/grad_norm": grad_norm,
+                    "train/learning_rate": float(optimizer.param_groups[0]["lr"]),
+                },
+                samples=len(batch_indices),
+                epoch=epoch,
+            )
+        observer.flush(epoch)
+        validation_started = time.perf_counter()
         validation = evaluate_supervised(policy, validation_data, config, device)
+        validation_seconds = time.perf_counter() - validation_started
         history.append(
             {
                 "epoch": float(epoch),
@@ -181,8 +229,26 @@ def train_supervised(
             }
         else:
             stale += 1
-            if stale >= config.early_stopping_patience:
-                break
+        stopped = stale >= config.early_stopping_patience
+        if logger is not None:
+            logger.emit(
+                "epoch",
+                {
+                    **ownership_metrics(validation),
+                    "train/epoch_loss": history[-1]["train_loss"],
+                    "validation/best_loss": best,
+                    "validation/loss_gap": validation["nll"] - history[-1]["train_loss"],
+                    "validation/early_stopping_stale": stale,
+                    "validation/early_stopped": stopped,
+                    "performance/epoch_seconds": validation_started - epoch_started,
+                    "performance/validation_seconds": validation_seconds,
+                },
+                step=observer.step,
+                epoch=epoch,
+                record=history[-1],
+            )
+        if stopped:
+            break
         policy.transformer.train()
     latest_state = {
         key: value.detach().cpu().clone() for key, value in policy.transformer.state_dict().items()
@@ -196,7 +262,52 @@ def train_supervised(
         "latest_state": latest_state,
         "epoch": len(history),
         "early_stopping_stale": stale,
+        "global_step": observer.step,
     }
+
+
+def ownership_metrics(validation: dict[str, Any]) -> dict[str, float]:
+    """Name the results of `evaluate_supervised` for the log.
+
+    Two of its fields are left out because they are not measurements:
+    `constraint_violation_rate` is a constant, and `baseline_ece` counts every
+    uniform guess as correct.
+    """
+    metrics = {
+        "validation/loss": validation["nll"],
+        "validation/games": validation["evaluated_games"],
+        "validation/records": sum(row["examples"] for row in validation["by_difficulty"].values()),
+        "ownership/nll": validation["nll"],
+        "ownership/unknown_accuracy": validation["unknown_accuracy"],
+        "ownership/brier": validation["brier"],
+        "ownership/ece": validation["ece"],
+        "ownership/unknown_cards": validation["unknown_count"],
+        "ownership/known_cards": validation["known_count"],
+        "ownership/uniform_baseline_nll": validation["baseline_nll"],
+        "ownership/uniform_baseline_accuracy": validation["baseline_unknown_accuracy"],
+        "ownership/uniform_baseline_brier": validation["baseline_brier"],
+    }
+    if validation["known_count"]:
+        metrics["ownership/known_accuracy"] = validation["known_accuracy"]
+    for prefix, groups in (
+        ("ownership/by_difficulty", validation["by_difficulty"]),
+        ("ownership/by_history", validation["by_history"]),
+    ):
+        for group, row in groups.items():
+            for name, value in row.items():
+                metrics[f"{prefix}/{group}/{name}"] = value
+    return metrics
+
+
+def _grouped(groups: dict[str, list[tuple[int, int, float]]]) -> dict[str, dict[str, float]]:
+    rows = {}
+    for name, items in sorted(groups.items()):
+        cards = sum(count for count, _correct, _nll in items)
+        rows[name] = {"examples": float(len(items))}
+        if cards:
+            rows[name]["unknown_accuracy"] = sum(correct for _, correct, _ in items) / cards
+            rows[name]["nll"] = sum(nll for _, _, nll in items) / cards
+    return rows
 
 
 def evaluate_supervised(
@@ -215,6 +326,8 @@ def evaluate_supervised(
     confidences: list[float] = []
     corrects: list[int] = []
     games = set()
+    difficulty_groups: dict[str, list[tuple[int, int, float]]] = {}
+    history_groups: dict[str, list[tuple[int, int, float]]] = {}
     with torch.no_grad():
         for batch_indices in _iter_batches(dataset, config.batch_size):
             examples = [dataset[index] for index in batch_indices]
@@ -236,15 +349,14 @@ def evaluate_supervised(
             brier_sum += metrics["brier_sum"]
             confidences.extend(metrics["confidences"])
             corrects.extend(metrics["corrects"])
+            for example, result in zip(examples, metrics["per_example"], strict=True):
+                difficulty_groups.setdefault(str(example.difficulty), []).append(result)
+                history_groups.setdefault(history_bucket(len(example.history)), []).append(result)
     baseline = evaluate_uniform_owner_baseline(dataset)
-    by_difficulty: dict[str, dict[str, float]] = {}
     by_depth: dict[str, dict[str, float]] = {}
     for example in dataset.examples:
-        difficulty_key = str(example.difficulty)
         depth_key = str(len(example.history))
-        by_difficulty.setdefault(difficulty_key, {"examples": 0.0})
         by_depth.setdefault(depth_key, {"examples": 0.0})
-        by_difficulty[difficulty_key]["examples"] += 1.0
         by_depth[depth_key]["examples"] += 1.0
     return {
         "nll": nll_sum / max(unknown_count, 1.0),
@@ -260,7 +372,8 @@ def evaluate_supervised(
         "baseline_nll": baseline["nll"],
         "baseline_brier": baseline["brier"],
         "baseline_ece": baseline["ece"],
-        "by_difficulty": by_difficulty,
+        "by_difficulty": _grouped(difficulty_groups),
+        "by_history": _grouped(history_groups),
         "by_observation_depth": by_depth,
     }
 
