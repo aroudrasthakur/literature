@@ -125,6 +125,7 @@ class TrainingViewExample:
     metadata: dict[str, Any]
     schema_version: str = TRAINING_VIEW_SCHEMA
     dataset_schema: str = DATASET_SCHEMA
+    provenance: str = "natural"
 
     def validate(self) -> None:
         parse_training_view(
@@ -134,7 +135,7 @@ class TrainingViewExample:
                 "gameId": self.game_id,
                 "dealGroupId": self.deal_group_id,
                 "split": self.split,
-                "provenance": "natural",
+                "provenance": self.provenance,
                 "termination": "truncated" if self.truncated else "finished",
                 "truncated": self.truncated,
                 "decisionId": self.decision_id,
@@ -212,6 +213,7 @@ def parse_training_view(payload: dict[str, Any]) -> TrainingViewExample:
         history=history,
         outcome=str(targets["outcome"]),
         truncated=truncated,
+        provenance=provenance,
         owners=owners,
         unknown_mask=unknown_mask,
         unresolved_mask=unresolved_mask,

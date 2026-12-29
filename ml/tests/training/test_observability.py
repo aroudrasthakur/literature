@@ -3,6 +3,9 @@ from __future__ import annotations
 import getpass
 import json
 import math
+import os
+import re
+import shutil
 import socket
 import sys
 import time
@@ -20,6 +23,7 @@ from literature_ai.training.evaluation_runner import main as evaluation_main
 from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.observability import (
     ObservabilityConfig,
+    dataset_fingerprint,
     is_uploaded_metric,
     training_metadata,
     uploaded_metadata,
@@ -38,6 +42,8 @@ from tests.training.observability_helpers import (
     supervised_config,
     write_views,
 )
+from tests.training.view_helpers import make_training_view
+from tests.training.view_io import write_view_dir
 
 SECRET = "f" * 40
 CPU = torch.device("cpu")
@@ -694,3 +700,59 @@ def test_supervised_and_imitation_train_on_the_gpu(tmp_path, stage) -> None:
     train = next(row["metrics"] for row in rows if row["event"] == "train")
     assert train["performance/backward_seconds"] > 0
     assert train["train/loss"] is not None
+
+
+def write_blocks(root: Path, games: list[str], key: str = "blocks") -> Path:
+    """A view directory whose top manifest lists only names and counts, as exports do."""
+    entries = []
+    for index, game in enumerate(games):
+        name = f"block-{index:05d}"
+        write_view_dir(root / name, [make_training_view(game)])
+        entries.append({"name": name, "views": 1})
+    manifest = {
+        "schemaVersion": "literature-training-view/3",
+        "datasetSchema": "literature-dataset/2",
+        "views": len(games),
+        key: entries,
+    }
+    (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("key", ["blocks", "sources"])
+def test_fingerprint_covers_the_content_of_every_block(tmp_path, key) -> None:
+    first = write_blocks(tmp_path / "first", ["a", "b"], key)
+    other = write_blocks(tmp_path / "other", ["a", "c"], key)
+    same_manifest = (first / "manifest.json").read_bytes() == (other / "manifest.json").read_bytes()
+    assert same_manifest
+    fingerprint = dataset_fingerprint(first)
+    assert fingerprint is not None and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+    assert dataset_fingerprint(other) != fingerprint
+    assert dataset_fingerprint(write_blocks(tmp_path / "swapped", ["b", "a"], key)) != fingerprint
+    # A block inside a merged dataset still counts.
+    merged = []
+    for source in (first, other):
+        root = tmp_path / f"merged-{source.name}"
+        root.mkdir()
+        listing = {"sources": [{"name": f"../{source.name}", "views": 2}], "views": 2}
+        (root / "manifest.json").write_text(json.dumps(listing), encoding="utf-8")
+        merged.append(dataset_fingerprint(root))
+    assert None not in merged and merged[0] != merged[1]
+
+
+def test_fingerprint_survives_a_copy(tmp_path) -> None:
+    source = write_blocks(tmp_path / "source", ["a", "b"])
+    copy = tmp_path / "elsewhere" / "renamed"
+    shutil.copytree(source, copy)
+    for path in copy.rglob("*.jsonl"):
+        os.utime(path, (1, 1))
+    assert dataset_fingerprint(copy) == dataset_fingerprint(source)
+
+
+def test_fingerprint_is_missing_when_a_block_is(tmp_path) -> None:
+    root = write_blocks(tmp_path / "views", ["a", "b"])
+    shutil.rmtree(root / "block-00001")
+    assert dataset_fingerprint(root) is None
+    assert dataset_fingerprint(tmp_path / "absent") is None
+    (root / "manifest.json").write_text("[]", encoding="utf-8")
+    assert dataset_fingerprint(root) is None

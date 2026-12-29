@@ -297,6 +297,26 @@ def test_ineligible_and_empty_records_are_left_out(tmp_path) -> None:
         train_behavior_cloning(small_policy(), refused, TrainingConfig(), CPU)
 
 
+@pytest.mark.parametrize("provenance", ["natural", "authored_deal", "branch", "scripted"])
+def test_a_parsed_record_stays_valid(tmp_path, provenance) -> None:
+    natural = provenance == "natural"
+    payload = make_training_view("record")
+    payload["provenance"] = provenance
+    payload["metadata"]["eligibility"] = dict.fromkeys(("ownership", "imitation", "value"), natural)
+    view = parse_training_view(payload)
+    assert view.provenance == provenance
+    view.validate()
+    InMemorySupervisedDataset([view])
+    # It must not pass as natural play either.
+    payload["metadata"]["eligibility"] = dict.fromkeys(
+        ("ownership", "imitation", "value"), not natural
+    )
+    with pytest.raises(ContractError, match="eligibility"):
+        parse_training_view(payload)
+    path = write(tmp_path / "views.jsonl", [make_training_view("good")])
+    assert load_supervised_jsonl(path)[0].provenance == "natural"
+
+
 def mark_known(row: dict[str, Any]) -> None:
     row["targets"]["unknownMask"][20] = False
 

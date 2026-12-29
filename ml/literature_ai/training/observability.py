@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import math
 import os
 import platform
@@ -231,11 +232,32 @@ def dataset_fingerprint(path: str | Path | None) -> str | None:
         return None
     target = Path(path)
     if target.is_dir():
-        target = target / "manifest.json"
+        return _directory_fingerprint(target)
     if not target.is_file():
         return None
     with target.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _directory_fingerprint(root: Path) -> str | None:
+    """Hash the content checksums of every part, in order, through nested manifests.
+
+    Names, locations and dates are left out, so a copied dataset keeps its fingerprint.
+    """
+    try:
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        digest = hashlib.sha256()
+        for part in manifest.get("files") or []:
+            digest.update(f"part {part['rows']} {part['contentSha256']}\n".encode())
+        if "files" not in manifest:
+            for block in manifest.get("blocks") or manifest.get("sources") or []:
+                child = _directory_fingerprint(root / (block.get("name") or block["path"]))
+                if child is None:
+                    return None
+                digest.update(f"block {child}\n".encode())
+        return digest.hexdigest()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
 
 
 def _git(*arguments: str) -> str | None:
