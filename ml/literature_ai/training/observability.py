@@ -178,6 +178,8 @@ UPLOADED_METADATA = frozenset(
         "modelSchemaVersion memorySchemaVersion featureSchemaVersion trainingSeed gitCommit "
         "gitDirty datasetSchema trainingViewSchema datasetFingerprint trainRecords "
         "validationRecords trainGames validationGames imitationRecordsSeen "
+        "trainRecordsEligible validationRecordsEligible maxTrainRecords maxValidationRecords "
+        "shuffleBuffer dataWorkers prefetchChunks pinMemory "
         "imitationRecordsEligible ownershipRecordsSeen ownershipRecordsEligible "
         "parameterCount evaluationProfile evaluationMode "
         "model.cardEmbeddingDim model.seatEmbeddingDim model.eventEmbeddingDim model.modelDim "

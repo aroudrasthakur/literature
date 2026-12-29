@@ -27,11 +27,11 @@ def test_imitation_optimizer_sees_only_training_records(tmp_path, monkeypatch) -
     train, evaluate = runner.train_behavior_cloning, runner.evaluate_behavior_cloning
 
     def record_train(policy, examples, *args, **kwargs):
-        seen["train"] = [example.game_id for example in examples]
+        seen["train"] = [record.game_id for [record] in examples.batches(1)]
         return train(policy, examples, *args, **kwargs)
 
     def record_eval(policy, examples, device):
-        seen["validation"] = [example.game_id for example in examples]
+        seen["validation"] = [record.game_id for [record] in examples.batches(1)]
         return evaluate(policy, examples, device)
 
     monkeypatch.setattr(runner, "train_behavior_cloning", record_train)

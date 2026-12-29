@@ -104,6 +104,13 @@ ALLOWED_CONFIG_FIELDS = {
     "modelConfigPath",
     "policyCacheCapacity",
     "observability",
+    "maxTrainRecords",
+    "maxValidationRecords",
+    "shuffleBuffer",
+    "dataWorkers",
+    "prefetchChunks",
+    "pinMemory",
+    "checkpointEverySteps",
     *RESERVED_CONFIG_FIELDS,
 }
 
@@ -166,6 +173,13 @@ class TrainingConfig:
     memory_limit_mb: int | None = None
     model_config_path: str | None = None
     policy_cache_capacity: int = 4
+    max_train_records: int | None = None
+    max_validation_records: int | None = None
+    shuffle_buffer: int = 8192
+    data_workers: int = 0
+    prefetch_chunks: int = 4
+    pin_memory: bool = True
+    checkpoint_every_steps: int | None = None
     observability: ObservabilityConfig = field(default_factory=ObservabilityConfig)
 
     def actor_lr(self) -> float:
@@ -215,6 +229,15 @@ class TrainingConfig:
             raise ContractError("cpu thread limit must be positive")
         if self.max_retained_checkpoints < 1 or self.checkpoint_frequency < 1:
             raise ContractError("checkpoint limits must be positive")
+        for name, limit in (
+            ("maxTrainRecords", self.max_train_records),
+            ("maxValidationRecords", self.max_validation_records),
+            ("checkpointEverySteps", self.checkpoint_every_steps),
+        ):
+            if limit is not None and limit < 1:
+                raise ContractError(f"{name} must be positive when configured")
+        if self.shuffle_buffer < 0 or self.data_workers < 0 or self.prefetch_chunks < 1:
+            raise ContractError("shuffleBuffer, dataWorkers or prefetchChunks is out of range")
         for name, value in (
             ("learningRate", self.learning_rate),
             ("actorLearningRate", self.actor_lr()),
@@ -344,6 +367,13 @@ class TrainingConfig:
             "memoryLimitMb": self.memory_limit_mb,
             "modelConfigPath": self.model_config_path,
             "policyCacheCapacity": self.policy_cache_capacity,
+            "maxTrainRecords": self.max_train_records,
+            "maxValidationRecords": self.max_validation_records,
+            "shuffleBuffer": self.shuffle_buffer,
+            "dataWorkers": self.data_workers,
+            "prefetchChunks": self.prefetch_chunks,
+            "pinMemory": self.pin_memory,
+            "checkpointEverySteps": self.checkpoint_every_steps,
             "observability": self.observability.to_dict(),
             "rulesetId": RULESET_ID,
             "rulesetVersion": RULESET_VERSION,
@@ -422,6 +452,13 @@ class TrainingConfig:
             memory_limit_mb=_optional_int(payload.get("memoryLimitMb")),
             model_config_path=payload.get("modelConfigPath"),
             policy_cache_capacity=int(payload.get("policyCacheCapacity", 4)),
+            max_train_records=_optional_int(payload.get("maxTrainRecords")),
+            max_validation_records=_optional_int(payload.get("maxValidationRecords")),
+            shuffle_buffer=int(payload.get("shuffleBuffer", 8192)),
+            data_workers=int(payload.get("dataWorkers", 0)),
+            prefetch_chunks=int(payload.get("prefetchChunks", 4)),
+            pin_memory=bool(payload.get("pinMemory", True)),
+            checkpoint_every_steps=_optional_int(payload.get("checkpointEverySteps")),
             observability=ObservabilityConfig.from_dict(payload.get("observability")),
         )
         config.validate()

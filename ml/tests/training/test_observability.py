@@ -149,6 +149,9 @@ def test_supervised_rows_have_consistent_counters_and_times(tmp_path) -> None:
         ("train", 2, 0),
         ("train", 3, 0),
         ("epoch", 3, 0),
+        # Every epoch saves a checkpoint to resume from, and the best one when it improved.
+        ("checkpoint", 3, 1),
+        ("checkpoint", 3, 1),
         ("train", 5, 1),
         ("train", 6, 1),
         ("epoch", 6, 1),
@@ -163,7 +166,7 @@ def test_supervised_rows_have_consistent_counters_and_times(tmp_path) -> None:
     assert epochs[0]["train_loss"] == epochs[0]["metrics"]["train/epoch_loss"]
     assert epochs[0]["metrics"]["ownership/by_difficulty/100/examples"] == 2
     kinds = [row["kind"] for row in rows if row["event"] == "checkpoint"]
-    assert kinds == ["latest:supervised-latest.pt", "best:supervised.pt"]
+    assert kinds == ["latest:supervised-latest.pt", "best:supervised.pt"] * 2
 
 
 def test_rows_are_on_disk_while_training_runs(tmp_path, monkeypatch) -> None:
@@ -511,8 +514,10 @@ def test_imitation_metrics(tmp_path, fake) -> None:
     assert events == [
         ("train", 2),
         ("epoch", 2),
+        ("checkpoint", 2),
         ("train", 4),
         ("epoch", 4),
+        ("checkpoint", 4),
         ("validation", 4),
         ("checkpoint", 4),
     ]
