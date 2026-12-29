@@ -1,6 +1,6 @@
 # Literature AI dataset contract
 
-This note records the training-side dataset interface. Production dataset generation is owned separately and still needs owner approval. The owner approved the `/2` training intake on 2026-12-28.
+This note records the training-side dataset interface. Production dataset generation is owned separately. The owner approved the `/2` training intake on 2026-12-28. A sealed training bundle may be validated without the original canonical corpora.
 
 ## Schema
 
@@ -46,10 +46,10 @@ A truncated game is included for ownership labels. Its outcome is `censored`, no
 
 ## Splits
 
-Training and validation must be partitioned by `dealGroupId`. A deal group cannot appear in more than one split. The same `gameId` also cannot cross splits. Missing `dealGroupId` is rejected. External validation files and split manifests are supported. Overlap is rejected. TypeScript verification also rejects rotational and team-swapped copies that cross splits, including across blocks and corpus directories. Python validates nested view manifests as one dataset: duplicate decisions, duplicate games across blocks, split conflicts, missing files, cyclic references and incorrect record counts are rejected. Imitation training consumes only the stored `train` split. Validation records are used only for validation. Test records are not used for training, tuning or checkpoint selection.
+Training and validation must be partitioned by `dealGroupId`. A deal group cannot appear in more than one split. The same `gameId` also cannot cross splits. Missing `dealGroupId` is rejected. External validation files and split manifests are supported. Overlap is rejected. TypeScript verification also rejects rotational and team-swapped copies that cross splits, including across blocks and corpus directories. Python validates nested view manifests as one dataset: duplicate decisions, duplicate games across blocks, split conflicts, missing files, cyclic references, nested checksum identity and incorrect record counts are rejected. Manifest-backed production shards must declare a row count and a 64-character SHA-256 of the decompressed JSONL bytes. A declared empty split block is valid when its manifest, schema and zero count agree. Standalone JSONL remains available for development and is not treated as a manifest-verified production shard. Training entry points still reject a required empty split. Imitation training consumes only the stored `train` split. Validation records are used only for validation. Test records are not used for training, tuning or checkpoint selection.
 
 ## Coordination
 
 Do not introduce a second competing dataset. The training view is an adapter over the seven `/2` tables, not a replacement for them.
 
-Production dataset validation remains pending until the owner authorizes generation of that dataset.
+Validate a transferred training bundle with `python -m literature_ai.data.validate_views <view-directory>` after the move. The validator resolves portable relative paths from the manifest that names them and rejects absolute machine-specific paths. Restricted provenance, when present, stays outside actor inputs.

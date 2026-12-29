@@ -11,11 +11,11 @@ from tests.training.view_io import write_view_dir
 
 
 def test_two_valid_independent_corpora(tmp_path) -> None:
-    left = write_view_dir(
+    write_view_dir(
         tmp_path / "left",
         [make_training_view("g-left", "deal-left")],
     )
-    right = write_view_dir(
+    write_view_dir(
         tmp_path / "right",
         [make_training_view("g-right", "deal-right", split="validation")],
     )
@@ -28,8 +28,8 @@ def test_two_valid_independent_corpora(tmp_path) -> None:
                 "datasetSchema": "literature-dataset/2",
                 "views": 2,
                 "sources": [
-                    {"name": str(left), "views": 1},
-                    {"name": str(right), "views": 1},
+                    {"name": "../left", "views": 1},
+                    {"name": "../right", "views": 1},
                 ],
             }
         ),
@@ -65,10 +65,10 @@ def test_duplicate_decisions_and_games_across_blocks(tmp_path) -> None:
     with pytest.raises(ContractError, match="duplicate decision"):
         validate_training_views(nested)
 
-    game_left = write_view_dir(tmp_path / "g1", [make_training_view("same-game", "deal-1")])
+    write_view_dir(tmp_path / "g1", [make_training_view("same-game", "deal-1")])
     other = make_training_view("same-game", "deal-1")
     other["decisionId"] = "same-game-d1"
-    game_right = write_view_dir(tmp_path / "g2", [other])
+    write_view_dir(tmp_path / "g2", [other])
     games = tmp_path / "dup-game"
     games.mkdir()
     (games / "manifest.json").write_text(
@@ -77,8 +77,8 @@ def test_duplicate_decisions_and_games_across_blocks(tmp_path) -> None:
                 "schemaVersion": "literature-training-view/3",
                 "views": 2,
                 "sources": [
-                    {"name": str(game_left), "views": 1},
-                    {"name": str(game_right), "views": 1},
+                    {"name": "../g1", "views": 1},
+                    {"name": "../g2", "views": 1},
                 ],
             }
         ),
@@ -91,7 +91,7 @@ def test_duplicate_decisions_and_games_across_blocks(tmp_path) -> None:
 
 
 def test_deal_group_cannot_cross_validation_or_test(tmp_path) -> None:
-    train = write_view_dir(
+    write_view_dir(
         tmp_path / "train",
         [make_training_view("g-train", "deal-shared", split="train")],
     )
@@ -112,8 +112,8 @@ def test_deal_group_cannot_cross_validation_or_test(tmp_path) -> None:
                     "schemaVersion": "literature-training-view/3",
                     "views": 2,
                     "sources": [
-                        {"name": str(train), "views": 1},
-                        {"name": str(other), "views": 1},
+                        {"name": "../train", "views": 1},
+                        {"name": f"../{other.name}", "views": 1},
                     ],
                 }
             ),
@@ -208,8 +208,7 @@ def test_nested_counts_missing_cycles_corruption_and_empty(tmp_path) -> None:
         ),
         encoding="utf-8",
     )
-    with pytest.raises(ContractError, match="empty"):
-        validate_training_views(empty)
+    assert validate_training_views(empty)["records"] == 0
 
 
 def test_streaming_workers_match_single_worker(tmp_path) -> None:

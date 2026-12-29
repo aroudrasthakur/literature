@@ -45,6 +45,16 @@ export {
   TRAINING_VIEW_SCHEMA,
   PREVIOUS_TRAINING_VIEW_SCHEMA,
 } from './loader/compat.ts'
+export {
+  readViewProvenance,
+  validateViewDirectory,
+  VIEW_PROVENANCE_SCHEMA,
+} from './loader/views-validate.ts'
+export type {
+  ViewDealProvenance,
+  ViewProvenance,
+  ViewValidationReport,
+} from './loader/views-validate.ts'
 export type {
   PythonV1CarryReport,
   TrainingView,
@@ -71,7 +81,12 @@ export type {
   DatasetStatistics,
   PolicyStatistics,
 } from './record/statistics.ts'
-export { splitConflicts, verifyDataset } from './record/verify.ts'
+export {
+  countDatasetReplayPasses,
+  resetDatasetReplayPasses,
+  splitConflicts,
+  verifyDataset,
+} from './record/verify.ts'
 export type { VerifyReport } from './record/verify.ts'
 export {
   boundedInt,

@@ -1,8 +1,8 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.11 (Phase 6 final cleanup)  
+**Version:** 0.12 (Phase 6 distributed generation release gate)  
 **Date:** 2026-12-28  
-**Status:** Generator `0.6.0`. Training consumes `literature-training-view/3`. Production generation still needs owner approval. Corpus generation accepts either a game count or a player-action target.  
+**Status:** Generator `0.6.0`. Training consumes `literature-training-view/3`. Corpus generation accepts either a game count or a player-action target. Resume, merge, export and portable validation are release-gated. Writing the one-million-record corpus still needs owner approval.  
 **Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -388,14 +388,29 @@ Phases 1 to 3 implement corpus, games, roster mix, transition limit, start time,
 
 Production generation uses `corpus`, not a single `generate` directory. Specify either `--games` or `--player-actions`. Player-action mode counts `ACT` rows from the behavior table, keeps complete blocks, and may overshoot. Resume uses the same seed, corpus namespace, configuration and game-index range plus `--resume`. A finished corpus resumes without writing extra games. Write the output outside the repository and OneDrive. The production seed stays in the restricted corpus manifest.
 
-Independent machines use the same master seed and distinct corpus namespaces. After each corpus verifies, combine them without copying the canonical tables:
+Independent machines use the same master seed and distinct corpus namespaces. Keep the production tree together:
 
-```bash
-npm run simulate -- corpus-merge --out C:\literature-prod\merged --workers 2 C:\literature-prod\pc1 C:\literature-prod\pc2
-npm run simulate -- export-views --in C:\literature-prod\merged --out C:\literature-prod\merged-views --split all
+```text
+C:\literature-production\
+  pc1\
+  pc2\
+  merged\
+  merged-views\
 ```
 
-`merge-views` combines already exported training-view directories. Both commands refuse duplicate sources, incompatible versions, corrupted manifests and equivalent deals.
+After each corpus verifies, combine them without copying the canonical tables:
+
+```powershell
+npm run simulate -- corpus-merge --out C:\literature-production\merged --workers 2 C:\literature-production\pc1 C:\literature-production\pc2
+npm run simulate -- corpus-verify --in C:\literature-production\merged --workers 2
+npm run simulate -- export-views --in C:\literature-production\merged --out C:\literature-production\merged-views --split all
+```
+
+`merge-views` combines already exported training-view directories. Both commands refuse duplicate sources, incompatible versions, corrupted manifests, missing provenance and equivalent deals. A failed merge or export does not publish a completion manifest. Export re-verifies the merged sources and refuses a corpus that changed after the merge.
+
+Player-action mode counts `ACT` rows only. The last block is kept whole, so the corpus may overshoot. Blocks before the final block must still be below the target. Resume regenerates only missing or invalid blocks. A completed corpus resumes without writing extra games.
+
+Recommended production settings: one shared 256-bit seed, distinct immutable namespaces, memory rating 100, the existing default policy mixture, block size 250, and ACT targets of 400,000 on PC 1 and 600,000 on PC 2. Do not reassign stored splits to force an exact 80/10/10 ratio.
 
 ## 11. Implementation plan
 
