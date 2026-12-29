@@ -5,6 +5,7 @@ import hashlib
 import json
 import random
 import re
+import zlib
 from pathlib import Path
 
 from literature_ai.contracts.errors import ContractError
@@ -85,7 +86,7 @@ class _ViewValidationState:
 def _read_manifest(path: Path) -> dict:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, ValueError) as error:
         raise ContractError(f"view manifest is unreadable: {path}") from error
     if not isinstance(payload, dict):
         raise ContractError("view manifest must be an object")
@@ -307,7 +308,7 @@ def iter_training_views(
                     state.deals[view.deal_group_id] = view.split
                     state.records += 1
                     yield view
-        except (OSError, EOFError, gzip.BadGzipFile) as error:
+        except (OSError, EOFError, zlib.error, UnicodeDecodeError) as error:
             raise ContractError(f"{identity}: compressed shard is unreadable") from error
         entry = expected.get(identity)
         if manifest_backed and entry is None:

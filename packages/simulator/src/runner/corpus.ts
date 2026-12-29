@@ -40,6 +40,11 @@ import {
   writeTrainingViewDirectory,
   type ViewManifest,
 } from '../loader/compat.ts'
+import {
+  createWorkingDirectory,
+  publishDirectory,
+  requireEmptyOutput,
+} from './output.ts'
 import { ELIGIBILITY_CONTRACT } from '../loader/training.ts'
 import {
   validateViewDirectory,
@@ -50,7 +55,7 @@ import {
 import { gameReader, shardCountOf } from '../loader/read.ts'
 import type { GameRow } from '../record/schema.ts'
 import {
-  commonBundleRoot,
+  insideBundle,
   normalizeManifestPath,
   resolveManifestPath,
   storedManifestPath,
@@ -241,7 +246,6 @@ function productionHash(config: ProductionConfig): string {
 function writeJson(path: string, value: unknown): void {
   const temporary = `${path}.tmp`
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`)
-  rmSync(path, { force: true })
   renameSync(temporary, path)
 }
 
@@ -685,8 +689,49 @@ function resolveSourcePath(
   return resolveManifestPath(outDir, stored, 'source', bundleRoot)
 }
 
+/** Readers accept references only inside the folder that holds the merge. */
 function mergeBundleRoot(outDir: string, sources: readonly string[]): string {
-  return commonBundleRoot([outDir, ...sources])
+  const root = dirname(resolve(outDir))
+  for (const source of sources) {
+    if (!insideBundle(source, root)) {
+      reject(
+        `${source} is outside ${root}. Write the merge beside its sources, or in a folder above them`,
+      )
+    }
+  }
+  return root
+}
+
+function refuseOutputInside(outDir: string, sources: readonly string[]): void {
+  if (sources.some((source) => insideBundle(resolve(outDir), source))) {
+    reject('the output directory cannot be inside a source')
+  }
+}
+
+/** The corpus and, for a merge, its sources. Verification checks the manifest. */
+function corpusFolders(corpusDir: string): string[] {
+  try {
+    const { sources = [] } = JSON.parse(
+      readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
+    ) as { sources?: MergeManifest['sources'] }
+    return [
+      corpusDir,
+      ...sources.map((source) => resolve(corpusDir, source.path)),
+    ]
+  } catch {
+    return [corpusDir]
+  }
+}
+
+function describeVersions(versions: Versions | undefined): string {
+  return `generator ${versions?.generatorVersion ?? 'unknown'} (source ${versions?.generatorSourceHash?.slice(0, 12) ?? 'unknown'})`
+}
+
+/** The exact source code is compared, so even a changed comment differs. */
+function versionMismatch(versions: Versions | undefined): string | null {
+  const installed = collectVersions()
+  if (versions && sameVersions(versions, installed)) return null
+  return `generator, engine, memory or ruleset version differs: the corpus was written by ${describeVersions(versions)} and this is ${describeVersions(installed)}. Use the commit that generated the corpus. docs/DATA_GENERATOR.md section 10 covers the exception for older corpora`
 }
 
 function sourceBundleRoot(
@@ -835,7 +880,7 @@ export async function runCorpus(options: {
             readFileSync(join(outDir, 'manifest.json'), 'utf8'),
           ) as CorpusManifest
         }
-        rmSync(join(outDir, 'manifest.json'), { force: true })
+        // The old manifest stays until the repaired corpus replaces it.
       }
     } else if (
       existsSync(outDir) &&
@@ -875,7 +920,7 @@ export async function runCorpus(options: {
           games += block.games
           return
         }
-        rmSync(finalDir, { recursive: true, force: true })
+        // writeBlock replaces the damaged block once a verified one exists.
       }
       await writeBlock(outDir, masterSeed, config, block, workers, hooks)
       const actions = await verifyBlockIdentity(
@@ -1000,10 +1045,13 @@ export async function verifyCorpus(
     return verifyMergedCorpus(outDir, workers)
   }
   const failures: string[] = []
+  const manifest = raw as unknown as CorpusManifest
+  // Reported first, because it explains most other failures of an old corpus.
+  const mismatch = versionMismatch(manifest.versions)
+  if (mismatch) failures.push(mismatch)
   if (raw.schemaVersion !== PRODUCTION_SCHEMA) {
     failures.push(`unknown corpus schema ${String(raw.schemaVersion)}`)
   }
-  const manifest = raw as unknown as CorpusManifest
   if (manifest.datasetSchema !== 'literature-dataset/2') {
     failures.push('canonical dataset schema differs')
   }
@@ -1030,6 +1078,18 @@ export async function verifyCorpus(
   if (manifest.games === 0 || manifest.blocks.length === 0) {
     failures.push('completed corpus has no games')
   }
+  if (!isRecord(manifest.target)) {
+    // Generators before 0.6.0 recorded no target, so the checks cannot run.
+    failures.push('corpus generation target is missing')
+    return {
+      games: 0,
+      playerActions: 0,
+      waitActions: 0,
+      truncated: 0,
+      deals: [],
+      failures,
+    }
+  }
   let games = 0
   let playerActions = 0
   let waitActions = 0
@@ -1053,9 +1113,6 @@ export async function verifyCorpus(
   if (corpusRestricted) {
     if (!sameVersions(corpusRestricted.versions, manifest.versions)) {
       failures.push('corpus versions differ from the restricted manifest')
-    }
-    if (!sameVersions(manifest.versions, collectVersions())) {
-      failures.push('generator, engine, memory or ruleset version differs')
     }
     try {
       if (productionHash(corpusRestricted.config) !== manifest.configHash) {
@@ -1343,16 +1400,13 @@ export async function exportCorpusViews(
   if (outDir.toLowerCase().includes('onedrive')) {
     reject('write production output outside OneDrive')
   }
+  refuseOutputInside(outDir, corpusFolders(corpusDir))
   acquireDestinationLock(outDir)
-  const temporary = `${resolve(outDir)}.tmp`
+  let temporary: string | null = null
   try {
-    if (existsSync(outDir) && readdirSync(outDir).length > 0) {
-      reject(`view output directory is not empty: ${outDir}`)
-    }
+    requireEmptyOutput(outDir, 'view')
     const verified = await verifyCorpus(corpusDir)
     if (verified.failures.length > 0) reject(verified.failures[0])
-    rmSync(temporary, { recursive: true, force: true })
-    mkdirSync(temporary, { recursive: true })
     const raw = JSON.parse(
       readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
     ) as {
@@ -1369,6 +1423,7 @@ export async function exportCorpusViews(
         corpusDir,
         sources.map((source) => source.path),
       )
+      temporary = createWorkingDirectory(outDir)
       for (const [index, source] of sources.entries()) {
         const sourceDir = resolveSourcePath(corpusDir, source.path, bundleRoot)
         const digest = sha256Hex(
@@ -1388,6 +1443,7 @@ export async function exportCorpusViews(
       }
     } else {
       const manifest = raw as CorpusManifest
+      temporary = createWorkingDirectory(outDir)
       for (const block of manifest.blocks) {
         const written: ViewManifest = await writeTrainingViewDirectory(
           join(corpusDir, 'blocks', block.name),
@@ -1426,11 +1482,10 @@ export async function exportCorpusViews(
     })
     if (report.failures.length > 0) reject(report.failures[0])
     if (report.records !== views) reject('exported view count differs')
-    if (existsSync(outDir)) rmSync(outDir, { recursive: true, force: true })
-    renameSync(temporary, outDir)
+    publishDirectory(temporary, outDir)
     return { views, blocks }
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true })
+    if (temporary) rmSync(temporary, { recursive: true, force: true })
     throw error
   } finally {
     releaseDestinationLock(outDir)
@@ -1632,17 +1687,16 @@ export async function mergeCorpora(
   if (outDir.toLowerCase().includes('onedrive')) {
     reject('write production output outside OneDrive')
   }
+  const resolved = sources.map((source) => resolve(source))
+  refuseOutputInside(outDir, resolved)
   acquireDestinationLock(outDir)
-  const temporary = `${resolve(outDir)}.tmp`
+  let temporary: string | null = null
   try {
-    if (existsSync(outDir) && readdirSync(outDir).length > 0) {
-      reject(`merge output directory is not empty: ${outDir}`)
-    }
-    const resolved = sources.map((source) => resolve(source))
+    requireEmptyOutput(outDir, 'merge')
     if (new Set(resolved).size !== resolved.length) {
       reject('the same corpus was supplied twice')
     }
-    const bundleRoot = mergeBundleRoot(temporary, resolved)
+    const bundleRoot = mergeBundleRoot(outDir, resolved)
     const deals: DealEntry[] = []
     const gamesSeen = new Set<string>()
     const decisionsSeen = new Set<string>()
@@ -1652,13 +1706,6 @@ export async function mergeCorpora(
     let games = 0
     let playerActions = 0
     for (const directory of resolved) {
-      if (
-        resolve(outDir) === directory ||
-        resolve(outDir).startsWith(`${directory}\\`) ||
-        resolve(outDir).startsWith(`${directory}/`)
-      ) {
-        reject('merge output cannot be inside a source corpus')
-      }
       const report = await verifyCorpus(directory, workers)
       if (report.failures.length > 0) reject(report.failures[0])
       const manifest = readCorpusManifest(directory)
@@ -1694,7 +1741,7 @@ export async function mergeCorpora(
         decisionsSeen.add(decisionId)
       }
       entries.push({
-        path: storedSourcePath(temporary, directory, bundleRoot),
+        path: storedSourcePath(outDir, directory, bundleRoot),
         corpus: restricted.config.generation.corpus,
         games: report.games,
         playerActions: report.playerActions,
@@ -1708,8 +1755,7 @@ export async function mergeCorpora(
     const conflicts = productionDealConflicts(deals)
     if (conflicts.length > 0) reject(conflicts[0])
     if (versions === null) reject('merge has no sources')
-    rmSync(temporary, { recursive: true, force: true })
-    mkdirSync(temporary, { recursive: true })
+    temporary = createWorkingDirectory(outDir)
     const merged: MergeManifest = {
       schemaVersion: MERGE_SCHEMA,
       datasetSchema: 'literature-dataset/2',
@@ -1721,14 +1767,10 @@ export async function mergeCorpora(
     writeJson(join(temporary, 'manifest.json'), merged)
     const verified = await verifyMergedCorpus(temporary, workers)
     if (verified.failures.length > 0) reject(verified.failures[0])
-    if (existsSync(outDir)) rmSync(outDir, { recursive: true, force: true })
-    renameSync(temporary, outDir)
+    publishDirectory(temporary, outDir)
     return merged
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true })
-    if (existsSync(join(outDir, 'manifest.json'))) {
-      rmSync(join(outDir, 'manifest.json'), { force: true })
-    }
+    if (temporary) rmSync(temporary, { recursive: true, force: true })
     throw error
   } finally {
     releaseDestinationLock(outDir)
@@ -1744,17 +1786,16 @@ export async function mergeViews(
   sources: readonly { name: string; views: number }[]
 }> {
   if (sources.length < 2) reject('a merge needs at least two sources')
+  const resolved = sources.map((source) => resolve(source))
+  refuseOutputInside(outDir, resolved)
   acquireDestinationLock(outDir)
-  const temporary = `${resolve(outDir)}.tmp`
+  let temporary: string | null = null
   try {
-    if (existsSync(outDir) && readdirSync(outDir).length > 0) {
-      reject(`merge output directory is not empty: ${outDir}`)
-    }
-    const resolved = sources.map((source) => resolve(source))
+    requireEmptyOutput(outDir, 'merge')
     if (new Set(resolved).size !== resolved.length) {
       reject('the same view directory was supplied twice')
     }
-    const bundleRoot = mergeBundleRoot(temporary, resolved)
+    const bundleRoot = mergeBundleRoot(outDir, resolved)
     const entries: { name: string; views: number }[] = []
     const games = new Set<string>()
     const deals: DealEntry[] = []
@@ -1798,15 +1839,14 @@ export async function mergeViews(
         })
       }
       entries.push({
-        name: storedSourcePath(temporary, directory, bundleRoot),
+        name: storedSourcePath(outDir, directory, bundleRoot),
         views: report.records,
       })
       views += report.records
     }
     const conflicts = productionDealConflicts(deals)
     if (conflicts.length > 0) reject(conflicts[0])
-    rmSync(temporary, { recursive: true, force: true })
-    mkdirSync(temporary, { recursive: true })
+    temporary = createWorkingDirectory(outDir)
     const merged = {
       schemaVersion: 'literature-training-view/3' as const,
       datasetSchema: 'literature-dataset/2' as const,
@@ -1827,15 +1867,13 @@ export async function mergeViews(
     })
     const verified = await validateViewDirectory(temporary, {
       requireProvenance: true,
-      bundleRoot: mergeBundleRoot(temporary, resolved),
     })
     if (verified.failures.length > 0) reject(verified.failures[0])
     if (verified.records !== views) reject('merged view count differs')
-    if (existsSync(outDir)) rmSync(outDir, { recursive: true, force: true })
-    renameSync(temporary, outDir)
+    publishDirectory(temporary, outDir)
     return { schemaVersion: merged.schemaVersion, views, sources: entries }
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true })
+    if (temporary) rmSync(temporary, { recursive: true, force: true })
     throw error
   } finally {
     releaseDestinationLock(outDir)
