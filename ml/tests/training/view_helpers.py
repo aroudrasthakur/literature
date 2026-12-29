@@ -102,7 +102,7 @@ def make_training_view(
             "outcome": "censored" if truncated else outcome,
         },
         "metadata": {
-            "policyId": "heuristic-balanced/1/test",
+            "policyId": "heuristic-balanced/1/4c55be1d",
             "decisionSource": "policy",
             "disposition": "ACT",
             "informationRegime": "authorized",

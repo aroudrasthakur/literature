@@ -4,6 +4,7 @@
  */
 import { SchemaError } from '../record/schema.ts'
 import type { BehaviorRow, GameRow, LabelRow } from '../record/schema.ts'
+import { POLICIES } from '../runner/policies.ts'
 import type { ActorInput } from './actor.ts'
 import { egoView } from './ego.ts'
 import type { EgoRecord } from './ego.ts'
@@ -41,8 +42,13 @@ export interface TrainingExample {
   readonly metadata: DecisionMetadata
 }
 
-const APPROVED_IMITATION =
-  /^(heuristic-balanced|heuristic-cautious|heuristic-bold)\/1\/[0-9a-f]{8}$/
+export const ELIGIBILITY_CONTRACT = 'literature-imitation-eligibility/1'
+
+const APPROVED_IMITATION_IDS = new Set(
+  ['heuristic-balanced', 'heuristic-cautious', 'heuristic-bold'].map(
+    (name) => POLICIES[name].id,
+  ),
+)
 
 /** Counts legal ego-relative actions. One action means the decision is forced. */
 export function countLegalActions(
@@ -88,7 +94,11 @@ export function countLegalActions(
 }
 
 export function approvedImitationPolicy(policyId: string): boolean {
-  return APPROVED_IMITATION.test(policyId)
+  return APPROVED_IMITATION_IDS.has(policyId)
+}
+
+export function approvedImitationPolicyIds(): readonly string[] {
+  return [...APPROVED_IMITATION_IDS].sort()
 }
 
 export function decisionMetadata(
@@ -99,12 +109,10 @@ export function decisionMetadata(
   if (behavior.disposition !== 'ACT' && behavior.disposition !== 'WAIT') {
     throw new SchemaError('a training decision must be ACT or WAIT')
   }
-  const random =
-    behavior.policyId.startsWith('random-legal/') ||
-    behavior.policyId.startsWith('random-legal')
+  const random = /^random-legal(?:\/1)?$/.test(behavior.policyId)
   const decisionSource = random ? 'random' : 'policy'
-  const legalCount = input ? countLegalActions(input.legalActions) : 2
-  const forced = legalCount <= 1
+  const legalCount = input ? countLegalActions(input.legalActions) : 0
+  const forced = !input || legalCount <= 1
   const imitation =
     behavior.disposition === 'ACT' &&
     behavior.action !== null &&

@@ -5,13 +5,14 @@ import sys
 import time
 from collections import Counter
 
-from literature_ai.data.dataset import iter_training_views
+from literature_ai.data.dataset import iter_training_views, validate_training_views
 from literature_ai.data.training_view import selected_ego_index, value_target
 from literature_ai.models.embeddings import encode_actor_input_vector
 
 
 def validate(path: str) -> dict[str, object]:
     started = time.perf_counter()
+    validate_training_views(path)
     counts: Counter[str] = Counter()
     splits: Counter[str] = Counter()
     policies: Counter[str] = Counter()

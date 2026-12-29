@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from itertools import product
 from typing import Any
@@ -275,11 +276,26 @@ def parse_actor_input(payload: object) -> dict[str, Any]:
     return payload
 
 
-APPROVED_IMITATION_PREFIXES = (
-    "heuristic-balanced/1/",
-    "heuristic-cautious/1/",
-    "heuristic-bold/1/",
+APPROVED_IMITATION_POLICIES = frozenset(
+    {
+        "heuristic-balanced/1/4c55be1d",
+        "heuristic-cautious/1/3538c124",
+        "heuristic-bold/1/339f62ef",
+    }
 )
+RANDOM_POLICY = re.compile(r"^random-legal(?:/1)?$")
+ELIGIBILITY_CONTRACT = "literature-imitation-eligibility/1"
+REEXPORT_HINT = (
+    "re-export literature-training-view/3 from the canonical literature-dataset/2 tables"
+)
+
+
+def approved_imitation_policy(policy_id: str) -> bool:
+    return policy_id in APPROVED_IMITATION_POLICIES
+
+
+def random_policy(policy_id: str) -> bool:
+    return RANDOM_POLICY.fullmatch(policy_id) is not None
 
 
 def count_ego_legal_actions(legal: dict[str, Any]) -> int:
@@ -295,10 +311,9 @@ def expected_eligibility(
 ) -> dict[str, bool]:
     authorized = metadata.get("informationRegime") == "authorized"
     natural = provenance == "natural"
-    random = metadata.get("decisionSource") == "random" or str(
-        metadata.get("policyId", "")
-    ).startswith("random-legal")
-    approved = str(metadata.get("policyId", "")).startswith(APPROVED_IMITATION_PREFIXES)
+    policy_id = str(metadata.get("policyId", ""))
+    random = metadata.get("decisionSource") == "random" or random_policy(policy_id)
+    approved = approved_imitation_policy(policy_id)
     forced = count_ego_legal_actions(actor_input["legalActions"]) <= 1
     return {
         "ownership": authorized and natural,
@@ -344,7 +359,7 @@ def parse_metadata(
         raise ContractError("eligibility flags must be booleans")
     expected = expected_eligibility(payload, targets, actor_input, provenance, truncated)
     if eligibility != expected:
-        raise ContractError("eligibility metadata conflicts with the decision")
+        raise ContractError(f"eligibility metadata conflicts with the decision; {REEXPORT_HINT}")
     if truncated and eligibility["value"]:
         raise ContractError("a censored outcome cannot be value-eligible")
     if eligibility["value"] and targets.get("outcome") == "censored":

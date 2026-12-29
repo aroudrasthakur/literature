@@ -386,7 +386,16 @@ Configuration will cover: master seed, corpus name, game count, roster mix, diff
 
 Phases 1 to 3 implement corpus, games, roster mix, transition limit, start time, waiting and overrun rates, thinking-time ranges, shard count and split salt, with `generate`, `replay` and `stats` commands; see the [simulator README](../packages/simulator/README.md). `scenarios` arrives with its phase. Validation and evaluation have one entry point, in `evals/dataset`.
 
-Production generation uses `corpus`, not a single `generate` directory. Specify either `--games` or `--player-actions`. Player-action mode counts `ACT` rows only, keeps complete blocks, and may overshoot. Resume uses the same seed and configuration plus `--resume`. Write the output outside the repository and OneDrive. The production seed stays in the restricted corpus manifest.
+Production generation uses `corpus`, not a single `generate` directory. Specify either `--games` or `--player-actions`. Player-action mode counts `ACT` rows from the behavior table, keeps complete blocks, and may overshoot. Resume uses the same seed, corpus namespace, configuration and game-index range plus `--resume`. A finished corpus resumes without writing extra games. Write the output outside the repository and OneDrive. The production seed stays in the restricted corpus manifest.
+
+Independent machines use the same master seed and distinct corpus namespaces. After each corpus verifies, combine them without copying the canonical tables:
+
+```bash
+npm run simulate -- corpus-merge --out C:\literature-prod\merged --workers 2 C:\literature-prod\pc1 C:\literature-prod\pc2
+npm run simulate -- export-views --in C:\literature-prod\merged --out C:\literature-prod\merged-views --split all
+```
+
+`merge-views` combines already exported training-view directories. Both commands refuse duplicate sources, incompatible versions, corrupted manifests and equivalent deals.
 
 ## 11. Implementation plan
 

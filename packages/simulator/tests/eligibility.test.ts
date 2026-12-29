@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import {
   approvedImitationPolicy,
+  approvedImitationPolicyIds,
   countLegalActions,
   decisionMetadata,
   generateDataset,
@@ -65,7 +66,7 @@ function behavior(overrides: Partial<BehaviorRow> = {}): BehaviorRow {
     schemaVersion: 'literature-dataset/2',
     gameId: 'g',
     seatId: 'A1',
-    policyId: 'heuristic-balanced/1/abcd1234',
+    policyId: 'heuristic-balanced/1/4c55be1d',
     informationRegime: 'authorized',
     disposition: 'ACT',
     decisionId: 'd0',
@@ -99,12 +100,73 @@ describe('objective eligibility', () => {
   it('counts forced and open decisions', () => {
     assert.equal(countLegalActions(oneAction.legalActions), 1)
     assert.equal(countLegalActions(twoActions.legalActions), 2)
-    assert.equal(approvedImitationPolicy('heuristic-balanced/1/abcd1234'), true)
-    assert.equal(approvedImitationPolicy('heuristic-basic/1/abcd1234'), false)
+    assert.equal(approvedImitationPolicy('heuristic-balanced/1/4c55be1d'), true)
     assert.equal(
-      approvedImitationPolicy('heuristic-balanced/2/abcd1234'),
+      approvedImitationPolicy('heuristic-balanced/1/abcd1234'),
       false,
     )
+    assert.equal(approvedImitationPolicy('heuristic-basic/1/f321d86c'), false)
+    assert.equal(
+      approvedImitationPolicy('heuristic-balanced/2/4c55be1d'),
+      false,
+    )
+    const fixture = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../contracts/imitation-eligibility.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as {
+      approvedPolicyIds: string[]
+      cases: {
+        name: string
+        policyId: string
+        decisionSource: 'policy' | 'random'
+        disposition: 'ACT' | 'WAIT'
+        legalActions: number
+        action: boolean
+        imitation: boolean
+      }[]
+    }
+    assert.deepEqual(
+      [...approvedImitationPolicyIds()].sort(),
+      [...fixture.approvedPolicyIds].sort(),
+    )
+    for (const item of fixture.cases) {
+      const derivedSource = item.policyId.startsWith('random-legal')
+        ? 'random'
+        : 'policy'
+      if (item.decisionSource !== derivedSource) {
+        // The generator does not record a separate fallback flag. A heuristic
+        // policy ID is treated as a policy decision.
+        continue
+      }
+      const legal =
+        item.legalActions <= 1
+          ? oneAction.legalActions
+          : twoActions.legalActions
+      const metadata = decisionMetadata(
+        item.disposition === 'WAIT'
+          ? behavior({
+              policyId: item.policyId,
+              disposition: 'WAIT',
+              action: null,
+              resultEventIndex: null,
+            })
+          : behavior({
+              policyId: item.policyId,
+              disposition: 'ACT',
+              action: { type: 'START_DECLARATION' },
+              resultEventIndex: 1,
+            }),
+        game(),
+        { legalActions: legal },
+      )
+      assert.equal(metadata.eligibility.imitation, item.imitation, item.name)
+      assert.equal(metadata.decisionSource, derivedSource, item.name)
+    }
   })
 
   it('marks approved, random, fallback, forced and waiting decisions', () => {

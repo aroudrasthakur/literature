@@ -40,6 +40,9 @@ npm run simulate -- corpus --out C:\Users\aroud\literature-prod\core --player-ac
 npm run simulate -- corpus-status --in C:\Users\aroud\literature-prod\core
 npm run simulate -- corpus-verify --in C:\Users\aroud\literature-prod\core --workers 2
 npm run simulate -- corpus-stats --in C:\Users\aroud\literature-prod\core
+npm run simulate -- corpus-merge --out C:\Users\aroud\literature-prod\merged --workers 2 C:\Users\aroud\literature-prod\pc1 C:\Users\aroud\literature-prod\pc2
+npm run simulate -- export-views --in C:\Users\aroud\literature-prod\merged --out C:\Users\aroud\literature-prod\merged-views --split all
+npm run simulate -- merge-views --out C:\Users\aroud\literature-prod\merged-views C:\Users\aroud\literature-prod\pc1-views C:\Users\aroud\literature-prod\pc2-views
 
 # Tests and dataset evaluations.
 npm run test:simulator

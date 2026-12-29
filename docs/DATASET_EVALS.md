@@ -2,7 +2,7 @@
 
 **Version:** 0.10 (Phase 6 final cleanup)  
 **Date:** 2026-12-28  
-**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable release checks. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass.  
+**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable release checks. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass. Production merge and resume integrity are covered by targeted simulator and Python tests; they do not replace a later approved production evaluation.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.

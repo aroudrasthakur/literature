@@ -136,7 +136,16 @@ def _supervised_splits(
     dataset: InMemorySupervisedDataset,
 ) -> tuple[InMemorySupervisedDataset, InMemorySupervisedDataset, dict[str, Any]]:
     if config.validation_dataset_path:
-        validation = load_supervised_jsonl(config.validation_dataset_path)
+        if any(getattr(example, "split", None) is not None for example in dataset.examples):
+            train_examples = [
+                example
+                for example in dataset.examples
+                if getattr(example, "split", None) == "train"
+            ]
+            if not train_examples:
+                raise ContractError("supervised training requires the train split")
+            dataset = InMemorySupervisedDataset(train_examples)
+        validation = load_supervised_jsonl(config.validation_dataset_path, split="validation")
         validate_game_split(dataset, validation)
         manifest = {
             "trainGameIds": sorted(dataset.game_ids()),
@@ -247,7 +256,7 @@ def run_imitation(config: TrainingConfig) -> dict:
             "imitation requires demonstrationPath; no demonstrations were generated"
         )
     configure_runtime(config)
-    dataset = load_imitation_jsonl(config.demonstration_path)
+    dataset = load_imitation_jsonl(config.demonstration_path, split="train")
     device = resolve_device(config)
     policy, _agents, payload = _load_stage_policy(config)
     resume_state = None
@@ -270,7 +279,7 @@ def run_imitation(config: TrainingConfig) -> dict:
     metrics = {"mean_loss": result["mean_loss"]}
     split_report = None
     if config.validation_demonstration_path:
-        validation = load_imitation_jsonl(config.validation_demonstration_path)
+        validation = load_imitation_jsonl(config.validation_demonstration_path, split="validation")
         split_report = validate_imitation_split(dataset, validation)
         metrics.update(evaluate_behavior_cloning(policy, validation.examples, device))
     save_training_checkpoint(

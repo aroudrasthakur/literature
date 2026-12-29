@@ -16,6 +16,8 @@ import {
   corpusStatistics,
   corpusStatus,
   exportCorpusViews,
+  mergeCorpora,
+  mergeViews,
   resolveProductionConfig,
   runCorpus,
   verifyCorpus,
@@ -37,6 +39,8 @@ const HELP = `Literature synthetic game generator
   corpus-verify --in <dir> [--workers N]
   corpus-status --in <dir>
   corpus-stats --in <dir>
+  corpus-merge --out <dir> [--workers N] <corpus> <corpus> [...]
+  merge-views --out <dir> <views> <views> [...]
 
 Without --policy the configured mix of policies plays. --policy seats one
 everywhere: ${Object.keys(POLICIES).join(', ')}.
@@ -57,6 +61,11 @@ corpus writes independent verified blocks and can resume an interrupted run.
 --games stops after that many complete games. --player-actions stops after the
 first complete block that reaches the ACT count. WAIT rows are not counted.
 The last block is kept whole, so the corpus may overshoot.
+
+corpus-merge combines independently generated corpora by manifest. It verifies
+each source, rejects duplicate or equivalent deals, and leaves the originals
+unchanged. merge-views combines exported literature-training-view/3 directories
+the same way. Python training consumes the merged view manifest.
 
 Without --seed a new 256-bit master seed is drawn. The seed is written only to
 <dir>/restricted/manifest.json and is never printed.
@@ -239,6 +248,34 @@ async function main(): Promise<number> {
     return 0
   }
 
+  if (command === 'corpus-merge' && values.out) {
+    const sources = positionals.slice(1).map(fromCaller)
+    const manifest = await mergeCorpora(
+      sources,
+      fromCaller(values.out),
+      workers,
+    )
+    console.log(
+      JSON.stringify(
+        {
+          games: manifest.games,
+          playerActions: manifest.playerActions,
+          sources: manifest.sources.length,
+        },
+        null,
+        2,
+      ),
+    )
+    return 0
+  }
+
+  if (command === 'merge-views' && values.out) {
+    const sources = positionals.slice(1).map(fromCaller)
+    const manifest = await mergeViews(sources, fromCaller(values.out))
+    console.log(JSON.stringify(manifest, null, 2))
+    return 0
+  }
+
   if (command === 'export-views' && values.in && values.out) {
     const split = values.split ?? 'all'
     if (
@@ -251,13 +288,20 @@ async function main(): Promise<number> {
     }
     const input = fromCaller(values.in)
     const output = fromCaller(values.out)
-    if (
-      existsSync(join(input, 'blocks')) &&
-      existsSync(join(input, 'manifest.json'))
-    ) {
-      const exported = await exportCorpusViews(input, output, split)
-      console.log(JSON.stringify({ views: exported.views, split }, null, 2))
-      return 0
+    if (existsSync(join(input, 'manifest.json'))) {
+      const schema = (
+        JSON.parse(readFileSync(join(input, 'manifest.json'), 'utf8')) as {
+          schemaVersion?: string
+        }
+      ).schemaVersion
+      if (
+        schema === 'literature-production/1' ||
+        schema === 'literature-corpus-merge/1'
+      ) {
+        const exported = await exportCorpusViews(input, output, split)
+        console.log(JSON.stringify({ views: exported.views, split }, null, 2))
+        return 0
+      }
     }
     if (output.endsWith('.jsonl')) {
       const count = await writeTrainingViews(input, output, split)

@@ -27,6 +27,8 @@ uv run pytest
 uv run python -m literature_ai.data.validate_views <view-directory>
 ```
 
+`validate_views` checks nested manifests as one dataset, including duplicate decisions, split isolation and record counts. Streaming ingestion validates once, then workers read disjoint files. Call `StreamingTrainingViews.validate()` before starting DataLoader workers.
+
 ## Initialize an untrained model
 
 ```python

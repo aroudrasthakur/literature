@@ -59,7 +59,7 @@ Targeted data may be added later if a separate evaluation shows that calibration
 - `informationRegime` is `authorized`.
 - `disposition` is `ACT`. `WAIT` is excluded initially and kept for later work.
 
-Random actions and privileged scripted actions are never expert demonstrations. Forced decisions with one legal action are excluded from default imitation and kept for ownership and value use.
+Random actions and privileged scripted actions are never expert demonstrations. Forced decisions with one legal action are excluded from default imitation and kept for ownership and value use. Imitation training reads only the stored training split. Validation is used only for validation. Test records stay unused until a held-out evaluation.
 
 An action chosen with full memory is not a demonstration for a low-memory agent. Pair each action only with the retained evidence that produced it.
 

@@ -20,8 +20,10 @@ export type { ActorInput } from './loader/actor.ts'
 export { loadActorInputs, readRows, shardPath } from './loader/read.ts'
 export {
   approvedImitationPolicy,
+  approvedImitationPolicyIds,
   countLegalActions,
   decisionMetadata,
+  ELIGIBILITY_CONTRACT,
   loadTrainingExamples,
 } from './loader/training.ts'
 export type {
@@ -94,12 +96,16 @@ export {
   corpusStatistics,
   corpusStatus,
   isolateCorpora,
+  mergeCorpora,
+  mergeViews,
   planBlocks,
+  productionDealConflicts,
   resolveProductionConfig,
   runCorpus,
   verifyCorpus,
   exportCorpusViews,
   DEFAULT_BLOCK_SIZE,
+  MERGE_SCHEMA,
   PRODUCTION_SCHEMA,
 } from './runner/corpus.ts'
 export type {
@@ -107,6 +113,7 @@ export type {
   CorpusHooks,
   CorpusManifest,
   GenerationTarget,
+  MergeManifest,
   ProductionConfig,
 } from './runner/corpus.ts'
 export { collectVersions } from './version.ts'

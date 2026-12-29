@@ -64,31 +64,114 @@ def _open_text(path: Path):
     return path.open("rt", encoding="utf-8")
 
 
-def iter_training_views(path: str | Path):
+class _ViewValidationState:
+    def __init__(self) -> None:
+        self.decisions: set[str] = set()
+        self.games: dict[str, tuple[str, str]] = {}
+        self.deals: dict[str, str] = {}
+        self.visiting: set[str] = set()
+        self.records = 0
+
+
+def _read_manifest(path: Path) -> dict:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ContractError(f"view manifest is unreadable: {path}") from error
+    if not isinstance(payload, dict):
+        raise ContractError("view manifest must be an object")
+    return payload
+
+
+def _require_view_schema(manifest: dict) -> None:
+    if manifest.get("schemaVersion") != "literature-training-view/3":
+        raise ContractError("view manifest is not literature-training-view/3")
+    dataset_schema = manifest.get("datasetSchema")
+    if dataset_schema not in (None, "literature-dataset/2"):
+        raise ContractError("view manifest is not literature-dataset/2")
+
+
+def _child_path(root: Path, reference: object, kind: str) -> Path:
+    if not isinstance(reference, str) or not reference or reference in {".", ".."}:
+        raise ContractError(f"invalid {kind} reference")
+    child = (root / reference).resolve()
+    if not child.exists():
+        raise ContractError(f"{kind} is missing: {reference}")
+    return child
+
+
+def iter_training_views(
+    path: str | Path,
+    state: _ViewValidationState | None = None,
+    source: str | None = None,
+):
     """Yield parsed views from one JSONL file, a gzip file, or a view directory."""
     root = Path(path)
+    owned = state is None
+    if state is None:
+        state = _ViewValidationState()
     if not root.exists():
         raise ContractError(f"training views are missing: {root}")
+    resolved = str(root.resolve())
+    origin = source or resolved
     files: list[Path]
+    expected: dict[str, dict]
+    declared_views: int | None = None
     if root.is_dir():
+        if resolved in state.visiting:
+            raise ContractError(f"cyclic manifest reference: {root}")
+        state.visiting.add(resolved)
         manifest_path = root / "manifest.json"
         if not manifest_path.exists():
             raise ContractError("view directory has no manifest")
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("schemaVersion") != "literature-training-view/3":
-            raise ContractError("view manifest is not literature-training-view/3")
-        if "blocks" in manifest and "files" not in manifest:
-            for block in manifest["blocks"]:
-                yield from iter_training_views(root / block["name"])
+        manifest = _read_manifest(manifest_path)
+        _require_view_schema(manifest)
+        declared_views = manifest.get("views")
+        if declared_views is not None and (
+            not isinstance(declared_views, int) or declared_views < 0
+        ):
+            raise ContractError("view manifest views must be a nonnegative integer")
+        nested = manifest.get("blocks") or manifest.get("sources")
+        if nested is not None and "files" not in manifest:
+            if not isinstance(nested, list) or not nested:
+                raise ContractError("view manifest lists no blocks")
+            before = state.records
+            seen_names: set[str] = set()
+            for block in nested:
+                if not isinstance(block, dict):
+                    raise ContractError("invalid block reference")
+                name = block.get("name") or block.get("path")
+                if not isinstance(name, str) or not name:
+                    raise ContractError("invalid block reference")
+                if name in seen_names:
+                    raise ContractError(f"duplicate block {name}")
+                seen_names.add(name)
+                child = _child_path(root, name, "block")
+                child_before = state.records
+                yield from iter_training_views(child, state, source=str(child))
+                written = state.records - child_before
+                if written == 0:
+                    raise ContractError(f"empty block {name}")
+                expected_block = block.get("views")
+                if expected_block is not None and expected_block != written:
+                    raise ContractError(f"{name}: record count differs")
+            if declared_views is not None and state.records - before != declared_views:
+                raise ContractError("aggregate record count differs")
+            state.visiting.remove(resolved)
             return
-        files = [root / entry["path"] for entry in manifest.get("files", [])]
-        expected = {entry["path"]: entry for entry in manifest.get("files", [])}
+        files = []
+        expected = {}
+        for entry in manifest.get("files", []):
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                raise ContractError("invalid file reference")
+            files.append(root / entry["path"])
+            expected[entry["path"]] = entry
+        if not files:
+            raise ContractError("empty block")
     else:
         files = [root]
         expected = {}
-    seen: set[str] = set()
-    games: dict[str, str] = {}
-    deals: dict[str, str] = {}
+    before = state.records
     for file_path in files:
         if not file_path.exists():
             raise ContractError(f"view part is missing: {file_path}")
@@ -101,19 +184,28 @@ def iter_training_views(path: str | Path):
                 digest.update(line.encode("utf-8"))
                 rows += 1
                 view = parse_training_view(json.loads(line))
-                if view.decision_id in seen:
+                if view.split not in ("train", "validation", "test"):
+                    raise ContractError(f"invalid split {view.split}")
+                if not view.deal_group_id:
+                    raise ContractError("missing dealGroupId")
+                if view.decision_id in state.decisions:
                     raise ContractError(f"duplicate decision {view.decision_id}")
-                seen.add(view.decision_id)
-                previous_game = games.get(view.game_id)
-                if previous_game is not None and previous_game != view.split:
-                    raise ContractError(
-                        f"game {view.game_id} crosses splits: {previous_game} and {view.split}"
-                    )
-                games[view.game_id] = view.split
-                previous_deal = deals.get(view.deal_group_id)
+                state.decisions.add(view.decision_id)
+                previous_game = state.games.get(view.game_id)
+                if previous_game is not None:
+                    previous_split, previous_source = previous_game
+                    if previous_split != view.split:
+                        raise ContractError(
+                            f"game {view.game_id} crosses splits: {previous_split} and {view.split}"
+                        )
+                    if previous_source != origin:
+                        raise ContractError(f"duplicate game {view.game_id} across blocks")
+                state.games[view.game_id] = (view.split, origin)
+                previous_deal = state.deals.get(view.deal_group_id)
                 if previous_deal is not None and previous_deal != view.split:
                     raise ContractError(f"deal group {view.deal_group_id} crosses splits")
-                deals[view.deal_group_id] = view.split
+                state.deals[view.deal_group_id] = view.split
+                state.records += 1
                 yield view
         entry = expected.get(file_path.name)
         if entry is not None:
@@ -121,6 +213,64 @@ def iter_training_views(path: str | Path):
                 raise ContractError(f"{file_path.name}: row count differs")
             if digest.hexdigest() != entry["contentSha256"]:
                 raise ContractError(f"{file_path.name}: checksum differs")
+    written = state.records - before
+    if root.is_dir() and written == 0:
+        raise ContractError("empty block")
+    if declared_views is not None and written != declared_views:
+        raise ContractError("record count differs")
+    if root.is_dir():
+        state.visiting.discard(resolved)
+    if owned:
+        return
+
+
+def validate_training_views(path: str | Path) -> dict[str, int]:
+    """Validate one dataset, including nested manifests, without keeping records."""
+    state = _ViewValidationState()
+    for _view in iter_training_views(path, state):
+        pass
+    return {
+        "records": state.records,
+        "games": len(state.games),
+        "dealGroups": len(state.deals),
+        "decisions": len(state.decisions),
+    }
+
+
+def dataset_stamp(path: str | Path) -> str:
+    """Hash manifests and listed shard identities so later changes are visible."""
+    root = Path(path)
+    digest = hashlib.sha256()
+
+    def visit(current: Path) -> None:
+        if current.is_file():
+            digest.update(current.name.encode("utf-8"))
+            digest.update(str(current.stat().st_size).encode("utf-8"))
+            digest.update(str(int(current.stat().st_mtime_ns)).encode("utf-8"))
+            return
+        manifest_path = current / "manifest.json"
+        if not manifest_path.exists():
+            raise ContractError("view directory has no manifest")
+        text = manifest_path.read_text(encoding="utf-8")
+        digest.update(text.encode("utf-8"))
+        manifest = _read_manifest(manifest_path)
+        nested = manifest.get("blocks") or manifest.get("sources")
+        if nested is not None and "files" not in manifest:
+            for block in nested:
+                name = block.get("name") or block.get("path")
+                visit(_child_path(current, name, "block"))
+            return
+        for entry in manifest.get("files", []):
+            file_path = current / entry["path"]
+            if not file_path.exists():
+                raise ContractError(f"view part is missing: {file_path}")
+            digest.update(entry["path"].encode("utf-8"))
+            digest.update(str(entry.get("contentSha256", "")).encode("utf-8"))
+            digest.update(str(file_path.stat().st_size).encode("utf-8"))
+            digest.update(str(int(file_path.stat().st_mtime_ns)).encode("utf-8"))
+
+    visit(root)
+    return digest.hexdigest()
 
 
 def load_supervised_jsonl(path: str | Path, split: str | None = None) -> InMemorySupervisedDataset:
@@ -151,8 +301,7 @@ def load_imitation_jsonl(path: str | Path, split: str | None = None) -> InMemory
 
 def validate_view_isolation(path: str | Path) -> None:
     """Reject duplicate decisions and stored splits that cross games or deal groups."""
-    for _view in iter_training_views(path):
-        pass
+    validate_training_views(path)
 
 
 def validate_game_split(
