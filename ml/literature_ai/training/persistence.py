@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -151,6 +152,14 @@ class FilesystemStore:
             raise
 
 
+class KaggleCommandError(ContractError):
+    """Sanitized error from the Kaggle CLI (never includes raw subprocess output)."""
+
+
+class KaggleVerificationError(ContractError):
+    """Upload completed, but verification did not; do not upload again on retry."""
+
+
 class KaggleDatasetStore:
     """Adds a new version to an existing private Kaggle dataset.
 
@@ -158,12 +167,22 @@ class KaggleDatasetStore:
     Earlier versions stay in the dataset's version history.
     """
 
-    def __init__(self, destination: str, timeout: float = 600.0, runner=subprocess.run) -> None:
+    def __init__(
+        self,
+        destination: str,
+        timeout: float = 600.0,
+        runner=subprocess.run,
+        *,
+        verification_retries: int = 3,
+        retry_seconds: float = 5.0,
+    ) -> None:
         if destination.count("/") != 1:
             raise ContractError("kaggle destination must be owner/dataset")
         self.destination = destination
         self.timeout = timeout
         self.runner = runner
+        self.verification_retries = max(0, verification_retries)
+        self.retry_seconds = max(0.0, retry_seconds)
 
     @staticmethod
     def available() -> bool:
@@ -173,20 +192,34 @@ class KaggleDatasetStore:
         )
 
     def _run(self, arguments: list[str]) -> str:
-        result = self.runner(
-            ["kaggle", *arguments],
-            capture_output=True,
-            text=True,
-            timeout=self.timeout,
-            check=False,
-        )
+        operation = arguments[1]
+        try:
+            result = self.runner(
+                ["kaggle", *arguments],
+                capture_output=True,
+                text=True,
+                timeout=self.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise KaggleCommandError(f"kaggle {operation} timed out") from None
+        except OSError:
+            raise KaggleCommandError(f"kaggle {operation} could not start") from None
         if result.returncode != 0:
-            raise ContractError(f"kaggle {arguments[1]} failed with exit code {result.returncode}")
+            # The CLI can print signed URLs and credentials. Report only a recognized
+            # HTTP status and the exit code, never its unfiltered stdout or stderr.
+            output = (result.stdout or "") + "\n" + (result.stderr or "")
+            status = re.search(r"\b([45][0-9]{2})\s+(?:Client Error|Server Error)", output)
+            detail = f", HTTP {status.group(1)}" if status else ""
+            raise KaggleCommandError(
+                f"kaggle {operation} failed (exit code {result.returncode}{detail})"
+            )
         return result.stdout or ""
 
     def publish(self, bundle: Path, name: str) -> None:
         if not self.available():
             raise ContractError("Kaggle credentials are not set in the environment")
+        expected = verify_bundle(bundle)
         with tempfile.TemporaryDirectory() as scratch:
             upload = Path(scratch) / "upload"
             shutil.copytree(bundle, upload)
@@ -194,19 +227,54 @@ class KaggleDatasetStore:
                 json.dumps({"id": self.destination}), encoding="utf-8"
             )
             self._run(["datasets", "version", "-p", str(upload), "-m", name, "-q"])
-            check = Path(scratch) / "check"
-            check.mkdir()
-            self._run(["datasets", "download", self.destination, "-p", str(check), "--unzip", "-q"])
-            expected = verify_bundle(bundle)
-            received = verify_bundle(check)
-            if received["files"] != expected["files"]:
-                raise ContractError("the uploaded Kaggle checkpoint bundle does not match")
+
+            # Kaggle can list and serve individual files even when its dataset archive
+            # endpoint returns 404. Read only the names in the verified local manifest.
+            # Retrying this phase must not create additional dataset versions.
+            for attempt in range(self.verification_retries + 1):
+                try:
+                    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+                        check = Path(folder)
+                        names = [BUNDLE_MANIFEST, *(entry["name"] for entry in expected["files"])]
+                        for filename in names:
+                            self._run(
+                                [
+                                    "datasets",
+                                    "download",
+                                    self.destination,
+                                    "-f",
+                                    filename,
+                                    "-p",
+                                    str(check),
+                                    "--unzip",
+                                    "-q",
+                                ]
+                            )
+                        received = verify_bundle(check)
+                        if received != expected:
+                            raise ContractError("downloaded manifest differs from uploaded manifest")
+                    return
+                except Exception as error:  # verification failures must never re-upload
+                    if attempt == self.verification_retries:
+                        detail = (
+                            str(error) if isinstance(error, KaggleCommandError)
+                            else type(error).__name__
+                        )
+                        raise KaggleVerificationError(
+                            f"Kaggle upload completed but verification failed: {detail}"
+                        ) from None
+                    time.sleep(self.retry_seconds * (attempt + 1))
 
 
 def build_store(settings: dict[str, Any]) -> BackupStore:
     if settings["kind"] == "filesystem":
         return FilesystemStore(settings["destination"])
-    return KaggleDatasetStore(settings["destination"], float(settings.get("timeoutSeconds", 600)))
+    return KaggleDatasetStore(
+        settings["destination"],
+        float(settings.get("timeoutSeconds", 600)),
+        verification_retries=int(settings.get("retries", 3)),
+        retry_seconds=float(settings.get("retrySeconds", 5)),
+    )
 
 
 class RemoteBackup:
@@ -263,7 +331,13 @@ class RemoteBackup:
                 try:
                     self.store.publish(bundle, name)
                 except Exception as error:  # noqa: BLE001 - a failed backup must not stop training
-                    self.error = type(error).__name__
+                    self.error = (
+                        str(error)
+                        if isinstance(error, (KaggleCommandError, KaggleVerificationError))
+                        else type(error).__name__
+                    )
+                    if isinstance(error, KaggleVerificationError):
+                        break  # the upload already succeeded; verification retried internally
                     if attempt < self.retries:
                         time.sleep(self.retry_seconds * (attempt + 1))
                     continue
