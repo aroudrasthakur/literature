@@ -18,7 +18,14 @@ export type { ReplayRow, ReplayStep, Versions } from './record/replay.ts'
 export { buildActorInput } from './loader/actor.ts'
 export type { ActorInput } from './loader/actor.ts'
 export { loadActorInputs, readRows, shardPath } from './loader/read.ts'
-export { decisionMetadata, loadTrainingExamples } from './loader/training.ts'
+export {
+  approvedImitationPolicy,
+  approvedImitationPolicyIds,
+  countLegalActions,
+  decisionMetadata,
+  ELIGIBILITY_CONTRACT,
+  loadTrainingExamples,
+} from './loader/training.ts'
 export type {
   DecisionMetadata,
   Selection,
@@ -51,7 +58,12 @@ export {
   TABLES,
 } from './record/schema.ts'
 export type { TableName, TableRow } from './record/schema.ts'
-export { dealFingerprint, splitOf } from './record/split.ts'
+export {
+  dealFingerprint,
+  relatedDealKey,
+  splitOf,
+  teamSwapOwners,
+} from './record/split.ts'
 export { deriveTables } from './record/tables.ts'
 export type { DerivedTables } from './record/tables.ts'
 export { datasetStatistics } from './record/statistics.ts'
@@ -81,18 +93,27 @@ export type { RosterRule } from './runner/policies.ts'
 export { createStats, generateDataset } from './runner/generate.ts'
 export type { GenerationStats, PublicManifest } from './runner/generate.ts'
 export {
+  corpusStatistics,
   corpusStatus,
+  isolateCorpora,
+  mergeCorpora,
+  mergeViews,
   planBlocks,
+  productionDealConflicts,
   resolveProductionConfig,
   runCorpus,
   verifyCorpus,
   exportCorpusViews,
   DEFAULT_BLOCK_SIZE,
+  MERGE_SCHEMA,
   PRODUCTION_SCHEMA,
 } from './runner/corpus.ts'
 export type {
   BlockPlan,
+  CorpusHooks,
   CorpusManifest,
+  GenerationTarget,
+  MergeManifest,
   ProductionConfig,
 } from './runner/corpus.ts'
 export { collectVersions } from './version.ts'

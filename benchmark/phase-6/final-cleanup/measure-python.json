@@ -1,0 +1,51 @@
+{
+  "path": "C:\\Users\\aroud\\literature-phase6-cleanup\\cli-probe\\views",
+  "validation": {
+    "records": 228,
+    "playerActions": 228,
+    "train": 228,
+    "ownership": 228,
+    "imitation": 190,
+    "value": 228,
+    "games": 2,
+    "dealGroups": 2,
+    "splits": {
+      "train": 228
+    },
+    "policies": {
+      "heuristic-balanced/1/4c55be1d": 66,
+      "random-legal/1": 26,
+      "heuristic-cautious/1/3538c124": 136
+    },
+    "phases": {
+      "question": 190,
+      "set_selection": 13,
+      "assignment": 14,
+      "turn_vote": 4,
+      "teammate_selection": 1,
+      "endgame_idle": 1,
+      "endgame_vote": 5
+    },
+    "actions": {
+      "REQUEST_CARD": 177,
+      "START_DECLARATION": 13,
+      "SELECT_SET": 13,
+      "SUBMIT_DECLARATION": 14,
+      "CAST_VOTE": 6,
+      "SELECT_TEAMMATE": 1,
+      "INITIATE_ENDGAME_VOTE": 1,
+      "VOLUNTEER": 3
+    },
+    "difficulties": {
+      "100": 228
+    },
+    "maxHistory": 142,
+    "seconds": 1.955,
+    "recordsPerSecond": 116.6
+  },
+  "seconds": 1.956,
+  "pythonRssBefore": 209522688,
+  "pythonRssAfter": 211156992,
+  "tracemallocCurrent": 54050,
+  "tracemallocPeak": 593833
+}

@@ -1,0 +1,130 @@
+{
+  "schemaVersion": "literature-imitation-eligibility/1",
+  "approvedPolicyIds": [
+    "heuristic-balanced/1/4c55be1d",
+    "heuristic-bold/1/339f62ef",
+    "heuristic-cautious/1/3538c124"
+  ],
+  "cases": [
+    {
+      "name": "approved-open-act",
+      "policyId": "heuristic-balanced/1/4c55be1d",
+      "decisionSource": "policy",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": true
+    },
+    {
+      "name": "wrong-configuration-hash",
+      "policyId": "heuristic-balanced/1/abcd1234",
+      "decisionSource": "policy",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": false
+    },
+    {
+      "name": "unsupported-version",
+      "policyId": "heuristic-balanced/9/4c55be1d",
+      "decisionSource": "policy",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": false
+    },
+    {
+      "name": "malformed-policy",
+      "policyId": "heuristic-balanced",
+      "decisionSource": "policy",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": false
+    },
+    {
+      "name": "unknown-policy",
+      "policyId": "heuristic-oracle/1/4c55be1d",
+      "decisionSource": "policy",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": false
+    },
+    {
+      "name": "basic-conditional",
+      "policyId": "heuristic-basic/1/f321d86c",
+      "decisionSource": "policy",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": false
+    },
+    {
+      "name": "random-policy",
+      "policyId": "random-legal/1",
+      "decisionSource": "random",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": false
+    },
+    {
+      "name": "forced-action",
+      "policyId": "heuristic-balanced/1/4c55be1d",
+      "decisionSource": "policy",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 1,
+      "action": true,
+      "imitation": false
+    },
+    {
+      "name": "wait",
+      "policyId": "heuristic-balanced/1/4c55be1d",
+      "decisionSource": "policy",
+      "disposition": "WAIT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": false,
+      "imitation": false
+    },
+    {
+      "name": "random-fallback-source",
+      "policyId": "heuristic-balanced/1/4c55be1d",
+      "decisionSource": "random",
+      "disposition": "ACT",
+      "informationRegime": "authorized",
+      "provenance": "natural",
+      "truncated": false,
+      "legalActions": 2,
+      "action": true,
+      "imitation": false
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 Offline, deterministic Literature games for the synthetic dataset. The game engine is the only authority on rules. Design: [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md).
 
-Phases 1 to 5 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, the actor loader, scenario mining, information-set sampling and restricted tactical evaluation. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The generator version is `0.5.0`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines. Tactical estimates use `clustered-paired/1` and stay in the restricted `literature-tactical/1` sidecar. `loadTrainingViews` reconstructs `literature-training-view/3` from `literature-dataset/2` and refuses a silent conversion to Python schema version 1 or view `/2`. `export-views` writes that training view as JSONL or gzip parts for Python intake. `corpus` writes independent verified blocks and can resume.
+Phases 1 to 5 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, the actor loader, scenario mining, information-set sampling and restricted tactical evaluation. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The generator version is `0.6.0`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines. Tactical estimates use `clustered-paired/1` and stay in the restricted `literature-tactical/1` sidecar. `loadTrainingViews` reconstructs `literature-training-view/3` from `literature-dataset/2` and refuses a silent conversion to Python schema version 1 or view `/2`. `export-views` writes that training view as JSONL or gzip parts for Python intake. `corpus` writes independent verified blocks and can resume.
 
 ## Commands
 
@@ -35,7 +35,14 @@ npm run simulate -- stats --in datasets/dev
 npm run simulate -- export-views --in datasets/dev --out datasets/dev/views.jsonl --split train
 
 # Write a resumable production corpus outside the repository.
-npm run simulate -- corpus --out C:\Users\aroud\literature-phase6-data\core --games 1000 --block-size 250 --workers 2 --seed <64 hex>
+npm run simulate -- corpus --out C:\Users\aroud\literature-prod\core --player-actions 2000000 --block-size 250 --workers 2 --corpus literature-prod-core --seed <64 hex>
+npm run simulate -- corpus --out C:\Users\aroud\literature-prod\core --player-actions 2000000 --block-size 250 --workers 2 --corpus literature-prod-core --seed <64 hex> --resume
+npm run simulate -- corpus-status --in C:\Users\aroud\literature-prod\core
+npm run simulate -- corpus-verify --in C:\Users\aroud\literature-prod\core --workers 2
+npm run simulate -- corpus-stats --in C:\Users\aroud\literature-prod\core
+npm run simulate -- corpus-merge --out C:\Users\aroud\literature-prod\merged --workers 2 C:\Users\aroud\literature-prod\pc1 C:\Users\aroud\literature-prod\pc2
+npm run simulate -- export-views --in C:\Users\aroud\literature-prod\merged --out C:\Users\aroud\literature-prod\merged-views --split all
+npm run simulate -- merge-views --out C:\Users\aroud\literature-prod\merged-views C:\Users\aroud\literature-prod\pc1-views C:\Users\aroud\literature-prod\pc2-views
 
 # Tests and dataset evaluations.
 npm run test:simulator

@@ -59,7 +59,7 @@ Targeted data may be added later if a separate evaluation shows that calibration
 - `informationRegime` is `authorized`.
 - `disposition` is `ACT`. `WAIT` is excluded initially and kept for later work.
 
-Random actions and privileged scripted actions are never expert demonstrations. Forced decisions with one legal action should be excluded or down-weighted.
+Random actions and privileged scripted actions are never expert demonstrations. Forced decisions with one legal action are excluded from default imitation and kept for ownership and value use. Imitation training reads only the stored training split. Validation is used only for validation. Test records stay unused until a held-out evaluation.
 
 An action chosen with full memory is not a demonstration for a low-memory agent. Pair each action only with the retained evidence that produced it.
 
@@ -79,7 +79,7 @@ An action chosen with full memory is not a demonstration for a low-memory agent.
 
 ## 5. Memory and difficulty
 
-**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. The generator is `0.5.0`, memory `symbolic-v1.1` and belief provider `symbolic/1.1`. A versioned adapter reconstructs `literature-training-view/3` from those tables. Training consumes those ego-relative actor inputs. Python schema version 1 is retired. Silent conversion to version 1 is refused. Python does not reimplement projection or memory.
+**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. The generator is `0.6.0`, memory `symbolic-v1.1` and belief provider `symbolic/1.1`. A versioned adapter reconstructs `literature-training-view/3` from those tables. Training consumes those ego-relative actor inputs. Python schema version 1 is retired. Silent conversion to version 1 is refused. Python does not reimplement projection or memory.
 
 - V1 uses symbolic beliefs to bootstrap generation. V2 will use neural beliefs, as AI.md intends. V1 does not limit the final design.
 - Record the memory configuration and provider version for every dataset and checkpoint.

@@ -122,6 +122,8 @@ def score_training_view_demonstration(
     device: torch.device,
 ) -> Demonstration:
     example.validate()
+    if not example.metadata["eligibility"]["imitation"]:
+        raise ContractError("imitation loss cannot use an ineligible demonstration")
     candidates = enumerate_ego_candidates(example.input["legalActions"])
     selected = selected_ego_index(example)
     vector = encode_actor_input_vector(example.input, example.difficulty / 100.0)

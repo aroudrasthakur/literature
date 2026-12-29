@@ -121,7 +121,7 @@ describe('production corpus', () => {
       outDir: locked,
       workers: 1,
     })
-    writeFileSync(join(locked, 'corpus.lock'), '1\n')
+    writeFileSync(join(locked, 'corpus.lock'), `${process.pid}\n`)
     await assert.rejects(() =>
       runCorpus({
         masterSeed: TEST_SEED,

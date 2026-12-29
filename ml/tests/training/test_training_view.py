@@ -48,7 +48,7 @@ def test_random_actions_are_not_imitation_examples(tmp_path) -> None:
     payload["metadata"]["policyId"] = "random-legal/1"
     payload["metadata"]["decisionSource"] = "random"
     payload["metadata"]["eligibility"]["imitation"] = True
-    with pytest.raises(ContractError, match="imitation"):
+    with pytest.raises(ContractError, match="eligibility"):
         parse_training_view(payload)
     payload["metadata"]["eligibility"]["imitation"] = False
     path = tmp_path / "views.jsonl"

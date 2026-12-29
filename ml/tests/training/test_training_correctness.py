@@ -215,7 +215,7 @@ def test_a_deal_group_in_two_splits_is_refused(tmp_path, other) -> None:
     rows = [make_training_view("a", "deal"), make_training_view("b", "deal", split=other)]
     path = write(tmp_path / "views.jsonl", rows)
     for load in (load_supervised_jsonl, load_imitation_jsonl):
-        with pytest.raises(ContractError, match="crosses stored splits"):
+        with pytest.raises(ContractError, match="crosses splits"):
             load(path, "train")
 
 
@@ -274,6 +274,7 @@ def without_unknown_cards(game: str) -> dict[str, Any]:
 
 def test_ineligible_and_empty_records_are_left_out(tmp_path) -> None:
     ineligible = make_training_view("ineligible")
+    ineligible["provenance"] = "scripted"
     ineligible["metadata"]["eligibility"] = dict.fromkeys(
         ("ownership", "imitation", "value"), False
     )
@@ -287,12 +288,13 @@ def test_ineligible_and_empty_records_are_left_out(tmp_path) -> None:
     # Before the filter, a batch holding only the first record stopped the run.
     result = runner.run_supervised(stage_config(tmp_path, "supervised", path, batch_size=1))
     assert result["global_step"] == 2
-    bad = InMemorySupervisedDataset([parse_training_view(ineligible)])
+    bad = InMemorySupervisedDataset([parse_training_view(rows[0])])
+    refused = [parse_training_view(ineligible)]
     good = InMemorySupervisedDataset([parse_training_view(rows[-1])])
     with pytest.raises(ContractError, match="ineligible record"):
         train_supervised(small_policy(), bad, good, TrainingConfig(), CPU)
     with pytest.raises(ContractError, match="ineligible record"):
-        train_behavior_cloning(small_policy(), bad.examples, TrainingConfig(), CPU)
+        train_behavior_cloning(small_policy(), refused, TrainingConfig(), CPU)
 
 
 def mark_known(row: dict[str, Any]) -> None:
@@ -598,7 +600,7 @@ def test_model_inputs_do_not_depend_on_targets_or_metadata() -> None:
         ]
         changed["targets"] |= {"gameId": "other", "outcome": "loss", "actionProbability": 0.1}
         changed |= {"gameId": "other", "dealGroupId": "x", "decisionId": "y", "split": "test"}
-        changed["metadata"]["policyId"] = "heuristic-bold/9"
+        changed["metadata"]["policyId"] = "heuristic-bold/1/339f62ef"
         other = parse_training_view(changed)
         left, right = (collate_supervised([item], CPU) for item in (view, other))
         assert torch.equal(left["observation_vectors"], right["observation_vectors"])

@@ -26,7 +26,10 @@ uv run ruff check .
 uv run ruff format --check .
 uv run python -m compileall -q literature_ai tests ../evals/models/tests
 uv run pytest
+uv run python -m literature_ai.data.validate_views <view-directory>
 ```
+
+`validate_views` checks nested manifests as one dataset, including duplicate decisions, split isolation and record counts. Streaming ingestion validates once, then workers read disjoint files. Call `StreamingTrainingViews.validate()` before starting DataLoader workers.
 
 ## Initialize an untrained model
 

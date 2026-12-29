@@ -202,7 +202,7 @@ def _require_dataset(config: TrainingConfig) -> InMemorySupervisedDataset:
     # Test records are never loaded: they take no part in training or model selection.
     if config.validation_dataset_path:
         return load_supervised_jsonl(config.dataset_path, "train")
-    return load_supervised_jsonl(config.dataset_path, "train", "validation")
+    return load_supervised_jsonl(config.dataset_path, ("train", "validation"))
 
 
 def _supervised_splits(

@@ -67,7 +67,10 @@ def make_training_view(
             "ownHand": list(CARD_IDS[:9]),
             "legalActions": {
                 "kind": "question",
-                "requests": [{"cardId": "C:2", "target": 1}],
+                "requests": [
+                    {"cardId": "C:2", "target": 1},
+                    {"cardId": "C:3", "target": 3},
+                ],
                 "canStartDeclaration": False,
             },
             "table": {
@@ -99,7 +102,7 @@ def make_training_view(
             "outcome": "censored" if truncated else outcome,
         },
         "metadata": {
-            "policyId": "heuristic-balanced/1/test",
+            "policyId": "heuristic-balanced/1/4c55be1d",
             "decisionSource": "policy",
             "disposition": "ACT",
             "informationRegime": "authorized",

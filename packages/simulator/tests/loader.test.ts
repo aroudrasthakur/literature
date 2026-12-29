@@ -111,9 +111,18 @@ describe('splits', () => {
     assert.equal(dealFingerprint(turned), fingerprint)
     const swapped = [owners[1], owners[0], ...owners.slice(2)]
     assert.notEqual(dealFingerprint(swapped), fingerprint)
-    const entry = { dealGroupId: 'g', fingerprint, split: 'train' }
-    assert.deepEqual(splitConflicts([entry, entry]), [])
-    assert.equal(splitConflicts([entry, { ...entry, split: 'test' }]).length, 2)
+    const entry = {
+      gameId: 'game-a',
+      dealGroupId: 'g',
+      fingerprint,
+      relatedDealKey: fingerprint,
+      split: 'train',
+    }
+    assert.deepEqual(splitConflicts([entry]), [])
+    assert.ok(
+      splitConflicts([entry, { ...entry, gameId: 'game-b', split: 'test' }])
+        .length >= 2,
+    )
   })
 })
 

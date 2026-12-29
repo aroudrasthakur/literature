@@ -1,6 +1,6 @@
 # Literature AI dataset contract
 
-This note records the training-side dataset interface. Production dataset generation is owned separately and is still pending. The owner approved the `/2` training intake on 2026-12-28.
+This note records the training-side dataset interface. Production dataset generation is owned separately and still needs owner approval. The owner approved the `/2` training intake on 2026-12-28.
 
 ## Schema
 
@@ -22,7 +22,9 @@ Python does not rebuild actor inputs, public projection or memory. It loads the 
 | `targets`       | Separate supervision object                                     |
 | `metadata`      | Policy, decision source, disposition and objective eligibility  |
 
-Metadata stays outside the actor input and is not a model feature. Imitation eligibility is decided per record. Random actions and random fallbacks are never imitation demonstrations. A censored outcome is never value-eligible.
+Metadata stays outside the actor input and is not a model feature. Imitation eligibility is contract `literature-imitation-eligibility/1`. Approved imitation policies are the current identifiers `heuristic-balanced/1/4c55be1d`, `heuristic-cautious/1/3538c124` and `heuristic-bold/1/339f62ef`. A matching name with a different settings hash is not approved. Basic remains conditional and is not imitation-eligible. Random actions, random fallbacks, privileged actions and forced single-legal-action decisions are never default imitation demonstrations. Python recomputes eligibility and rejects conflicting metadata. An older `/3` export that marked forced actions as imitation-eligible must be re-exported from `literature-dataset/2`. A censored outcome is never value-eligible.
+
+The generator does not record a separate per-decision fallback flag. Heuristic policies do not fall back to random play. Eligibility therefore uses the recorded policy ID, disposition, legal-action count and provenance. A `decisionSource` of `random` is never imitation-eligible.
 
 ### Actor input
 
@@ -44,10 +46,10 @@ A truncated game is included for ownership labels. Its outcome is `censored`, no
 
 ## Splits
 
-Training and validation must be partitioned by `dealGroupId`. A deal group cannot appear in more than one split. The same `gameId` also cannot cross splits. Missing `dealGroupId` is rejected. External validation files and split manifests are supported. Overlap is rejected.
+Training and validation must be partitioned by `dealGroupId`. A deal group cannot appear in more than one split. The same `gameId` also cannot cross splits. Missing `dealGroupId` is rejected. External validation files and split manifests are supported. Overlap is rejected. TypeScript verification also rejects rotational and team-swapped copies that cross splits, including across blocks and corpus directories. Python validates nested view manifests as one dataset: duplicate decisions, duplicate games across blocks, split conflicts, missing files, cyclic references and incorrect record counts are rejected. Imitation training consumes only the stored `train` split. Validation records are used only for validation. Test records are not used for training, tuning or checkpoint selection.
 
 ## Coordination
 
 Do not introduce a second competing dataset. The training view is an adapter over the seven `/2` tables, not a replacement for them.
 
-Production dataset validation remains pending until that dataset is generated.
+Production dataset validation remains pending until the owner authorizes generation of that dataset.

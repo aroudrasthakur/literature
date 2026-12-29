@@ -7,23 +7,23 @@ from typing import Any, Protocol
 import numpy as np
 import torch
 
-from literature_ai.contracts.actions import ActionCandidate, enumerate_legal_candidates
+from literature_ai.contracts.actions import ActionCandidate
 from literature_ai.contracts.critic import CriticInput
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.events import event_from_mapping
 from literature_ai.contracts.observation import parse_observation
+from literature_ai.contracts.seats import SEAT_IDS, team_of
 from literature_ai.data.training_view import (
     ego_action_to_engine,
     enumerate_ego_candidates,
     parse_actor_input,
 )
-from literature_ai.contracts.seats import SEAT_IDS, team_of
 from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
 from literature_ai.inference.agent import LiteratureAgent
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig
 from literature_ai.training.rewards import RewardTracker
-from literature_ai.training.rollout_buffer import DecisionRecord, RolloutBuffer, event_to_mapping
+from literature_ai.training.rollout_buffer import DecisionRecord, RolloutBuffer
 
 
 class LegacySeatController(Protocol):
@@ -243,7 +243,6 @@ def collect_policy_rollout(
         agent = agents[seat]
         reconstruction = agent.observe_actor_input(actor_input)
         candidates = enumerate_ego_candidates(actor_input["legalActions"])
-        observation = None
         if not candidates:
             env.step(None)
             buffer.timeout_count += 1
@@ -271,13 +270,6 @@ def collect_policy_rollout(
                     buffer.bootstrap_critic_inputs = inputs
                 break
             continue
-        features = torch.tensor(reconstruction.features.values, dtype=torch.float32, device=device)
-        ownership = torch.tensor(
-            reconstruction.beliefs.ownership, dtype=torch.float32, device=device
-        )
-        set_beliefs = torch.tensor(
-            reconstruction.beliefs.set_beliefs, dtype=torch.float32, device=device
-        )
         acting_policy = policy if not seat_policies else seat_policies.get(seat, policy)
         pending = DecisionRecord(
             game_id=str(env._status.get("gameId", "")),
@@ -366,8 +358,7 @@ def collect_policy_rollout(
             memory_event_ids=(),
             retained_events=(),
             forgotten_request=any(
-                entry.get("missingLater", 0) > 0
-                for entry in actor_input["history"]
+                entry.get("missingLater", 0) > 0 for entry in actor_input["history"]
             ),
             constraints=reconstruction.beliefs.constraints.copy(),
             ownership=reconstruction.beliefs.ownership.copy(),

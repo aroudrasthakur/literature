@@ -9,7 +9,7 @@ import { verifyReplay } from './replay.ts'
 import type { ReplayRow } from './replay.ts'
 import { TABLE_NAMES, TABLES } from './schema.ts'
 import type { SeatEventRow, TableName } from './schema.ts'
-import { dealFingerprint } from './split.ts'
+import { dealFingerprint, relatedDealKey } from './split.ts'
 import { deriveTables } from './tables.ts'
 import type { FileEntry } from './writer.ts'
 
@@ -29,8 +29,10 @@ export interface TableStats {
 }
 
 export interface DealEntry {
+  readonly gameId: string
   readonly dealGroupId: string
   readonly fingerprint: string
+  readonly relatedDealKey: string
   readonly split: string
 }
 
@@ -89,8 +91,14 @@ export async function verifyShard(request: ShardRequest): Promise<ShardReport> {
           rebuilt.get(table)?.update(toText(derived[table]).text)
         }
         const { split, dealGroupId } = derived.games[0]
-        const fingerprint = dealFingerprint(initialOwners(derived.seat_events))
-        deals.push({ dealGroupId, split, fingerprint })
+        const owners = initialOwners(derived.seat_events)
+        deals.push({
+          gameId: row.gameId,
+          dealGroupId,
+          split,
+          fingerprint: dealFingerprint(owners),
+          relatedDealKey: relatedDealKey(owners),
+        })
         verified += 1
       } catch (error) {
         failures.push(`${row.gameId}: ${(error as Error).message}`)

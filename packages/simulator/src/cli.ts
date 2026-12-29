@@ -13,8 +13,11 @@ import { newMasterSeed } from './rng/streams.ts'
 import { everyPhase, resolveConfig } from './runner/config.ts'
 import type { ConfigOverrides } from './runner/config.ts'
 import {
+  corpusStatistics,
   corpusStatus,
   exportCorpusViews,
+  mergeCorpora,
+  mergeViews,
   resolveProductionConfig,
   runCorpus,
   verifyCorpus,
@@ -31,10 +34,13 @@ const HELP = `Literature synthetic game generator
   replay   --in <dir> [--game <gameId>] [--workers N]
   stats    --in <dir>
   export-views --in <dir> --out <file.jsonl|dir> [--split train|validation|test|all]
-  corpus --out <dir> [--games N] [--block-size N] [--workers N] [--seed <64 hex>]
-         [--config <file.json>] [--resume]
+  corpus --out <dir> [--games N | --player-actions N] [--block-size N]
+         [--workers N] [--seed <64 hex>] [--config <file.json>] [--resume]
   corpus-verify --in <dir> [--workers N]
   corpus-status --in <dir>
+  corpus-stats --in <dir>
+  corpus-merge --out <dir> [--workers N] <corpus> <corpus> [...]
+  merge-views --out <dir> <views> <views> [...]
 
 Without --policy the configured mix of policies plays. --policy seats one
 everywhere: ${Object.keys(POLICIES).join(', ')}.
@@ -52,6 +58,14 @@ Python training consumes those records. The tactical holdout is never exported.
 Decision metadata stays outside the actor input.
 
 corpus writes independent verified blocks and can resume an interrupted run.
+--games stops after that many complete games. --player-actions stops after the
+first complete block that reaches the ACT count. WAIT rows are not counted.
+The last block is kept whole, so the corpus may overshoot.
+
+corpus-merge combines independently generated corpora by manifest. It verifies
+each source, rejects duplicate or equivalent deals, and leaves the originals
+unchanged. merge-views combines exported literature-training-view/3 directories
+the same way. Python training consumes the merged view manifest.
 
 Without --seed a new 256-bit master seed is drawn. The seed is written only to
 <dir>/restricted/manifest.json and is never printed.
@@ -88,6 +102,7 @@ async function main(): Promise<number> {
       split: { type: 'string' },
       resume: { type: 'boolean' },
       'block-size': { type: 'string' },
+      'player-actions': { type: 'string' },
       help: { type: 'boolean' },
     },
   })
@@ -172,9 +187,20 @@ async function main(): Promise<number> {
     const fromFile: Record<string, unknown> = values.config
       ? JSON.parse(readFileSync(fromCaller(values.config), 'utf8'))
       : {}
+    const gamesFlag = number(values.games)
+    const playerActionsFlag = number(values['player-actions'])
+    const fileGames = fromFile.games as number | undefined
+    const filePlayerActions = fromFile.playerActions as number | undefined
+    if (
+      (gamesFlag !== undefined || fileGames !== undefined) &&
+      (playerActionsFlag !== undefined || filePlayerActions !== undefined)
+    ) {
+      throw new Error('specify either --games or --player-actions, not both')
+    }
     const config = resolveProductionConfig({
       ...fromFile,
-      games: number(values.games) ?? (fromFile.games as number | undefined),
+      games: gamesFlag ?? fileGames,
+      playerActions: playerActionsFlag ?? filePlayerActions,
       blockSize:
         number(values['block-size']) ??
         (fromFile.blockSize as number | undefined),
@@ -192,6 +218,8 @@ async function main(): Promise<number> {
       JSON.stringify(
         {
           games: manifest.games,
+          playerActions: manifest.playerActions,
+          overshoot: manifest.overshoot,
           blocks: manifest.blocks.length,
           seconds: Number(((performance.now() - started) / 1000).toFixed(2)),
         },
@@ -213,6 +241,41 @@ async function main(): Promise<number> {
     return 0
   }
 
+  if (command === 'corpus-stats' && values.in) {
+    console.log(
+      JSON.stringify(await corpusStatistics(fromCaller(values.in)), null, 2),
+    )
+    return 0
+  }
+
+  if (command === 'corpus-merge' && values.out) {
+    const sources = positionals.slice(1).map(fromCaller)
+    const manifest = await mergeCorpora(
+      sources,
+      fromCaller(values.out),
+      workers,
+    )
+    console.log(
+      JSON.stringify(
+        {
+          games: manifest.games,
+          playerActions: manifest.playerActions,
+          sources: manifest.sources.length,
+        },
+        null,
+        2,
+      ),
+    )
+    return 0
+  }
+
+  if (command === 'merge-views' && values.out) {
+    const sources = positionals.slice(1).map(fromCaller)
+    const manifest = await mergeViews(sources, fromCaller(values.out))
+    console.log(JSON.stringify(manifest, null, 2))
+    return 0
+  }
+
   if (command === 'export-views' && values.in && values.out) {
     const split = values.split ?? 'all'
     if (
@@ -225,13 +288,20 @@ async function main(): Promise<number> {
     }
     const input = fromCaller(values.in)
     const output = fromCaller(values.out)
-    if (
-      existsSync(join(input, 'blocks')) &&
-      existsSync(join(input, 'manifest.json'))
-    ) {
-      const exported = await exportCorpusViews(input, output, split)
-      console.log(JSON.stringify({ views: exported.views, split }, null, 2))
-      return 0
+    if (existsSync(join(input, 'manifest.json'))) {
+      const schema = (
+        JSON.parse(readFileSync(join(input, 'manifest.json'), 'utf8')) as {
+          schemaVersion?: string
+        }
+      ).schemaVersion
+      if (
+        schema === 'literature-production/1' ||
+        schema === 'literature-corpus-merge/1'
+      ) {
+        const exported = await exportCorpusViews(input, output, split)
+        console.log(JSON.stringify({ views: exported.views, split }, null, 2))
+        return 0
+      }
     }
     if (output.endsWith('.jsonl')) {
       const count = await writeTrainingViews(input, output, split)

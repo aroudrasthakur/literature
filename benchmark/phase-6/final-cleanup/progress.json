@@ -1,0 +1,55 @@
+{
+  "task": "Phase 6 final cleanup and production readiness",
+  "status": "complete",
+  "current": "final report written; waiting for owner authorization",
+  "completed": [
+    "repository review",
+    "baseline",
+    "player-action-target generation",
+    "split isolation",
+    "objective eligibility",
+    "recovery and integrity tests",
+    "release-gate evaluations",
+    "bounded memory and throughput measurements",
+    "blocker register",
+    "documentation reconciliation",
+    "readiness report"
+  ],
+  "filesChanged": [
+    "packages/simulator/src/runner/corpus.ts",
+    "packages/simulator/src/cli.ts",
+    "packages/simulator/src/loader/training.ts",
+    "packages/simulator/src/record/split.ts",
+    "packages/simulator/src/record/verify.ts",
+    "packages/simulator/src/record/verify-shard.ts",
+    "ml/literature_ai/data/training_view.py",
+    "ml/literature_ai/data/dataset.py",
+    "benchmark/phase-6/final-cleanup/readiness.md"
+  ],
+  "commands": [
+    "npm test",
+    "npm run test:simulator",
+    "npm run typecheck",
+    "npm run lint",
+    "npx prettier --check . --end-of-line auto",
+    "uv run pytest -q",
+    "npm run eval:dataset -- --profile smoke",
+    "npm run eval:dataset -- --profile standard"
+  ],
+  "results": {
+    "engine": "218 passed",
+    "backend": "36 passed",
+    "simulator": "236 passed",
+    "datasetEvals": "15 passed",
+    "python": "184 passed",
+    "smoke": "passed",
+    "standard": "passed",
+    "extendedTactical": "not_run"
+  },
+  "failures": [],
+  "blockers": [
+    "owner authorization required before production generation",
+    "training and MAPPO blockers remain outside this cleanup",
+    "mixed-difficulty generation remains unapproved"
+  ]
+}
