@@ -102,9 +102,11 @@ export interface LoadedDecision {
 export async function* loadActorInputs(
   directory: string,
   shard: number,
+  wanted?: (gameId: string) => boolean,
 ): AsyncGenerator<{
   readonly gameId: string
   readonly decisions: readonly LoadedDecision[]
+  readonly decisionCount: number
 }> {
   const events = gameReader(directory, 'public_events', shard)
   const seatEvents = gameReader(directory, 'seat_events', shard)
@@ -115,11 +117,15 @@ export async function* loadActorInputs(
       if (gameId === null) break
       const publicRows = await events.take(gameId)
       const seatRows = await seatEvents.take(gameId)
-      const decisions = (await inputs.take(gameId)).map((row) => ({
-        decisionId: row.decisionId,
-        input: buildActorInput(row, publicRows, seatRows),
-      }))
-      yield { gameId, decisions }
+      const inputRows = await inputs.take(gameId)
+      const decisions =
+        wanted && !wanted(gameId)
+          ? []
+          : inputRows.map((row) => ({
+              decisionId: row.decisionId,
+              input: buildActorInput(row, publicRows, seatRows),
+            }))
+      yield { gameId, decisions, decisionCount: inputRows.length }
     }
     await seatEvents.expectEnd()
     await inputs.expectEnd()

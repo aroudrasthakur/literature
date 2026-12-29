@@ -6,6 +6,7 @@ import json
 import random
 import re
 import zlib
+from functools import lru_cache
 from pathlib import Path
 
 from literature_ai.contracts.errors import ContractError
@@ -403,10 +404,88 @@ def _collect_shard_identities(directory: Path, prefix: str = "") -> list[dict[st
     return sorted(shards, key=lambda item: str(item["path"]))
 
 
-def _validate_view_provenance(directory: Path, state: _ViewValidationState) -> None:
+# Mirrors COMPATIBLE_GENERATOR_SOURCE_HASHES in packages/simulator/src/version.ts.
+COMPATIBLE_GENERATOR_SOURCE_HASHES = frozenset(
+    {
+        "1ce49104933d4c7889f7bf1781d1ba003dda826f588efffe481a04d23372ee9c",
+        "6b1f46a831dd3b717e619b39910b807e6c3659cdb2b7e7c9e81761652c1dd9d3",
+    }
+)
+
+
+@lru_cache(maxsize=1)
+def _installed_generator_hash() -> str | None:
+    source = Path(__file__).resolve().parents[3] / "packages" / "simulator" / "src"
+    if not (source / "version.ts").is_file():
+        return None
+    files = sorted(
+        (path for path in source.rglob("*.ts") if path.is_file()),
+        key=lambda path: str(path),
+    )
+    lines = []
+    for path in files:
+        name = path.relative_to(source).as_posix()
+        text = path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        lines.append(f"{name}\n{_sha256_text(text)}\n")
+    return _sha256_text("".join(lines))
+
+
+def compatible_generator_hashes(left: str, right: str) -> bool:
+    if left == right:
+        return True
+    approved = set(COMPATIBLE_GENERATOR_SOURCE_HASHES)
+    installed = _installed_generator_hash()
+    if installed:
+        approved.add(installed)
+    return left in approved and right in approved
+
+
+def _validate_nested_provenance(directory: Path, state: _ViewValidationState) -> None:
+    parent = _validate_view_provenance(directory, state)
+    manifest = _read_manifest(directory / "manifest.json")
+    nested = manifest.get("blocks") or manifest.get("sources")
+    if not isinstance(nested, list) or "files" in manifest:
+        return
+    bundle_root = state.bundle_root or _bundle_root_for(directory, nested)
+    parent_deals = (
+        {entry["gameId"]: entry for entry in parent["deals"]} if parent is not None else {}
+    )
+    for block in nested:
+        child = _child_path(directory, block.get("name") or block.get("path"), "block", bundle_root)
+        if not (child / "restricted-provenance.json").exists():
+            continue
+        games = {
+            game_id: value
+            for game_id, value in state.games.items()
+            if Path(value[1]) == child or child in Path(value[1]).parents
+        }
+        subset = _ViewValidationState()
+        subset.games = games
+        subset.game_deals = {game_id: state.game_deals[game_id] for game_id in games}
+        child_manifest = _read_manifest(child / "manifest.json")
+        subset.records = int(child_manifest.get("views", -1))
+        provenance = _validate_view_provenance(child, subset)
+        if parent is None or provenance is None:
+            continue
+        for field in VERSION_FIELDS:
+            left = parent["versions"][field]
+            right = provenance["versions"][field]
+            compatible = (
+                compatible_generator_hashes(left, right)
+                if field == "generatorSourceHash"
+                else left == right
+            )
+            if not compatible:
+                raise ContractError(f"conflicting nested provenance {field}")
+        for entry in provenance["deals"]:
+            if parent_deals.get(entry["gameId"]) != entry:
+                raise ContractError(f"conflicting nested provenance for {entry['gameId']}")
+
+
+def _validate_view_provenance(directory: Path, state: _ViewValidationState) -> dict | None:
     sidecar = directory / "restricted-provenance.json"
     if not sidecar.exists():
-        return
+        return None
     try:
         provenance = json.loads(sidecar.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -484,6 +563,7 @@ def _validate_view_provenance(directory: Path, state: _ViewValidationState) -> N
     }
     if _sha256_text(_canonical_json(payload)) != integrity:
         raise ContractError("provenance integrity binding differs")
+    return provenance
 
 
 def validate_training_views(path: str | Path) -> dict[str, int]:
@@ -493,7 +573,7 @@ def validate_training_views(path: str | Path) -> dict[str, int]:
         pass
     root = Path(path)
     if root.is_dir():
-        _validate_view_provenance(root, state)
+        _validate_nested_provenance(root, state)
     return {
         "records": state.records,
         "games": len(state.games),

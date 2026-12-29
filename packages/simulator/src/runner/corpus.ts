@@ -9,6 +9,7 @@
  */
 import {
   closeSync,
+  cpSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -23,7 +24,19 @@ import {
 } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { gunzipSync } from 'node:zlib'
+import {
+  blockKey,
+  checkpointRoot,
+  exportKey,
+  noteCheckpoint,
+  readExportCheckpoint,
+  readVerifyCheckpoint,
+  resetExportCheckpoint,
+  writeExportCheckpoint,
+  writeVerifyCheckpoint,
+} from './checkpoints.ts'
 import { canonicalJson, sha256Hex } from '../record/canonical.ts'
 import { splitConflicts, verifyDataset } from '../record/verify.ts'
 import type { VerifyReport } from '../record/verify.ts'
@@ -44,15 +57,19 @@ import type { PublicManifest } from './generate.ts'
 import { opaqueId } from './game.ts'
 import { POLICIES, policyNames } from './policies.ts'
 import {
-  loadTrainingViews,
+  readDatasetSchema,
   writeTrainingViewDirectory,
   type ViewManifest,
 } from '../loader/compat.ts'
 import { publishDirectory } from './output.ts'
-import { ELIGIBILITY_CONTRACT } from '../loader/training.ts'
+import {
+  ELIGIBILITY_CONTRACT,
+  loadTrainingSelection,
+} from '../loader/training.ts'
 import {
   bindProvenanceIntegrity,
   readViewProvenance,
+  shardLines,
   validateViewDirectory,
   VIEW_PROVENANCE_SCHEMA,
   type ViewDealProvenance,
@@ -624,6 +641,13 @@ interface VerifiedBlock {
 }
 
 const verifiedBlocks = new Map<string, VerifiedBlock>()
+const failedBlocks = new Map<string, VerifiedBlock>()
+
+/** Forgets in-memory verification results, as a new process would. */
+export function forgetVerifiedBlocks(): void {
+  verifiedBlocks.clear()
+  failedBlocks.clear()
+}
 
 function blockIdentity(directory: string): string {
   const manifestText = readFileSync(join(directory, 'manifest.json'), 'utf8')
@@ -642,11 +666,7 @@ function blockIdentity(directory: string): string {
   return sha256Hex([manifestText, restricted, ...files].join('\n'))
 }
 
-async function verifyBlockOnce(
-  directory: string,
-  workers: number,
-): Promise<VerifyReport> {
-  const identity = blockIdentity(directory)
+function cachedBlock(directory: string, identity: string): VerifyReport | null {
   const cached = verifiedBlocks.get(directory)
   if (
     cached &&
@@ -655,13 +675,133 @@ async function verifyBlockOnce(
   ) {
     return cached.report
   }
+  const key = blockKey(directory)
+  const stored = key ? readVerifyCheckpoint(key) : null
+  if (!stored) return null
+  verifiedBlocks.set(directory, { report: stored, identity })
+  noteCheckpoint('reused')
+  return stored
+}
+
+async function verifyBlockOnce(
+  directory: string,
+  workers: number,
+): Promise<VerifyReport> {
+  const identity = blockIdentity(directory)
+  const cached = cachedBlock(directory, identity)
+  if (cached) return cached
+  const failed = failedBlocks.get(directory)
+  if (failed && failed.identity === identity) {
+    failedBlocks.delete(directory)
+    return failed.report
+  }
+  const key = blockKey(directory)
   const report = await verifyDataset(directory, { workers })
   if (report.failures.length === 0) {
+    if (key && blockKey(directory) === key) {
+      writeVerifyCheckpoint(key, report)
+      noteCheckpoint('verified')
+    }
     verifiedBlocks.set(directory, { report, identity })
   } else {
     verifiedBlocks.delete(directory)
   }
   return report
+}
+
+function describeProgress(
+  label: string,
+  done: number,
+  total: number,
+  started: number,
+  processed: number,
+): string {
+  const elapsed = (performance.now() - started) / 1000
+  const rate = elapsed > 0 ? processed / elapsed : 0
+  const remaining = total - done
+  const eta = rate > 0 ? Math.round(remaining / rate) : null
+  return `${label} ${done}/${total} (${Math.round((done / total) * 100)}%) elapsed=${Math.round(elapsed)}s rate=${(rate * 60).toFixed(2)}/min eta=${eta === null ? 'unknown' : `${eta}s`}`
+}
+
+async function runPool<T>(
+  items: readonly T[],
+  concurrency: number,
+  task: (item: T) => Promise<void>,
+): Promise<void> {
+  let next = 0
+  let failed = false
+  const lanes = Array.from(
+    { length: Math.max(1, Math.min(concurrency, items.length)) },
+    async () => {
+      while (!failed && next < items.length) {
+        const item = items[next]
+        next += 1
+        try {
+          await task(item)
+        } catch (error) {
+          failed = true
+          throw error
+        }
+      }
+    },
+  )
+  const results = await Promise.allSettled(lanes)
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason
+  }
+}
+
+/** Replays independent blocks side by side before the ordered checks. */
+async function preverifyBlocks(
+  directories: readonly string[],
+  workers: number,
+  progress?: ProgressReporter,
+): Promise<void> {
+  if (!checkpointRoot()) return
+  const present = directories.filter((directory) =>
+    existsSync(join(directory, 'manifest.json')),
+  )
+  const pending = present.filter(
+    (directory) => !cachedBlock(directory, blockIdentity(directory)),
+  )
+  reportProgress(
+    progress,
+    `verify checkpoints reused=${present.length - pending.length} pending=${pending.length}`,
+  )
+  if (pending.length === 0) return
+  const concurrency = Math.max(1, Math.min(workers, pending.length))
+  const perBlock = Math.max(2, Math.floor(workers / concurrency))
+  const started = performance.now()
+  let done = present.length - pending.length
+  let processed = 0
+  await runPool(pending, concurrency, async (directory) => {
+    const identity = blockIdentity(directory)
+    const report = await verifyBlockOnce(directory, perBlock)
+    if (report.failures.length > 0) {
+      failedBlocks.set(directory, { report, identity })
+    }
+    done += 1
+    processed += 1
+    reportProgress(
+      progress,
+      describeProgress(
+        'verified blocks',
+        done,
+        present.length,
+        started,
+        processed,
+      ),
+    )
+  })
+}
+
+function corpusBlockDirectories(directory: string): string[] {
+  try {
+    const manifest = readCorpusManifest(directory)
+    return manifest.blocks.map((block) => join(directory, 'blocks', block.name))
+  } catch {
+    return []
+  }
 }
 
 async function collectCorpusDeals(
@@ -1149,6 +1289,13 @@ export async function verifyCorpus(
     }
   }
   const prefixActions: number[] = []
+  if (failures.length === 0) {
+    await preverifyBlocks(
+      manifest.blocks.map((block) => join(outDir, 'blocks', block.name)),
+      workers,
+      progress,
+    )
+  }
   for (const [index, block] of manifest.blocks.entries()) {
     reportProgress(
       progress,
@@ -1558,16 +1705,18 @@ async function collectExpectedDecisions(
   for (const directory of directories) {
     for (const current of splits) {
       if (current === 'tactical_holdout') continue
-      for await (const view of loadTrainingViews(directory, {
-        split: current,
-      })) {
-        if (expected.has(view.decisionId)) {
-          reject(`canonical export selection repeated ${view.decisionId}`)
+      readDatasetSchema(directory)
+      for await (const { decisionId, game } of loadTrainingSelection(
+        directory,
+        { split: current },
+      )) {
+        if (expected.has(decisionId)) {
+          reject(`canonical export selection repeated ${decisionId}`)
         }
-        expected.set(view.decisionId, {
-          gameId: view.gameId,
-          dealGroupId: view.dealGroupId,
-          split: view.split,
+        expected.set(decisionId, {
+          gameId: game.gameId,
+          dealGroupId: game.dealGroupId,
+          split: game.split,
         })
       }
     }
@@ -1609,12 +1758,9 @@ async function collectExportedDecisions(
         allowedRoot,
       )
       const bytes = readFileSync(filePath)
-      const text = filePath.endsWith('.gz')
-        ? gunzipSync(bytes).toString('utf8')
-        : bytes.toString('utf8')
-      for (const line of text.split('\n')) {
-        if (!line.trim()) continue
-        const record = JSON.parse(line) as {
+      const content = filePath.endsWith('.gz') ? gunzipSync(bytes) : bytes
+      for (const [start, end] of shardLines(content)) {
+        const record = JSON.parse(content.toString('utf8', start, end)) as {
           decisionId?: string
           gameId?: string
           dealGroupId?: string
@@ -1672,11 +1818,115 @@ async function assertExportCompleteness(
   }
 }
 
+function exportInWorker(
+  source: string,
+  target: string,
+  split: GameRow['split'] | 'all',
+): Promise<number> {
+  return new Promise((resolveExport, rejectExport) => {
+    const worker = new Worker(new URL('./export-worker.ts', import.meta.url), {
+      workerData: { source, target, split },
+    })
+    let views: number | null = null
+    worker.on('message', (value: number) => {
+      views = value
+    })
+    worker.on('error', rejectExport)
+    worker.on('exit', (code) => {
+      if (views !== null && code === 0) resolveExport(views)
+      else rejectExport(new Error(`export worker stopped with code ${code}`))
+    })
+  })
+}
+
+async function prepareExportCheckpoints(
+  directories: readonly string[],
+  split: GameRow['split'] | 'all',
+  workers: number,
+  progress?: ProgressReporter,
+): Promise<void> {
+  const pending: { directory: string; key: string }[] = []
+  for (const directory of directories) {
+    const key = exportKey(directory, split)
+    if (!key) reject(`${directory}: cannot checkpoint this block`)
+    if (readExportCheckpoint(key)) noteCheckpoint('exportReused')
+    else pending.push({ directory, key })
+  }
+  reportProgress(
+    progress,
+    `export checkpoints reused=${directories.length - pending.length} pending=${pending.length}`,
+  )
+  const started = performance.now()
+  let done = directories.length - pending.length
+  let processed = 0
+  await runPool(pending, workers, async ({ directory, key }) => {
+    const target = resetExportCheckpoint(key)
+    const views = await exportInWorker(directory, target, split)
+    if (exportKey(directory, split) !== key) {
+      reject(`${directory}: block changed during export`)
+    }
+    writeExportCheckpoint(key, views)
+    noteCheckpoint('exported')
+    done += 1
+    processed += 1
+    reportProgress(
+      progress,
+      describeProgress(
+        'exported blocks',
+        done,
+        directories.length,
+        started,
+        processed,
+      ),
+    )
+  })
+}
+
+async function exportBlock(
+  source: string,
+  target: string,
+  split: GameRow['split'] | 'all',
+): Promise<{ views: number }> {
+  if (!checkpointRoot())
+    return writeTrainingViewDirectory(source, target, split)
+  const key = exportKey(source, split)
+  const stored = key ? readExportCheckpoint(key) : null
+  if (!stored) reject(`${source}: export checkpoint is missing or damaged`)
+  cpSync(stored.directory, target, { recursive: true })
+  const manifest = JSON.parse(
+    readFileSync(join(target, 'manifest.json'), 'utf8'),
+  ) as ViewManifest
+  if (manifest.views !== stored.views) {
+    reject(`${source}: export checkpoint count differs`)
+  }
+  return manifest
+}
+
+async function representedGamesOf(
+  corpusDir: string,
+  viewsDir: string,
+  split: GameRow['split'] | 'all',
+): Promise<ReadonlyMap<string, { dealGroupId: string; split: string }>> {
+  if (!checkpointRoot()) {
+    const preview = await validateViewDirectory(viewsDir)
+    if (preview.failures.length > 0) reject(preview.failures[0])
+    return preview.representedGames
+  }
+  const games = new Map<string, { dealGroupId: string; split: string }>()
+  for (const identity of (
+    await collectExpectedDecisions(corpusDir, split)
+  ).values()) {
+    games.set(identity.gameId, identity)
+  }
+  return games
+}
+
 export async function exportCorpusViews(
   corpusDir: string,
   outDir: string,
   split: GameRow['split'] | 'all' = 'all',
   hooks: PublishHooks = {},
+  workers = 1,
 ): Promise<{
   views: number
   blocks: readonly { name: string; views: number }[]
@@ -1696,8 +1946,17 @@ export async function exportCorpusViews(
     ) as { versions?: Versions }
     const mismatch = versionMismatch(sourceManifest.versions)
     if (mismatch) reject(mismatch)
-    const verified = await verifyCorpus(corpusDir, 1, hooks.progress)
+    const verified = await verifyCorpus(corpusDir, workers, hooks.progress)
     if (verified.failures.length > 0) reject(verified.failures[0])
+    if (checkpointRoot()) {
+      const sources = folders.length > 1 ? folders.slice(1) : [corpusDir]
+      await prepareExportCheckpoints(
+        sources.flatMap(corpusBlockDirectories),
+        split,
+        workers,
+        hooks.progress,
+      )
+    }
     hooks.beforeTemp?.()
     temporary = ownedTemporaryPath(outDir)
     assertTemporaryIsolated(temporary, folders)
@@ -1748,7 +2007,7 @@ export async function exportCorpusViews(
           hooks.progress,
           `export ${block.name} ${index + 1}/${manifest.blocks.length}`,
         )
-        const written: ViewManifest = await writeTrainingViewDirectory(
+        const written = await exportBlock(
           join(corpusDir, 'blocks', block.name),
           join(temporary, block.name),
           split,
@@ -1765,8 +2024,7 @@ export async function exportCorpusViews(
       blocks,
     })
     hooks.afterTempManifest?.()
-    const preview = await validateViewDirectory(temporary)
-    if (preview.failures.length > 0) reject(preview.failures[0])
+    const represented = await representedGamesOf(corpusDir, temporary, split)
     writeViewProvenance(temporary, {
       schemaVersion: VIEW_PROVENANCE_SCHEMA,
       datasetSchema: 'literature-dataset/2',
@@ -1778,14 +2036,17 @@ export async function exportCorpusViews(
         readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
       ),
       versions: raw.versions as unknown as Record<string, unknown>,
-      deals: provenanceDeals(verified.deals, preview.representedGames),
+      deals: provenanceDeals(verified.deals, represented),
     })
     hooks.afterExportWrite?.(temporary)
+    reportProgress(hooks.progress, 'validate exported bundle')
     const report = await validateViewDirectory(temporary, {
       requireProvenance: true,
+      nestedProvenance: checkpointRoot() !== null,
     })
     if (report.failures.length > 0) reject(report.failures[0])
     if (report.records !== views) reject('exported view count differs')
+    reportProgress(hooks.progress, 'check export completeness')
     await assertExportCompleteness(corpusDir, temporary, split)
     if (split === 'all') {
       let splitTotal = 0
@@ -1832,7 +2093,7 @@ async function exportCorpusViewsUnlocked(
       progress,
       `export ${block.name} ${index + 1}/${raw.blocks.length}`,
     )
-    const written: ViewManifest = await writeTrainingViewDirectory(
+    const written = await exportBlock(
       join(corpusDir, 'blocks', block.name),
       join(outDir, block.name),
       split,
@@ -1847,8 +2108,7 @@ async function exportCorpusViewsUnlocked(
     views,
     blocks,
   })
-  const preview = await validateViewDirectory(outDir)
-  if (preview.failures.length > 0) reject(preview.failures[0])
+  const represented = await representedGamesOf(corpusDir, outDir, split)
   writeViewProvenance(outDir, {
     schemaVersion: VIEW_PROVENANCE_SCHEMA,
     datasetSchema: 'literature-dataset/2',
@@ -1860,13 +2120,15 @@ async function exportCorpusViewsUnlocked(
       readFileSync(join(corpusDir, 'manifest.json'), 'utf8'),
     ),
     versions: raw.versions as unknown as Record<string, unknown>,
-    deals: provenanceDeals(verified.deals, preview.representedGames),
+    deals: provenanceDeals(verified.deals, represented),
   })
-  const report = await validateViewDirectory(outDir, {
-    requireProvenance: true,
-  })
-  if (report.failures.length > 0) reject(report.failures[0])
-  await assertExportCompleteness(corpusDir, outDir, split)
+  if (!checkpointRoot()) {
+    const report = await validateViewDirectory(outDir, {
+      requireProvenance: true,
+    })
+    if (report.failures.length > 0) reject(report.failures[0])
+    await assertExportCompleteness(corpusDir, outDir, split)
+  }
   return { views, blocks }
 }
 
@@ -1933,6 +2195,21 @@ async function verifyMergedCorpus(
     outDir,
     manifest.sources.map((source) => source.path),
   )
+  if (checkpointRoot() && failures.length === 0) {
+    const directories: string[] = []
+    for (const source of manifest.sources) {
+      try {
+        directories.push(
+          ...corpusBlockDirectories(
+            resolveSourcePath(outDir, source.path, bundleRoot),
+          ),
+        )
+      } catch {
+        // Reported by the ordered checks below.
+      }
+    }
+    await preverifyBlocks(directories, workers, progress)
+  }
   for (const source of manifest.sources) {
     let directory: string
     try {
@@ -2087,6 +2364,11 @@ export async function mergeCorpora(
       if (baseline === null) baseline = directory
       else assertCompatibleSources(baseline, directory, workflow)
     }
+    await preverifyBlocks(
+      resolved.flatMap(corpusBlockDirectories),
+      workers,
+      hooks.progress,
+    )
     for (const directory of resolved) {
       const report = await verifyCorpus(directory, workers, hooks.progress)
       if (report.failures.length > 0) reject(report.failures[0])

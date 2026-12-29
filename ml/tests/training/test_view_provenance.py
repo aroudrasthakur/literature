@@ -116,3 +116,75 @@ def test_provenance_game_cross_checks(tmp_path: Path) -> None:
     )
     with pytest.raises(ContractError, match="deal-group"):
         validate_training_views(directory)
+
+
+def _deal(game_id: str, deal_id: str, split: str = "train") -> dict:
+    return {
+        "gameId": game_id,
+        "dealGroupId": deal_id,
+        "split": split,
+        "fingerprint": "c" * 64,
+        "relatedDealKey": "d" * 64,
+    }
+
+
+def _bundle(root: Path, left_hash: str, right_hash: str, right_split: str = "train") -> Path:
+    root.mkdir(parents=True)
+    left = write_view_dir(root / "source-00000", [make_training_view("g-left", "deal-left")])
+    right_row = make_training_view("g-right", "deal-right", split=right_split)
+    right_row["decisionId"] = "decision-right"
+    right = write_view_dir(root / "source-00001", [right_row])
+    left_versions = {**VERSIONS, "generatorSourceHash": left_hash}
+    right_versions = {**VERSIONS, "generatorSourceHash": right_hash}
+    left_deal = _deal("g-left", "deal-left")
+    right_deal = _deal("g-right", "deal-right", right_split)
+    _write_provenance(left, versions=left_versions, deals=[left_deal])
+    _write_provenance(right, versions=right_versions, deals=[right_deal])
+    (root / "manifest.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": "literature-training-view/3",
+                "datasetSchema": "literature-dataset/2",
+                "split": "all",
+                "views": 2,
+                "blocks": [
+                    {"name": "source-00000", "views": 1},
+                    {"name": "source-00001", "views": 1},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_provenance(root, versions=left_versions, deals=[left_deal, right_deal])
+    return root
+
+
+def test_nested_provenance_accepts_approved_mixed_hashes(tmp_path: Path) -> None:
+    from literature_ai.data.dataset import COMPATIBLE_GENERATOR_SOURCE_HASHES
+    from literature_ai.data.validate_views import validate
+
+    left_hash, right_hash = sorted(COMPATIBLE_GENERATOR_SOURCE_HASHES)
+    bundle = _bundle(tmp_path / "bundle", left_hash, right_hash, "test")
+    assert validate_training_views(bundle)["records"] == 2
+    single = validate(str(bundle))
+    parallel = validate(str(bundle), workers=2)
+    assert single["records"] == parallel["records"] == 2
+    assert parallel["splits"] == {"train": 1, "test": 1}
+
+
+def test_nested_provenance_rejects_unknown_or_incompatible_versions(tmp_path: Path) -> None:
+    from literature_ai.data.dataset import COMPATIBLE_GENERATOR_SOURCE_HASHES
+
+    left_hash, right_hash = sorted(COMPATIBLE_GENERATOR_SOURCE_HASHES)
+    unknown = _bundle(tmp_path / "unknown", left_hash, "0" * 64)
+    with pytest.raises(ContractError, match="generatorSourceHash"):
+        validate_training_views(unknown)
+
+    engine = _bundle(tmp_path / "engine", left_hash, right_hash)
+    _write_provenance(
+        engine / "source-00001",
+        versions={**VERSIONS, "generatorSourceHash": right_hash, "engineSourceHash": "1" * 64},
+        deals=[_deal("g-right", "deal-right")],
+    )
+    with pytest.raises(ContractError, match="engineSourceHash"):
+        validate_training_views(engine)

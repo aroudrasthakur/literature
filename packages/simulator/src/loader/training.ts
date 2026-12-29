@@ -172,22 +172,103 @@ function targetsOf(
   }
 }
 
-export async function* loadTrainingExamples(
+function selectsGame(game: GameRow, selection: Selection): boolean {
+  const provenance = selection.provenance ?? ['natural']
+  return (
+    game.split !== 'tactical_holdout' &&
+    game.split === selection.split &&
+    provenance.includes(game.provenance)
+  )
+}
+
+function selectsBehavior(behavior: BehaviorRow, selection: Selection): boolean {
+  if (behavior.informationRegime !== 'authorized') return false
+  if (behavior.disposition !== 'ACT' && !selection.includeWaits) return false
+  if (selection.policyIds && !selection.policyIds.includes(behavior.policyId)) {
+    return false
+  }
+  return true
+}
+
+async function selectedGameIds(
+  directory: string,
+  shard: number,
+  selection: Selection,
+): Promise<Set<string>> {
+  const selected = new Set<string>()
+  const games = gameReader(directory, 'games', shard)
+  try {
+    for (;;) {
+      const gameId = await games.nextGameId()
+      if (gameId === null) break
+      const [game] = await games.take(gameId)
+      if (game && selectsGame(game, selection)) selected.add(gameId)
+    }
+  } finally {
+    await games.close()
+  }
+  return selected
+}
+
+/**
+ * Identities of the examples loadTrainingExamples would return, read from the
+ * game, behavior and label tables without rebuilding actor inputs.
+ */
+export async function* loadTrainingSelection(
   directory: string,
   selection: Selection,
-): AsyncGenerator<TrainingExample> {
-  const provenance = selection.provenance ?? ['natural']
-  if (selection.split === 'tactical_holdout') {
-    return
-  }
+): AsyncGenerator<{ readonly decisionId: string; readonly game: GameRow }> {
+  if (selection.split === 'tactical_holdout') return
   for (let shard = 0; shard < shardCountOf(directory); shard += 1) {
     const behaviors = gameReader(directory, 'behavior', shard)
     const labels = gameReader(directory, 'labels', shard)
     const games = gameReader(directory, 'games', shard)
     try {
-      for await (const { gameId, decisions } of loadActorInputs(
+      for (;;) {
+        const gameId = await games.nextGameId()
+        if (gameId === null) break
+        const [game] = await games.take(gameId)
+        const behaviorRows = (await behaviors.take(gameId)).filter(
+          (row) => row.decisionId !== null,
+        )
+        const labelRows = await labels.take(gameId)
+        if (!game || behaviorRows.length !== labelRows.length) {
+          throw new SchemaError('tables do not cover the same decisions')
+        }
+        if (!selectsGame(game, selection)) continue
+        for (const [index, behavior] of behaviorRows.entries()) {
+          if (behavior.decisionId !== labelRows[index].decisionId) {
+            throw new SchemaError('decision IDs do not line up')
+          }
+          if (!selectsBehavior(behavior, selection)) continue
+          yield { decisionId: behavior.decisionId as string, game }
+        }
+      }
+      await behaviors.expectEnd()
+      await labels.expectEnd()
+    } finally {
+      await Promise.all([behaviors.close(), labels.close(), games.close()])
+    }
+  }
+}
+
+export async function* loadTrainingExamples(
+  directory: string,
+  selection: Selection,
+): AsyncGenerator<TrainingExample> {
+  if (selection.split === 'tactical_holdout') {
+    return
+  }
+  for (let shard = 0; shard < shardCountOf(directory); shard += 1) {
+    const wanted = await selectedGameIds(directory, shard, selection)
+    const behaviors = gameReader(directory, 'behavior', shard)
+    const labels = gameReader(directory, 'labels', shard)
+    const games = gameReader(directory, 'games', shard)
+    try {
+      for await (const { gameId, decisions, decisionCount } of loadActorInputs(
         directory,
         shard,
+        (id) => wanted.has(id),
       )) {
         const [game] = await games.take(gameId)
         // Turns in which no policy was asked have no actor input.
@@ -197,18 +278,12 @@ export async function* loadTrainingExamples(
         const labelRows = await labels.take(gameId)
         if (
           !game ||
-          behaviorRows.length !== decisions.length ||
-          labelRows.length !== decisions.length
+          behaviorRows.length !== decisionCount ||
+          labelRows.length !== decisionCount
         ) {
           throw new SchemaError('tables do not cover the same decisions')
         }
-        if (
-          game.split === 'tactical_holdout' ||
-          game.split !== selection.split ||
-          !provenance.includes(game.provenance)
-        ) {
-          continue
-        }
+        if (!selectsGame(game, selection)) continue
         for (const [index, { decisionId, input }] of decisions.entries()) {
           const behavior = behaviorRows[index]
           const label = labelRows[index]
@@ -218,16 +293,7 @@ export async function* loadTrainingExamples(
           ) {
             throw new SchemaError('decision IDs do not line up')
           }
-          if (behavior.informationRegime !== 'authorized') continue
-          if (behavior.disposition !== 'ACT' && !selection.includeWaits) {
-            continue
-          }
-          if (
-            selection.policyIds &&
-            !selection.policyIds.includes(behavior.policyId)
-          ) {
-            continue
-          }
+          if (!selectsBehavior(behavior, selection)) continue
           yield {
             decisionId,
             input,

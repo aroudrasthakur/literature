@@ -11,7 +11,7 @@
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { canonicalJson, sha256Hex } from '../record/canonical.ts'
 import { ELIGIBILITY_CONTRACT } from './training.ts'
@@ -85,6 +85,30 @@ interface ShardIdentity {
 
 function fail(failures: string[], detail: string): void {
   failures.push(detail)
+}
+
+/** Byte ranges of the non-blank lines in a shard. */
+export function shardLines(content: Buffer): [number, number][] {
+  const ranges: [number, number][] = []
+  let start = 0
+  while (start < content.length) {
+    const newline = content.indexOf(10, start)
+    const end = newline === -1 ? content.length : newline
+    let index = start
+    while (
+      index < end &&
+      (content[index] === 32 || (content[index] >= 9 && content[index] <= 13))
+    ) {
+      index += 1
+    }
+    if (index < end) {
+      if (content[index] < 128 || content.toString('utf8', start, end).trim()) {
+        ranges.push([start, end])
+      }
+    }
+    start = end + 1
+  }
+  return ranges
 }
 
 function readJson(path: string): unknown {
@@ -438,8 +462,13 @@ function nestedProvenanceDirectories(
 
 export async function validateViewDirectory(
   directory: string,
-  options: { requireProvenance?: boolean; bundleRoot?: string } = {},
+  options: {
+    requireProvenance?: boolean
+    bundleRoot?: string
+    nestedProvenance?: boolean
+  } = {},
 ): Promise<ViewValidationReport> {
+  const nestedCounts = new Map<string, number>()
   const failures: string[] = []
   const decisions = new Set<string>()
   const games = new Map<string, RepresentedGame>()
@@ -527,6 +556,7 @@ export async function validateViewDirectory(
           const before = records
           visit(child, child, allowedRoot)
           const count = records - before
+          nestedCounts.set(child, count)
           written += count
           if (block.views !== undefined && block.views !== count) {
             fail(failures, `${normalized}: record count differs`)
@@ -575,25 +605,24 @@ export async function validateViewDirectory(
           fail(failures, `${normalized}: missing shard`)
           continue
         }
-        let text: string
+        let content: Buffer
         try {
           const bytes = readFileSync(filePath)
-          text = filePath.endsWith('.gz')
-            ? gunzipSync(bytes).toString('utf8')
-            : bytes.toString('utf8')
+          content = filePath.endsWith('.gz') ? gunzipSync(bytes) : bytes
         } catch {
           fail(failures, `${normalized}: compressed shard is unreadable`)
           continue
         }
-        const digest = createHash('sha256').update(text).digest('hex')
+        const digest = createHash('sha256').update(content).digest('hex')
         if (digest !== entry.contentSha256) {
           fail(failures, `${normalized}: checksum differs`)
         }
-        const lines = text.split('\n').filter((line) => line.trim())
+        const lines = shardLines(content)
         if (lines.length !== entry.rows) {
           fail(failures, `${normalized}: row count differs`)
         }
-        for (const line of lines) {
+        for (const [start, end] of lines) {
+          const line = content.toString('utf8', start, end)
           let record: {
             schemaVersion?: string
             datasetSchema?: string
@@ -742,6 +771,25 @@ export async function validateViewDirectory(
   )) {
     const nested = readViewProvenance(child)
     if (!nested) continue
+    if (options.nestedProvenance) {
+      const nestedGames = new Map<string, RepresentedGame>()
+      for (const [gameId, game] of games) {
+        if (game.source === child || game.source.startsWith(child + sep)) {
+          nestedGames.set(gameId, game)
+        }
+      }
+      const nestedManifest = readJson(join(child, 'manifest.json')) as {
+        split?: string
+      }
+      validateProvenanceContract(
+        child,
+        nested,
+        nestedCounts.get(child) ?? -1,
+        nestedGames,
+        failures,
+        nestedManifest.split,
+      )
+    }
     if (
       provenance &&
       isRecord(provenance.versions) &&

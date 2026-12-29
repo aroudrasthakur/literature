@@ -122,10 +122,12 @@ export {
   runCorpus,
   verifyCorpus,
   exportCorpusViews,
+  forgetVerifiedBlocks,
   DEFAULT_BLOCK_SIZE,
   MERGE_SCHEMA,
   PRODUCTION_SCHEMA,
 } from './runner/corpus.ts'
+export { checkpointCounts, enableCheckpoints } from './runner/checkpoints.ts'
 export type {
   BlockPlan,
   CorpusHooks,
