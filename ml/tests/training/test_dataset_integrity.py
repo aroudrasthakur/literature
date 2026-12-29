@@ -3,15 +3,24 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import sys
+import zlib
 from pathlib import Path
 
 import pytest
+import torch
 from literature_ai.contracts.errors import ContractError
 from literature_ai.data.dataset import (
+    _canonical_json,
+    _collect_shard_identities,
+    _sha256_text,
     load_supervised_jsonl,
     validate_training_views,
 )
 from literature_ai.data.streaming import StreamingTrainingViews
+from literature_ai.training.checkpoints import load_training_checkpoint
+from literature_ai.training.runner import run_supervised
+from tests.training.observability_helpers import FakeWandb, supervised_config
 from tests.training.view_helpers import make_training_view
 from tests.training.view_io import write_view_dir
 
@@ -300,3 +309,165 @@ def test_portable_paths_spaces_cycles_and_traversal(tmp_path) -> None:
     )
     with pytest.raises(ContractError, match="missing"):
         validate_training_views(missing)
+
+
+def _flip(path: Path, original: bytes, position: int, bit: int) -> None:
+    damaged = bytearray(original)
+    damaged[position] ^= 1 << bit
+    path.write_bytes(bytes(damaged))
+
+
+def test_every_damaged_compressed_shard_is_reported_the_same_way(tmp_path) -> None:
+    directory = _gzip_dir(tmp_path / "views", [make_training_view("g", "d")])
+    shard = directory / "part-00000.jsonl.gz"
+    original = shard.read_bytes()
+    text = gzip.decompress(original)
+    refused = 0
+    raw_errors = 0
+    for position in range(len(original)):
+        _flip(shard, original, position, position % 8)
+        try:
+            if gzip.decompress(shard.read_bytes()) == text:
+                continue  # Only the name or date in the header changed.
+        except zlib.error:
+            raw_errors += 1
+        except (OSError, EOFError):
+            pass
+        with pytest.raises(ContractError):
+            validate_training_views(directory)
+        refused += 1
+    assert refused > len(original) * 0.9
+    # Without these the test would not cover the decompressor's own error.
+    assert raw_errors > 0
+
+
+def test_damaged_text_is_a_contract_error(tmp_path) -> None:
+    directory = write_view_dir(tmp_path / "views", [make_training_view()])
+    part = directory / "part-00000.jsonl"
+    part.write_bytes(part.read_bytes().replace(b"heuristic", b"heur\xffstic", 1))
+    with pytest.raises(ContractError, match="unreadable"):
+        validate_training_views(directory)
+    (directory / "manifest.json").write_bytes(b"\xff\xfe{}")
+    with pytest.raises(ContractError, match="manifest is unreadable"):
+        validate_training_views(directory)
+
+
+def test_restricted_provenance_never_reaches_training(tmp_path, monkeypatch) -> None:
+    """The deal file beside an export must not affect inputs, logs, checkpoints or W&B."""
+    fake = FakeWandb()
+    monkeypatch.setitem(sys.modules, "wandb", fake)
+    monkeypatch.setenv("WANDB_API_KEY", "f" * 40)
+    hidden = {
+        "sourceManifestSha256": "a1" * 32,
+        "fingerprint": "b2" * 32,
+        "relatedDealKey": "c3" * 32,
+        "generatorSourceHash": "d4" * 32,
+    }
+    rows = [
+        make_training_view("g-train-0", "deal-train-0"),
+        make_training_view("g-train-1", "deal-train-1"),
+        make_training_view("g-val", "deal-val", split="validation"),
+    ]
+    directory = _gzip_dir(tmp_path / "views", rows)
+    provenance = directory / "restricted-provenance.json"
+
+    def train(name: str) -> tuple[list[torch.Tensor], int]:
+        logs, checkpoints = tmp_path / name / "logs", tmp_path / name / "checkpoints"
+        run_supervised(
+            supervised_config(
+                tmp_path / name,
+                "online",
+                dataset_path=str(directory),
+                log_dir=str(logs),
+                checkpoint_dir=str(checkpoints),
+            )
+        )
+        payload = load_training_checkpoint(checkpoints / "supervised.pt")
+        weights = [value for part in ("transformer", "actor") for value in payload[part].values()]
+        return weights, len(fake.runs)
+
+    without, _ = train("without")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    provenance_payload = {
+        "schemaVersion": "literature-view-provenance/1",
+        "datasetSchema": "literature-dataset/2",
+        "trainingViewSchema": "literature-training-view/3",
+        "eligibilityContract": "literature-imitation-eligibility/1",
+        "split": manifest.get("split", "all"),
+        "views": manifest["views"],
+        "sourceManifestSha256": hidden["sourceManifestSha256"],
+        "versions": {
+            "engineSourceHash": "e" * 64,
+            "rulesetId": "literature",
+            "rulesetVersion": "1",
+            "generatorVersion": "0.6.0",
+            "generatorSourceHash": hidden["generatorSourceHash"],
+            "streamVersion": "1",
+            "memoryVersion": "symbolic-v1.1",
+            "beliefProvider": "symbolic/1.1",
+        },
+        "deals": [
+            {
+                "gameId": row["gameId"],
+                "dealGroupId": row["dealGroupId"],
+                "split": row["split"],
+                "fingerprint": hidden["fingerprint"],
+                "relatedDealKey": hidden["relatedDealKey"],
+            }
+            for row in rows
+        ],
+    }
+    binding = {
+        "datasetSchema": provenance_payload["datasetSchema"],
+        "deals": sorted(provenance_payload["deals"], key=lambda item: str(item.get("gameId"))),
+        "eligibilityContract": provenance_payload["eligibilityContract"],
+        "exportManifestSha256": _sha256_text(
+            (directory / "manifest.json").read_text(encoding="utf-8")
+        ),
+        "schemaVersion": provenance_payload["schemaVersion"],
+        "shards": _collect_shard_identities(directory),
+        "sourceManifestSha256": provenance_payload["sourceManifestSha256"],
+        "split": provenance_payload["split"],
+        "trainingViewSchema": provenance_payload["trainingViewSchema"],
+        "versions": provenance_payload["versions"],
+        "views": provenance_payload["views"],
+    }
+    provenance_payload["integritySha256"] = _sha256_text(_canonical_json(binding))
+    provenance.write_text(json.dumps(provenance_payload), encoding="utf-8")
+    assert StreamingTrainingViews(directory).validate()["records"] == 3
+
+    opened: list[str] = []
+    recording = True
+
+    def record(event: str, arguments: tuple) -> None:
+        if recording and event == "open":
+            opened.append(str(arguments[0]))
+
+    sys.addaudithook(record)
+    try:
+        beside, runs = train("beside")
+    finally:
+        recording = False
+    assert any(path.endswith("part-00000.jsonl.gz") for path in opened)
+    assert not [path for path in opened if "restricted-provenance" in path]
+    assert all(torch.equal(a, b) for a, b in zip(without, beside, strict=True))
+
+    assert runs == 2
+    sent = json.dumps([[run.options, run.rows, run.summary] for run in fake.runs], default=str)
+    names = [*hidden.values(), "restricted-provenance", "relatedDealKey"]
+    assert [value for value in names if value in sent] == []
+    written = [path for path in (tmp_path / "beside").rglob("*") if path.is_file()]
+    assert {".jsonl", ".pt"} <= {path.suffix for path in written}
+    for path in written:
+        content = path.read_bytes()
+        assert [value for value in names if value.encode() in content] == [], path
+
+
+@pytest.mark.parametrize("field", ["dealFingerprint", "fingerprint", "relatedDealKey"])
+def test_records_that_carry_deal_information_are_refused(tmp_path, field) -> None:
+    for index, place in enumerate(("record", "input", "metadata", "targets")):
+        row = make_training_view()
+        (row if place == "record" else row[place])[field] = "b2" * 32
+        directory = _gzip_dir(tmp_path / str(index), [row])
+        with pytest.raises(ContractError):
+            validate_training_views(directory)

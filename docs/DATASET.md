@@ -378,7 +378,7 @@ Independent corpora may differ in namespace, requested target, worker count, out
 
 A split export may contain empty blocks when a corpus block has no games in the requested split. The empty block must declare `views: 0` and list no nonempty shards. Training loaders still reject a required split that contains no records.
 
-The previous 1,000-game pilot remains readable as `literature-dataset/2` and `literature-training-view/3`. Re-export it before production merge-views, because merge now requires restricted provenance.
+The previous 1,000-game pilot remains readable as `literature-dataset/2`. Its original views carry outdated eligibility flags, so export it again with commit `86f32ce` as described in [DATA_GENERATOR.md](DATA_GENERATOR.md#export-the-pilot-again). Later commits refuse a corpus from generator `0.5.0`. The pilot cannot be merged with production data: its versions differ, and that export has no restricted provenance.
 
 ## 12. Acceptance criteria
 
