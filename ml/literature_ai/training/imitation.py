@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import random
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +16,7 @@ from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import PHASES
 from literature_ai.contracts.outputs import FEATURE_COUNT
 from literature_ai.contracts.seats import PLAYER_COUNT
+from literature_ai.data.dataset import require_records
 from literature_ai.data.schema import ImitationExample
 from literature_ai.data.training_view import (
     TrainingViewExample,
@@ -29,6 +32,8 @@ from literature_ai.models.embeddings import (
 )
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig, build_optimizer
+from literature_ai.training.metrics import ExperimentLogger
+from literature_ai.training.profiling import StepObserver
 
 
 @dataclass
@@ -68,6 +73,14 @@ def behavior_cloning_loss(demonstration: Demonstration) -> torch.Tensor:
     if illegal.any() and torch.any(log_probs.exp()[illegal] > 1e-6):
         raise ContractError("illegal demonstration actions received probability mass")
     return -log_probs[demonstration.selected_index]
+
+
+def _accuracy_and_entropy(demonstration: Demonstration) -> tuple[torch.Tensor, torch.Tensor]:
+    """Both stay on the device, so that training does not wait for them."""
+    logits = demonstration.logits.detach().masked_fill(~demonstration.mask, -1e9)
+    log_probs = torch.log_softmax(logits, dim=-1)
+    correct = (torch.argmax(logits) == demonstration.selected_index).float()
+    return correct, -(log_probs.exp() * log_probs).sum()
 
 
 def reconstruct_demonstration_inputs(example: ImitationExample):
@@ -224,6 +237,7 @@ def train_behavior_cloning(
     config: TrainingConfig,
     device: torch.device | None = None,
     resume_state: dict[str, Any] | None = None,
+    logger: ExperimentLogger | None = None,
 ) -> dict[str, Any]:
     if not demonstrations:
         raise ContractError("behavior cloning requires demonstration fixtures")
@@ -231,11 +245,7 @@ def train_behavior_cloning(
         not isinstance(item, (ImitationExample, TrainingViewExample)) for item in demonstrations
     ):
         raise ContractError("imitation training requires demonstration inputs, not cached logits")
-    if any(
-        isinstance(item, TrainingViewExample) and not item.metadata["eligibility"]["imitation"]
-        for item in demonstrations
-    ):
-        raise ContractError("imitation training cannot use an ineligible demonstration")
+    require_records(demonstrations, "train", "imitation")
     resolved_device = device or torch.device(config.device)
     policy.set_train_mode(config.freeze_belief_encoder)
     parameters = list(policy.actor.parameters())
@@ -261,32 +271,89 @@ def train_behavior_cloning(
     epochs = max(config.supervised_epochs, 1)
     completed_epoch = start_epoch
     completed_batch = start_batch
+    last_epoch_loss = math.nan
+    steps_per_epoch = math.ceil(len(demonstrations) / config.batch_size)
+    observer = StepObserver(
+        logger,
+        resolved_device,
+        start_step=start_epoch * steps_per_epoch + start_batch,
+        total_steps=epochs * steps_per_epoch,
+    )
     for epoch in range(start_epoch, epochs):
         order = list(range(len(demonstrations)))
         rng.shuffle(order)
         batch_starts = list(range(0, len(order), config.batch_size))
         first_batch = start_batch if epoch == start_epoch else 0
+        epoch_started = time.perf_counter()
+        loss_sum = 0.0
+        trained = 0
+        observer.restart_clock()
         for batch_number, start in enumerate(batch_starts):
             if batch_number < first_batch:
                 continue
             batch_indices = order[start : start + config.batch_size]
             batch_losses = []
-            for index in batch_indices:
-                demonstration = score_demonstration(policy, demonstrations[index], resolved_device)
-                batch_losses.append(behavior_cloning_loss(demonstration))
+            batch_scores = []
+            with observer.phase("forward"):
+                for index in batch_indices:
+                    demonstration = score_demonstration(
+                        policy, demonstrations[index], resolved_device
+                    )
+                    batch_losses.append(behavior_cloning_loss(demonstration))
+                    if logger is not None:
+                        batch_scores.append(_accuracy_and_entropy(demonstration))
             loss = torch.stack(batch_losses).mean()
             if not torch.isfinite(loss):
                 raise ContractError("nonfinite imitation loss")
             optimizer.zero_grad()
-            loss.backward()
+            with observer.phase("backward", on_device=True):
+                loss.backward()
             for parameter in parameters:
                 if parameter.grad is not None and not torch.isfinite(parameter.grad).all():
                     raise ContractError("nonfinite imitation gradient")
-            nn.utils.clip_grad_norm_(parameters, config.grad_clip)
-            optimizer.step()
+            grad_norm = nn.utils.clip_grad_norm_(parameters, config.grad_clip)
+            with observer.phase("optimizer", on_device=True):
+                optimizer.step()
             losses.append(float(loss.detach()))
+            loss_sum += losses[-1] * len(batch_indices)
+            trained += len(batch_indices)
+            observer.end_step(
+                {
+                    "train/loss": losses[-1],
+                    "train/grad_norm": grad_norm,
+                    "train/learning_rate": float(optimizer.param_groups[0]["lr"]),
+                    **(
+                        {
+                            "imitation/train_accuracy": torch.stack(
+                                [correct for correct, _entropy in batch_scores]
+                            ).mean(),
+                            "imitation/train_entropy": torch.stack(
+                                [entropy for _correct, entropy in batch_scores]
+                            ).mean(),
+                        }
+                        if batch_scores
+                        else {}
+                    ),
+                },
+                samples=len(batch_indices),
+                epoch=epoch,
+            )
             completed_epoch = epoch
             completed_batch = batch_number + 1
+        observer.flush(epoch)
+        if trained:
+            # Weighted by demonstrations, like the validation loss it is compared with.
+            last_epoch_loss = loss_sum / trained
+        if logger is not None and trained:
+            logger.emit(
+                "epoch",
+                {
+                    "train/epoch_loss": last_epoch_loss,
+                    "performance/epoch_seconds": time.perf_counter() - epoch_started,
+                },
+                step=observer.step,
+                epoch=epoch,
+            )
         start_batch = 0
         completed_epoch = epoch + 1
         completed_batch = 0
@@ -297,6 +364,8 @@ def train_behavior_cloning(
         "epoch": completed_epoch,
         "minibatch": completed_batch,
         "shuffleRng": rng.getstate(),
+        "global_step": observer.step,
+        "last_epoch_loss": last_epoch_loss,
     }
 
 
@@ -304,7 +373,7 @@ def evaluate_behavior_cloning(
     policy: TrainablePolicy,
     examples: list[ImitationExample] | list[TrainingViewExample],
     device: torch.device,
-) -> dict[str, float]:
+) -> dict[str, Any]:
     before_actor = [parameter.detach().cpu().clone() for parameter in policy.actor.parameters()]
     before_encoder = [
         parameter.detach().cpu().clone() for parameter in policy.transformer.parameters()
@@ -313,6 +382,8 @@ def evaluate_behavior_cloning(
     correct = 0
     total = 0
     losses = []
+    entropy_sum = 0.0
+    by_action: dict[str, list[int]] = {}
     with torch.no_grad():
         for example in examples:
             demonstration = score_demonstration(policy, example, device)
@@ -328,6 +399,10 @@ def evaluate_behavior_cloning(
             correct += int(predicted == selected)
             total += 1
             losses.append(float(loss))
+            entropy_sum += float(_accuracy_and_entropy(demonstration)[1])
+            by_action.setdefault(demonstration.candidate_order[selected], []).append(
+                int(predicted == selected)
+            )
     after_actor = list(policy.actor.parameters())
     after_encoder = list(policy.transformer.parameters())
     if any(
@@ -342,4 +417,9 @@ def evaluate_behavior_cloning(
         "accuracy": correct / max(total, 1),
         "nll": sum(losses) / max(len(losses), 1),
         "count": float(total),
+        "policy_entropy": entropy_sum / max(total, 1),
+        "by_action_type": {
+            kind: {"accuracy": sum(hits) / len(hits), "count": float(len(hits))}
+            for kind, hits in sorted(by_action.items())
+        },
     }

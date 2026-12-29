@@ -1,15 +1,27 @@
 from __future__ import annotations
 
+import numpy as np
 import torch
 from torch import nn
 
+from literature_ai.contracts.catalog import CARD_COUNT, card_index
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import parse_observation
+from literature_ai.contracts.seats import PLAYER_COUNT, seat_index
+from literature_ai.data.training_view import merged_actor_history, parse_actor_input
+from literature_ai.models.embeddings import batch_event_tensors, encode_actor_input_vector
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig
+from literature_ai.training.profiling import StepObserver
 from literature_ai.training.rollout_buffer import DecisionRecord
 from literature_ai.training.rollouts import critic_from_bridge, restore_events, score_record
 from literature_ai.training.supervised import masked_ownership_loss
+
+MINIBATCH_METRICS = {
+    "loss": "total_loss",
+    "policy_loss": "actor_loss",
+    "value_loss": "critic_loss",
+}
 
 
 def ppo_policy_loss(
@@ -58,36 +70,53 @@ def auxiliary_ownership_loss(
     records: list[DecisionRecord],
     device: torch.device,
 ) -> torch.Tensor:
+    """Ownership loss on rollout records. The true owners are targets, never inputs."""
     losses = []
     for record in records:
-        observation = parse_observation(record.observation, now_ms=record.now_ms)
-        encoded = policy.ownership_logits(
-            [observation],
-            [restore_events(record)],
-            [record.difficulty / 100.0],
-            device,
-        )
-        true_owners = torch.tensor(
-            record.critic_input["trueOwners"], dtype=torch.long, device=device
-        ).unsqueeze(0)
-        unresolved = torch.tensor(
-            [not flag for flag in observation.resolved_mask()],
-            dtype=torch.bool,
-            device=device,
-        ).unsqueeze(0)
-        own_hand = torch.tensor(observation.own_hand_mask(), dtype=torch.bool, device=device)
-        unknown = unresolved.clone()
-        unknown[0] = unresolved[0] & ~own_hand
+        logits, owners, own_hand = _ownership_prediction(policy, record, device)
+        unresolved = owners >= 0
+        unknown = unresolved & ~own_hand
+        if not unknown.any():
+            continue
         constraints = torch.tensor(record.constraints, dtype=torch.int8, device=device).unsqueeze(0)
         loss, _metrics = masked_ownership_loss(
-            encoded["ownership_logits"],
-            true_owners,
-            unresolved,
-            unknown,
+            logits,
+            torch.tensor(owners, dtype=torch.long, device=device).unsqueeze(0),
+            torch.tensor(unresolved, device=device).unsqueeze(0),
+            torch.tensor(unknown, device=device).unsqueeze(0),
             constraints,
         )
         losses.append(loss)
+    if not losses:
+        return torch.zeros((), device=device)
     return torch.stack(losses).mean()
+
+
+def _ownership_prediction(
+    policy: TrainablePolicy, record: DecisionRecord, device: torch.device
+) -> tuple[torch.Tensor, np.ndarray, np.ndarray]:
+    """Ownership logits, with the true owners and own hand in the same seat order."""
+    owners = np.asarray(record.critic_input["trueOwners"], dtype=np.int64)
+    if "playerId" in record.observation:
+        observation = parse_observation(record.observation, now_ms=record.now_ms)
+        encoded = policy.ownership_logits(
+            [observation], [restore_events(record)], [record.difficulty / 100.0], device
+        )
+        owners[np.asarray(observation.resolved_mask(), dtype=bool)] = -1
+        return encoded["ownership_logits"], owners, np.asarray(observation.own_hand_mask(), bool)
+    actor_input = parse_actor_input(record.observation)
+    history = merged_actor_history(actor_input)
+    vector = encode_actor_input_vector(actor_input, record.difficulty / 100.0)
+    events = batch_event_tensors([history], [len(history)])
+    encoded = policy.transformer(
+        torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
+        {key: value.to(device) for key, value in events.items()},
+    )
+    # The critic numbers seats absolutely; the actor counts from its own seat.
+    relative = (owners - seat_index(record.seat_id)) % PLAYER_COUNT
+    own_hand = np.zeros(CARD_COUNT, dtype=bool)
+    own_hand[[card_index(card_id) for card_id in actor_input["ownHand"]]] = True
+    return encoded["ownership_logits"], np.where(owners < 0, -1, relative), own_hand
 
 
 def mappo_update(
@@ -102,7 +131,9 @@ def mappo_update(
     actor_optimizer: torch.optim.Optimizer,
     critic_optimizer: torch.optim.Optimizer,
     auxiliary_loss: torch.Tensor | None = None,
+    observer: StepObserver | None = None,
 ) -> dict[str, float]:
+    observer = observer or StepObserver(None, new_log_probs.device)
     policy_loss, stats = ppo_policy_loss(new_log_probs, old_log_probs, advantages, config.ppo_clip)
     value_loss = torch.mean((values - returns) ** 2)
     entropy_bonus = entropy.mean()
@@ -113,7 +144,8 @@ def mappo_update(
         raise ContractError("nonfinite MAPPO loss")
     actor_optimizer.zero_grad()
     critic_optimizer.zero_grad()
-    loss.backward()
+    with observer.phase("backward", on_device=True):
+        loss.backward()
     actor_params = list(policy.actor.parameters())
     if not config.freeze_belief_encoder:
         actor_params.extend(policy.transformer.parameters())
@@ -129,8 +161,9 @@ def mappo_update(
         actor_optimizer.zero_grad()
         critic_optimizer.zero_grad()
         raise ContractError("nonfinite MAPPO gradient norm")
-    actor_optimizer.step()
-    critic_optimizer.step()
+    with observer.phase("optimizer", on_device=True):
+        actor_optimizer.step()
+        critic_optimizer.step()
     return {
         "loss": float(loss.detach()),
         "policy_loss": float(policy_loss.detach()),
@@ -151,7 +184,9 @@ def mappo_optimize(
     actor_optimizer: torch.optim.Optimizer,
     critic_optimizer: torch.optim.Optimizer,
     device: torch.device,
+    observer: StepObserver | None = None,
 ) -> dict[str, float]:
+    observer = observer or StepObserver(None, device)
     if not records:
         raise ContractError("MAPPO update requires current-policy records")
     policy.set_train_mode(config.freeze_belief_encoder)
@@ -170,7 +205,10 @@ def mappo_optimize(
             batch_advantages = advantages[batch_indices]
             batch_returns = returns[batch_indices]
             batch_old = old_log_probs[batch_indices]
-            new_log_probs, entropy, values = recompute_record_outputs(policy, batch_records, device)
+            with observer.phase("forward"):
+                new_log_probs, entropy, values = recompute_record_outputs(
+                    policy, batch_records, device
+                )
             auxiliary = None
             if config.aux_belief_coef > 0:
                 auxiliary = auxiliary_ownership_loss(policy, batch_records, device)
@@ -186,9 +224,14 @@ def mappo_optimize(
                 actor_optimizer,
                 critic_optimizer,
                 auxiliary,
+                observer=observer,
             )
             explained = _explained_variance(values.detach(), batch_returns.detach())
             last_stats["explained_variance"] = explained
+            observer.end_step(
+                {f"mappo/{MINIBATCH_METRICS.get(key, key)}": v for key, v in last_stats.items()},
+                samples=len(batch_records),
+            )
     return last_stats
 
 

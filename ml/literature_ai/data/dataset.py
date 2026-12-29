@@ -15,8 +15,10 @@ ImitationRecord = ImitationExample | TrainingViewExample
 
 
 class InMemorySupervisedDataset:
-    def __init__(self, examples: list[SupervisedRecord]) -> None:
+    def __init__(self, examples: list[SupervisedRecord], records_seen: int | None = None) -> None:
         self.examples = examples
+        # Counts the records before the eligibility filter, when known.
+        self.records_seen = records_seen
         for example in examples:
             example.validate()
 
@@ -37,8 +39,10 @@ class InMemorySupervisedDataset:
 
 
 class InMemoryImitationDataset:
-    def __init__(self, examples: list[ImitationRecord]) -> None:
+    def __init__(self, examples: list[ImitationRecord], records_seen: int | None = None) -> None:
         self.examples = examples
+        # Counts the records before the eligibility filter, when known.
+        self.records_seen = records_seen
         for example in examples:
             example.validate()
 
@@ -273,30 +277,74 @@ def dataset_stamp(path: str | Path) -> str:
     return digest.hexdigest()
 
 
-def load_supervised_jsonl(path: str | Path, split: str | None = None) -> InMemorySupervisedDataset:
-    examples = [
-        view
-        for view in iter_training_views(path)
-        if (split is None or view.split == split) and view.metadata["eligibility"]["ownership"]
-    ]
-    if not examples:
-        raise ContractError("supervised dataset is empty")
-    return InMemorySupervisedDataset(examples)
+Splits = str | tuple[str, ...] | None
 
 
-def load_imitation_jsonl(path: str | Path, split: str | None = None) -> InMemoryImitationDataset:
-    examples = []
+def _iter_split(path: str | Path, split: Splits):
+    """Yield the views of the wanted splits. Every record is still read and checked."""
+    wanted = (split,) if isinstance(split, str) else split
     for view in iter_training_views(path):
-        if split is not None and view.split != split:
-            continue
-        if not view.metadata["eligibility"]["imitation"]:
-            continue
-        if view.targets.get("action") is None:
-            continue
-        examples.append(view)
+        if wanted is None or view.split in wanted:
+            yield view
+
+
+def _ownership_eligible(view: TrainingViewExample) -> bool:
+    """A record in which every remaining card is the actor's own has nothing to predict."""
+    return view.metadata["eligibility"]["ownership"] and bool(view.unknown_mask.any())
+
+
+def _imitation_eligible(view: TrainingViewExample) -> bool:
+    return view.metadata["eligibility"]["imitation"] and view.targets.get("action") is not None
+
+
+def load_supervised_jsonl(path: str | Path, split: Splits = None) -> InMemorySupervisedDataset:
+    """Load ownership records. Without `split` this includes held-out test records."""
+    examples = []
+    records_seen = 0
+    for view in _iter_split(path, split):
+        records_seen += 1
+        if _ownership_eligible(view):
+            examples.append(view)
     if not examples:
-        raise ContractError("demonstration dataset is empty")
-    return InMemoryImitationDataset(examples)
+        raise ContractError(f"supervised dataset is empty{_split_label(split)}")
+    return InMemorySupervisedDataset(examples, records_seen)
+
+
+def load_imitation_jsonl(path: str | Path, split: Splits = None) -> InMemoryImitationDataset:
+    """Load demonstrations. Without `split` this includes held-out test records."""
+    examples = []
+    records_seen = 0
+    for view in _iter_split(path, split):
+        records_seen += 1
+        if _imitation_eligible(view):
+            examples.append(view)
+    if not examples:
+        raise ContractError(f"demonstration dataset is empty{_split_label(split)}")
+    return InMemoryImitationDataset(examples, records_seen)
+
+
+def _split_label(split: Splits) -> str:
+    wanted = (split,) if isinstance(split, str) else split
+    return f" for split {' or '.join(wanted)}" if wanted else ""
+
+
+def require_records(
+    examples: list[SupervisedRecord] | list[ImitationRecord], split: str, objective: str
+) -> None:
+    """The last check before optimization or model selection.
+
+    Schema version 1 fixtures carry neither a split nor eligibility flags.
+    """
+    eligible = {"ownership": _ownership_eligible, "imitation": _imitation_eligible}[objective]
+    for example in examples:
+        if not isinstance(example, TrainingViewExample):
+            continue
+        if example.split != split:
+            raise ContractError(
+                f"{objective} {split} data contains a record from the {example.split} split"
+            )
+        if not eligible(example):
+            raise ContractError(f"{objective} {split} data contains an ineligible record")
 
 
 def validate_view_isolation(path: str | Path) -> None:

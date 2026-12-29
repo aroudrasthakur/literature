@@ -132,7 +132,7 @@ Evaluate tactics by outcome estimates. Do not count a sacrifice as a success bec
 
 Record the dataset release and checksum, engine commit, ruleset fields, memory and provider versions, selection filters, reward configuration, hyperparameters, seeds, results and checkpoint IDs.
 
-The tracking tool is not yet chosen; Weights & Biases is the current candidate. Checkpoints use PyTorch during development. ONNX export is **Deferred** until numerical equivalence is checked.
+Runs are logged locally and, optionally, in Weights & Biases; see [OBSERVABILITY.md](../ml/OBSERVABILITY.md). Checkpoints use PyTorch during development. ONNX export is **Deferred** until numerical equivalence is checked.
 
 ## 10. Risks to training correctness
 

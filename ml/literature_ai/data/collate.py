@@ -8,14 +8,14 @@ from literature_ai.contracts.catalog import CARD_COUNT
 from literature_ai.contracts.observation import parse_observation
 from literature_ai.contracts.seats import PLAYER_COUNT
 from literature_ai.data.schema import ImitationExample, SupervisedExample
-from literature_ai.data.training_view import TrainingViewExample
+from literature_ai.data.training_view import TrainingViewExample, eligible_owners
 from literature_ai.models.actor import encode_candidate
 from literature_ai.models.embeddings import (
     batch_event_tensors,
     encode_actor_input_vector,
     encode_observation_vector,
 )
-from literature_ai.reasoning.constraints import POSSIBLE
+from literature_ai.reasoning.constraints import IMPOSSIBLE, POSSIBLE
 
 
 def collate_supervised(
@@ -62,6 +62,11 @@ def collate_supervised(
                 dtype=torch.int8,
                 device=device,
             ),
+            "eligible_owners": torch.tensor(
+                np.stack([eligible_owners(example.input) for example in views]),
+                dtype=torch.bool,
+                device=device,
+            ),
             "examples": views,
         }
     observations = [parse_observation(example.observation) for example in examples]
@@ -98,6 +103,11 @@ def collate_supervised(
         "constraints": torch.tensor(
             np.stack([example.constraints for example in examples]),
             dtype=torch.int8,
+            device=device,
+        ),
+        "eligible_owners": torch.tensor(
+            np.stack([example.constraints != IMPOSSIBLE for example in examples]),
+            dtype=torch.bool,
             device=device,
         ),
         "examples": examples,

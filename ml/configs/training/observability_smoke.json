@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "observability-smoke",
+  "stage": "supervised",
+  "device": "cpu",
+  "seed": 7,
+  "batchSize": 8,
+  "learningRate": 0.0003,
+  "supervisedEpochs": 3,
+  "earlyStoppingPatience": 3,
+  "datasetPath": "runs/observability-smoke/views.jsonl",
+  "checkpointDir": "runs/observability-smoke/checkpoints",
+  "logDir": "runs/observability-smoke/logs",
+  "observability": {
+    "wandbMode": "disabled",
+    "project": "literature-ai",
+    "logEverySteps": 2,
+    "systemEverySeconds": 2
+  }
+}

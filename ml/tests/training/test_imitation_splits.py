@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 from literature_ai.contracts.errors import ContractError
@@ -25,32 +24,18 @@ def test_imitation_optimizer_sees_only_training_records(tmp_path, monkeypatch) -
     _write_mixed(dataset)
     seen: dict[str, list[str]] = {"train": [], "validation": []}
 
-    def fake_train(policy, examples, config, device, resume_state=None):
+    train, evaluate = runner.train_behavior_cloning, runner.evaluate_behavior_cloning
+
+    def record_train(policy, examples, *args, **kwargs):
         seen["train"] = [example.game_id for example in examples]
-        return {
-            "mean_loss": 0.0,
-            "optimizer": None,
-            "epoch": 0,
-            "minibatch": 0,
-            "losses": [],
-            "shuffleRng": None,
-        }
+        return train(policy, examples, *args, **kwargs)
 
-    def fake_eval(policy, examples, device):
+    def record_eval(policy, examples, device):
         seen["validation"] = [example.game_id for example in examples]
-        return {"validation_nll": 0.0}
+        return evaluate(policy, examples, device)
 
-    monkeypatch.setattr(runner, "configure_runtime", lambda config: None)
-    monkeypatch.setattr(runner, "resolve_device", lambda config: "cpu")
-    monkeypatch.setattr(
-        runner,
-        "_load_stage_policy",
-        lambda config: (SimpleNamespace(config=None), {}, None),
-    )
-    monkeypatch.setattr(runner, "train_behavior_cloning", fake_train)
-    monkeypatch.setattr(runner, "evaluate_behavior_cloning", fake_eval)
-    monkeypatch.setattr(runner, "save_training_checkpoint", lambda *args, **kwargs: None)
-    monkeypatch.setattr(runner, "capture_rng_state", lambda: {})
+    monkeypatch.setattr(runner, "train_behavior_cloning", record_train)
+    monkeypatch.setattr(runner, "evaluate_behavior_cloning", record_eval)
 
     config = TrainingConfig.from_dict(
         {

@@ -10,6 +10,7 @@ import numpy as np
 from literature_ai.contracts.actions import ActionCandidate
 from literature_ai.contracts.catalog import (
     CARD_COUNT,
+    card_index,
     cards_in_set,
     is_card_id,
     is_set_id,
@@ -36,6 +37,7 @@ PRIVILEGED_KEYS = {
     "randomWords",
     "seed",
     "masterSeed",
+    "splitSalt",
     "finalHands",
     "owners",
     "unknownMask",
@@ -123,6 +125,7 @@ class TrainingViewExample:
     metadata: dict[str, Any]
     schema_version: str = TRAINING_VIEW_SCHEMA
     dataset_schema: str = DATASET_SCHEMA
+    provenance: str = "natural"
 
     def validate(self) -> None:
         parse_training_view(
@@ -132,7 +135,7 @@ class TrainingViewExample:
                 "gameId": self.game_id,
                 "dealGroupId": self.deal_group_id,
                 "split": self.split,
-                "provenance": "natural",
+                "provenance": self.provenance,
                 "termination": "truncated" if self.truncated else "finished",
                 "truncated": self.truncated,
                 "decisionId": self.decision_id,
@@ -197,6 +200,7 @@ def parse_training_view(payload: dict[str, Any]) -> TrainingViewExample:
         dtype=np.int16,
     )
     unknown_mask = np.asarray(targets["unknownMask"], dtype=bool)
+    _check_owner_labels(actor_input, owners, unknown_mask)
     unresolved_mask = np.asarray([owner is not None for owner in targets["owners"]], dtype=bool)
     return TrainingViewExample(
         game_id=game_id,
@@ -209,6 +213,7 @@ def parse_training_view(payload: dict[str, Any]) -> TrainingViewExample:
         history=history,
         outcome=str(targets["outcome"]),
         truncated=truncated,
+        provenance=provenance,
         owners=owners,
         unknown_mask=unknown_mask,
         unresolved_mask=unresolved_mask,
@@ -223,7 +228,7 @@ def parse_actor_input(payload: object) -> dict[str, Any]:
     if leaked:
         raise ContractError(f"actor input contains privileged keys: {sorted(leaked)}")
     _require_keys(payload, ACTOR_INPUT_FIELDS, "actor input")
-    _reject_absolute_seats(payload, "actor input")
+    _reject_unsafe_values(payload, "actor input")
     difficulty = payload.get("difficulty")
     if not isinstance(difficulty, int) or difficulty < 0 or difficulty > 100:
         raise ContractError("difficulty must be an integer from 0 to 100")
@@ -403,6 +408,49 @@ def parse_targets(payload: object, game_id: str, truncated: bool) -> dict[str, A
     ):
         raise ContractError("actionProbability must be a probability or null")
     return payload
+
+
+def eligible_owners(actor_input: dict[str, Any]) -> np.ndarray:
+    """Which relative seats could hold each card, as a [54, 6] boolean matrix.
+
+    Uses only the current table and the actor's own hand: the actor holds exactly
+    its own cards, a seat without cards holds none, and a resolved card has no
+    owner. Past requests are not used, so this never narrows more than the actor
+    can see at a glance.
+    """
+    counts = np.asarray(actor_input["table"]["cardCounts"])
+    others = counts > 0
+    others[0] = False
+    eligible = np.tile(others, (CARD_COUNT, 1))
+    for card_id in actor_input["ownHand"]:
+        eligible[card_index(card_id)] = np.arange(PLAYER_COUNT) == 0
+    eligible[_resolved_cards(actor_input)] = False
+    return eligible
+
+
+def _resolved_cards(actor_input: dict[str, Any]) -> list[int]:
+    return [
+        card_index(card_id)
+        for awarded in actor_input["table"]["awardedSets"]
+        for card_id in cards_in_set(int(awarded["setId"]))
+    ]
+
+
+def _check_owner_labels(
+    actor_input: dict[str, Any], owners: np.ndarray, unknown_mask: np.ndarray
+) -> None:
+    """Labels must agree with what the actor can see, or the loss is masked wrongly."""
+    unresolved = np.ones(CARD_COUNT, dtype=bool)
+    unresolved[_resolved_cards(actor_input)] = False
+    if not np.array_equal(owners >= 0, unresolved):
+        raise ContractError("owner labels must cover exactly the unresolved cards")
+    own_hand = np.zeros(CARD_COUNT, dtype=bool)
+    own_hand[[card_index(card_id) for card_id in actor_input["ownHand"]]] = True
+    if not np.array_equal(unknown_mask, unresolved & ~own_hand):
+        raise ContractError("unknownMask must be the unresolved cards outside the actor's hand")
+    cards = np.flatnonzero(unresolved)
+    if not eligible_owners(actor_input)[cards, owners[cards]].all():
+        raise ContractError("an owner label contradicts the visible table")
 
 
 def absolute_seat(seat_id: str, relative: int) -> str:
@@ -738,12 +786,16 @@ def _require_text(value: object, label: str) -> str:
     return value
 
 
-def _reject_absolute_seats(value: object, path: str) -> None:
+def _reject_unsafe_values(value: object, path: str) -> None:
+    """Refuse absolute seats and privileged fields at any depth."""
     if isinstance(value, str) and value in SEAT_IDS:
         raise ContractError(f"{path} contains an absolute seat identifier")
     if isinstance(value, dict):
+        leaked = PRIVILEGED_KEYS.intersection(value)
+        if leaked:
+            raise ContractError(f"{path} contains privileged keys: {sorted(leaked)}")
         for key, item in value.items():
-            _reject_absolute_seats(item, f"{path}.{key}")
+            _reject_unsafe_values(item, f"{path}.{key}")
     elif isinstance(value, list):
         for index, item in enumerate(value):
-            _reject_absolute_seats(item, f"{path}[{index}]")
+            _reject_unsafe_values(item, f"{path}[{index}]")
