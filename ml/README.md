@@ -65,7 +65,7 @@ uv run python -m literature_ai.training.evaluation_runner --profile smoke
 uv run python -m literature_ai.training.benchmark
 ```
 
-Supervised and imitation training use the split stored in each record. They train on `train` records and measure on `validation` records, also when every path points to the same full export. `test` records are never used, and nothing in the runner evaluates on them yet.
+Supervised and imitation training use the split stored in each record. They train on `train` records and measure on `validation` records, also when every path points to the same full export. `test` records are never used, and nothing in the runner evaluates on them yet. Views exported before generator `0.6.0` are refused; export them again from the same tables.
 
 CPU smoke defaults live in `configs/training/smoke.json`. Stage configs live under `configs/training/`. Supervised training requires a dataset with at least two games, or an external validation file. Later stages require the preceding checkpoint unless `allowRandomInit` is true. `--device` overrides the configured device. Resume continues supervised and imitation training from the saved epoch or minibatch, and continues MAPPO or self-play from the next unused rollout seed.
 

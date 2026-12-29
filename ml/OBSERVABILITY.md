@@ -162,6 +162,8 @@ W&B collects several of these by default, so the settings in `PRIVACY_SETTINGS` 
 
 There is no option to upload checkpoints. They hold game IDs, random states and paths. To add one later, export the weights alone.
 
+**Dataset fingerprint.** For a view directory it combines the content checksums of all parts, including those in nested blocks and merged sources. Names, locations and dates do not count, so a copy keeps its fingerprint. If a block is missing there is none. Runs logged before this change used the top manifest only, so their fingerprints cannot be compared with newer ones.
+
 ## Metrics
 
 ### `train/`, `validation/` and `ownership/`
