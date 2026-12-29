@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import random
+import re
 from pathlib import Path
 
 from literature_ai.contracts.errors import ContractError
@@ -68,6 +69,9 @@ def _open_text(path: Path):
     return path.open("rt", encoding="utf-8")
 
 
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
 class _ViewValidationState:
     def __init__(self) -> None:
         self.decisions: set[str] = set()
@@ -75,6 +79,7 @@ class _ViewValidationState:
         self.deals: dict[str, str] = {}
         self.visiting: set[str] = set()
         self.records = 0
+        self.bundle_root: Path | None = None
 
 
 def _read_manifest(path: Path) -> dict:
@@ -95,10 +100,62 @@ def _require_view_schema(manifest: dict) -> None:
         raise ContractError("view manifest is not literature-dataset/2")
 
 
-def _child_path(root: Path, reference: object, kind: str) -> Path:
-    if not isinstance(reference, str) or not reference or reference in {".", ".."}:
+def _normalize_manifest_path(reference: object, kind: str) -> str:
+    if not isinstance(reference, str) or not reference or reference.strip() != reference:
         raise ContractError(f"invalid {kind} reference")
-    child = (root / reference).resolve()
+    if (
+        Path(reference).is_absolute()
+        or re.match(r"^[A-Za-z]:[\\/]", reference)
+        or reference.startswith("\\\\")
+        or reference.startswith("//")
+    ):
+        raise ContractError(f"absolute {kind} paths are not portable")
+    parts: list[str] = []
+    for part in reference.replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+            else:
+                parts.append("..")
+            continue
+        parts.append(part)
+    if not parts:
+        raise ContractError(f"invalid {kind} reference")
+    return "/".join(parts)
+
+
+def _inside_bundle(child: Path, bundle_root: Path) -> bool:
+    try:
+        child.resolve().relative_to(bundle_root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _bundle_root_for(root: Path, nested: object) -> Path:
+    if isinstance(nested, list):
+        for block in nested:
+            if not isinstance(block, dict):
+                continue
+            name = block.get("name") or block.get("path")
+            if isinstance(name, str) and ".." in name.replace("\\", "/").split("/"):
+                return root.parent
+    return root
+
+
+def _child_path(
+    root: Path,
+    reference: object,
+    kind: str,
+    bundle_root: Path | None = None,
+) -> Path:
+    normalized = _normalize_manifest_path(reference, kind)
+    child = (root / Path(*normalized.split("/"))).resolve()
+    allowed = bundle_root or root
+    if not _inside_bundle(child, allowed):
+        raise ContractError(f"{kind} escapes the dataset bundle: {reference}")
     if not child.exists():
         raise ContractError(f"{kind} is missing: {reference}")
     return child
@@ -118,9 +175,11 @@ def iter_training_views(
         raise ContractError(f"training views are missing: {root}")
     resolved = str(root.resolve())
     origin = source or resolved
-    files: list[Path]
+    files: list[tuple[Path, str]]
     expected: dict[str, dict]
     declared_views: int | None = None
+    declared_split: str | None = None
+    manifest_backed = False
     if root.is_dir():
         if resolved in state.visiting:
             raise ContractError(f"cyclic manifest reference: {root}")
@@ -135,7 +194,14 @@ def iter_training_views(
             not isinstance(declared_views, int) or declared_views < 0
         ):
             raise ContractError("view manifest views must be a nonnegative integer")
+        split_value = manifest.get("split")
+        if split_value is not None:
+            if split_value not in ("train", "validation", "test", "all"):
+                raise ContractError(f"invalid split {split_value}")
+            declared_split = str(split_value)
         nested = manifest.get("blocks") or manifest.get("sources")
+        if state.bundle_root is None:
+            state.bundle_root = _bundle_root_for(root, nested)
         if nested is not None and "files" not in manifest:
             if not isinstance(nested, list) or not nested:
                 raise ContractError("view manifest lists no blocks")
@@ -145,80 +211,114 @@ def iter_training_views(
                 if not isinstance(block, dict):
                     raise ContractError("invalid block reference")
                 name = block.get("name") or block.get("path")
-                if not isinstance(name, str) or not name:
-                    raise ContractError("invalid block reference")
-                if name in seen_names:
-                    raise ContractError(f"duplicate block {name}")
-                seen_names.add(name)
-                child = _child_path(root, name, "block")
+                normalized = _normalize_manifest_path(name, "block")
+                if normalized in seen_names:
+                    raise ContractError(f"duplicate block {normalized}")
+                seen_names.add(normalized)
+                child = _child_path(root, name, "block", state.bundle_root)
                 child_before = state.records
                 yield from iter_training_views(child, state, source=str(child))
                 written = state.records - child_before
-                if written == 0:
-                    raise ContractError(f"empty block {name}")
                 expected_block = block.get("views")
                 if expected_block is not None and expected_block != written:
-                    raise ContractError(f"{name}: record count differs")
+                    raise ContractError(f"{normalized}: record count differs")
+                if written == 0 and expected_block not in (0, None):
+                    raise ContractError(f"empty block {normalized}")
             if declared_views is not None and state.records - before != declared_views:
                 raise ContractError("aggregate record count differs")
             state.visiting.remove(resolved)
             return
         files = []
         expected = {}
+        manifest_backed = True
+        seen_files: set[str] = set()
         for entry in manifest.get("files", []):
             if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
                 raise ContractError("invalid file reference")
-            files.append(root / entry["path"])
-            expected[entry["path"]] = entry
-        if not files:
+            normalized = _normalize_manifest_path(entry["path"], "file")
+            if normalized in seen_files:
+                raise ContractError(f"duplicate file {normalized}")
+            seen_files.add(normalized)
+            if "rows" not in entry or "contentSha256" not in entry:
+                raise ContractError(f"{normalized}: missing checksum or row count")
+            if not isinstance(entry["rows"], int) or entry["rows"] < 0:
+                raise ContractError(f"{normalized}: invalid row count")
+            if not isinstance(entry["contentSha256"], str) or not SHA256_HEX.fullmatch(
+                entry["contentSha256"]
+            ):
+                raise ContractError(f"{normalized}: invalid checksum format")
+            files.append((_child_path(root, entry["path"], "file", state.bundle_root), normalized))
+            expected[normalized] = entry
+        if not files and declared_views not in (0, None):
+            raise ContractError("empty block")
+        if not files and declared_views is None:
             raise ContractError("empty block")
     else:
-        files = [root]
+        files = [(root, root.name)]
         expected = {}
     before = state.records
-    for file_path in files:
+    for file_path, identity in files:
         if not file_path.exists():
             raise ContractError(f"view part is missing: {file_path}")
         digest = hashlib.sha256()
         rows = 0
-        with _open_text(file_path) as handle:
-            for line in handle:
-                if not line.strip():
-                    continue
-                digest.update(line.encode("utf-8"))
-                rows += 1
-                view = parse_training_view(json.loads(line))
-                if view.split not in ("train", "validation", "test"):
-                    raise ContractError(f"invalid split {view.split}")
-                if not view.deal_group_id:
-                    raise ContractError("missing dealGroupId")
-                if view.decision_id in state.decisions:
-                    raise ContractError(f"duplicate decision {view.decision_id}")
-                state.decisions.add(view.decision_id)
-                previous_game = state.games.get(view.game_id)
-                if previous_game is not None:
-                    previous_split, previous_source = previous_game
-                    if previous_split != view.split:
+        try:
+            handle = _open_text(file_path)
+        except OSError as error:
+            raise ContractError(f"{identity}: compressed shard is unreadable") from error
+        try:
+            with handle:
+                for line in handle:
+                    if not line.strip():
+                        continue
+                    digest.update(line.encode("utf-8"))
+                    rows += 1
+                    try:
+                        payload = json.loads(line)
+                    except json.JSONDecodeError as error:
+                        raise ContractError(f"{identity}: invalid JSONL record") from error
+                    view = parse_training_view(payload)
+                    if view.split not in ("train", "validation", "test"):
+                        raise ContractError(f"invalid split {view.split}")
+                    if declared_split not in (None, "all") and view.split != declared_split:
                         raise ContractError(
-                            f"game {view.game_id} crosses splits: {previous_split} and {view.split}"
+                            f"{identity}: record split {view.split} differs from {declared_split}"
                         )
-                    if previous_source != origin:
-                        raise ContractError(f"duplicate game {view.game_id} across blocks")
-                state.games[view.game_id] = (view.split, origin)
-                previous_deal = state.deals.get(view.deal_group_id)
-                if previous_deal is not None and previous_deal != view.split:
-                    raise ContractError(f"deal group {view.deal_group_id} crosses splits")
-                state.deals[view.deal_group_id] = view.split
-                state.records += 1
-                yield view
-        entry = expected.get(file_path.name)
+                    if not view.deal_group_id:
+                        raise ContractError("missing dealGroupId")
+                    if view.decision_id in state.decisions:
+                        raise ContractError(f"duplicate decision {view.decision_id}")
+                    state.decisions.add(view.decision_id)
+                    previous_game = state.games.get(view.game_id)
+                    if previous_game is not None:
+                        previous_split, previous_source = previous_game
+                        if previous_split != view.split:
+                            raise ContractError(
+                                "game "
+                                f"{view.game_id} crosses splits: "
+                                f"{previous_split} and {view.split}"
+                            )
+                        if previous_source != origin:
+                            raise ContractError(f"duplicate game {view.game_id} across blocks")
+                    state.games[view.game_id] = (view.split, origin)
+                    previous_deal = state.deals.get(view.deal_group_id)
+                    if previous_deal is not None and previous_deal != view.split:
+                        raise ContractError(f"deal group {view.deal_group_id} crosses splits")
+                    state.deals[view.deal_group_id] = view.split
+                    state.records += 1
+                    yield view
+        except (OSError, EOFError, gzip.BadGzipFile) as error:
+            raise ContractError(f"{identity}: compressed shard is unreadable") from error
+        entry = expected.get(identity)
+        if manifest_backed and entry is None:
+            raise ContractError(f"{identity}: missing checksum entry")
         if entry is not None:
             if rows != entry["rows"]:
-                raise ContractError(f"{file_path.name}: row count differs")
+                raise ContractError(f"{identity}: row count differs")
             if digest.hexdigest() != entry["contentSha256"]:
-                raise ContractError(f"{file_path.name}: checksum differs")
+                raise ContractError(f"{identity}: checksum differs")
     written = state.records - before
-    if root.is_dir() and written == 0:
+    if root.is_dir() and written == 0 and declared_views not in (0, None):
         raise ContractError("empty block")
     if declared_views is not None and written != declared_views:
         raise ContractError("record count differs")
@@ -259,16 +359,15 @@ def dataset_stamp(path: str | Path) -> str:
         digest.update(text.encode("utf-8"))
         manifest = _read_manifest(manifest_path)
         nested = manifest.get("blocks") or manifest.get("sources")
+        bundle_root = _bundle_root_for(current, nested)
         if nested is not None and "files" not in manifest:
             for block in nested:
                 name = block.get("name") or block.get("path")
-                visit(_child_path(current, name, "block"))
+                visit(_child_path(current, name, "block", bundle_root))
             return
         for entry in manifest.get("files", []):
-            file_path = current / entry["path"]
-            if not file_path.exists():
-                raise ContractError(f"view part is missing: {file_path}")
-            digest.update(entry["path"].encode("utf-8"))
+            file_path = _child_path(current, entry["path"], "file", bundle_root)
+            digest.update(_normalize_manifest_path(entry["path"], "file").encode("utf-8"))
             digest.update(str(entry.get("contentSha256", "")).encode("utf-8"))
             digest.update(str(file_path.stat().st_size).encode("utf-8"))
             digest.update(str(int(file_path.stat().st_mtime_ns)).encode("utf-8"))

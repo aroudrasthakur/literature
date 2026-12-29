@@ -39,6 +39,7 @@ evals/game-engine/evals/
 
 # Generated datasets and dataset evaluation reports
 /datasets/
+/literature-production/
 evals/dataset/results/
 
 # Editor files

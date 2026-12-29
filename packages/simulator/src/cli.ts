@@ -232,7 +232,19 @@ async function main(): Promise<number> {
 
   if (command === 'corpus-verify' && values.in) {
     const report = await verifyCorpus(fromCaller(values.in), workers)
-    console.log(JSON.stringify(report, null, 2))
+    console.log(
+      JSON.stringify(
+        {
+          games: report.games,
+          playerActions: report.playerActions,
+          waitActions: report.waitActions,
+          truncated: report.truncated,
+          failures: report.failures,
+        },
+        null,
+        2,
+      ),
+    )
     return report.failures.length === 0 ? 0 : 1
   }
 

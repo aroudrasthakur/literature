@@ -1,8 +1,8 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.10 (Phase 6 final cleanup)  
+**Version:** 0.11 (Phase 6 distributed generation release gate)  
 **Date:** 2026-12-28  
-**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable release checks. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass. Production merge and resume integrity are covered by targeted simulator and Python tests; they do not replace a later approved production evaluation.  
+**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable gameplay evaluations. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass. Distributed generation integrity is covered by targeted simulator tests, Python validation tests and a small two-corpus CLI release test. Those checks do not replace a later approved production evaluation of the one-million-record corpus.  
 **Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
@@ -185,6 +185,8 @@ Two coverage notes. Three teammates almost never stay silent at once, so a targe
 Each run records versions, configuration, checks passed, failed and not run, coverage, quality statistics, runtime, and restricted replay references for failed games. Reports that may be shared contain no seeds.
 
 ## 9. Release gates
+
+Distributed generation also requires the targeted resume, merge, portable-path, checksum, empty-split and CLI release tests. Smoke and standard gameplay evaluations remain separate. A skipped evaluation is not a pass.
 
 A dataset must not be used for training if any of these is true:
 

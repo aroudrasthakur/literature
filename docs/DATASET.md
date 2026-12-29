@@ -1,8 +1,8 @@
 # Literature — Dataset Specification
 
-**Version:** 0.10 (Phase 6 final cleanup)  
+**Version:** 0.11 (Phase 6 distributed generation release gate)  
 **Date:** 2026-12-28  
-**Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/3`. Python schema version 1 and view `/2` are retired. Production generation still needs owner approval. Independent corpora can be verified and merged by manifest. The generator can stop at a player-action target.  
+**Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/3`. Python schema version 1 and view `/2` are retired. Independent corpora can be verified, merged by portable manifest, and exported as a self-contained training bundle. Production generation still needs owner approval before the one-million-record corpus is written.  
 **Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
@@ -355,7 +355,26 @@ At these rates 100,000 games need about 4.6 GB of random play or 3.3 GB of the h
 
 Each release has a public manifest (schema version, engine commit, ruleset fields, generator version, configuration hash, statistics, checksums, validation report) and a restricted manifest (master seed, stream versions, policy list and split salt).
 
-Generated data is never committed to Git.
+Generated data is never committed to Git. `/datasets/` and `/literature-production/` are ignored. Prefer an output directory outside the repository and outside OneDrive.
+
+### Portable production layout
+
+```text
+literature-production/
+  pc1/                 canonical restricted corpus
+  pc2/                 canonical restricted corpus
+  merged/              merge manifest with relative source paths
+  merged-views/        self-contained literature-training-view/3 bundle
+  merged-views-train/  optional split export
+```
+
+Merge manifests store POSIX-style paths relative to the manifest that names them. Sibling references such as `../pc1` are allowed inside one bundle. Absolute paths, drive letters, UNC paths and traversal outside the bundle are rejected. Symbolic links are followed only when the resolved target stays inside the bundle. Moving the complete `literature-production` directory keeps a merged corpus verifiable. A sealed `merged-views` export copies the view shards and writes `restricted-provenance.json` beside them. Ordinary Python training then needs that bundle alone. The provenance file stays outside actor inputs and records source-manifest hashes, versions, eligibility contract, split, record count and deal fingerprints.
+
+Resume compares the full restricted generation configuration, including split salt, roster, memory, waiting, thinking time, shards and versions. Worker count is not part of that identity. `corpus-verify` checks the root schema, production hash, public and restricted targets, block order, ACT and WAIT counts, overshoot and installed generator versions. Historical `replay` of a single dataset may warn when the installed engine differs; production resume, merge and `corpus-verify` reject that mismatch.
+
+A split export may contain empty blocks when a corpus block has no games in the requested split. The empty block must declare `views: 0` and list no nonempty shards. Training loaders still reject a required split that contains no records.
+
+The previous 1,000-game pilot remains readable as `literature-dataset/2` and `literature-training-view/3`. Re-export it before production merge-views, because merge now requires restricted provenance.
 
 ## 12. Acceptance criteria
 
