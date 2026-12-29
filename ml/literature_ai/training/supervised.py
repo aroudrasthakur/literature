@@ -17,6 +17,12 @@ from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.reasoning.constraints import CONFIRMED, IMPOSSIBLE
 from literature_ai.training.config import TrainingConfig, build_optimizer
 from literature_ai.training.metrics import ExperimentLogger
+from literature_ai.training.ownership import (
+    CALIBRATION_BINS,
+    calibration_error,
+    expected_calibration_error,
+    masked_ownership_loss,
+)
 from literature_ai.training.profiling import StepObserver
 
 # First history length of each reported group.
@@ -28,139 +34,6 @@ def history_bucket(length: int) -> str:
     if index + 1 == len(HISTORY_BUCKETS):
         return f"{HISTORY_BUCKETS[index]:03d}-up"
     return f"{HISTORY_BUCKETS[index]:03d}-{HISTORY_BUCKETS[index + 1] - 1:03d}"
-
-
-def expected_calibration_error(
-    confidences: list[float],
-    corrects: list[float],
-    bins: int = 10,
-) -> float:
-    """Top-label calibration error over equal-width bins, weighted by cards."""
-    if not confidences:
-        return 0.0
-    total = len(confidences)
-    error = 0.0
-    for index in range(bins):
-        lower = index / bins
-        upper = (index + 1) / bins
-        members = [
-            item
-            for item, confidence in enumerate(confidences)
-            if (confidence > lower or index == 0)
-            # A rounded probability can land just above 1.
-            and (confidence <= upper or index == bins - 1)
-        ]
-        if not members:
-            continue
-        accuracy = sum(corrects[item] for item in members) / len(members)
-        mean_confidence = sum(confidences[item] for item in members) / len(members)
-        error += (len(members) / total) * abs(accuracy - mean_confidence)
-    return error
-
-
-def _constraint_violations(
-    logits: torch.Tensor, scored: torch.Tensor, eligible: torch.Tensor
-) -> tuple[float, float]:
-    """Compare the raw prediction for each scored card with the eligible owners.
-
-    Returns how many cards have an ineligible seat as the most likely owner, and
-    the summed probability on ineligible seats. No mask is applied first, because
-    a masked prediction could never violate anything.
-    """
-    probabilities = torch.softmax(logits.detach()[scored], dim=-1)
-    allowed = eligible[scored]
-    top = probabilities.argmax(dim=-1, keepdim=True)
-    violations = (~allowed.gather(-1, top)).sum()
-    mass = (probabilities * ~allowed).sum()
-    return float(violations), float(mass)
-
-
-def masked_ownership_loss(
-    logits: torch.Tensor,
-    true_owners: torch.Tensor,
-    unresolved_mask: torch.Tensor,
-    unknown_owner_mask: torch.Tensor,
-    constraints: torch.Tensor,
-    eligible: torch.Tensor | None = None,
-) -> tuple[torch.Tensor, dict[str, float]]:
-    """Mean negative log-likelihood per unknown, unresolved card of the batch.
-
-    `constraints` mask the prediction. `eligible` only measures it, and defaults
-    to the seats that the constraints allow.
-    """
-    batch, cards, _seats = logits.shape
-    losses = []
-    unknown_correct = 0
-    unknown_total = 0
-    known_correct = 0
-    known_total = 0
-    nll_values = []
-    brier_values = []
-    confidences: list[float] = []
-    corrects: list[int] = []
-    per_example: list[tuple[int, int, float]] = []
-    for batch_index in range(batch):
-        first_value, first_correct = len(nll_values), unknown_correct
-        for card in range(cards):
-            if not bool(unresolved_mask[batch_index, card]):
-                continue
-            owner = int(true_owners[batch_index, card])
-            if owner < 0:
-                continue
-            if int(constraints[batch_index, card, owner]) == IMPOSSIBLE:
-                raise ContractError(
-                    "sound constraint excluded the true owner; data or reasoning error"
-                )
-            row = logits[batch_index, card]
-            impossible = constraints[batch_index, card] == IMPOSSIBLE
-            masked = row.masked_fill(impossible, -1e9)
-            log_probs = torch.log_softmax(masked, dim=-1)
-            nll = -log_probs[owner]
-            probs = log_probs.exp()
-            target = torch.zeros_like(probs)
-            target[owner] = 1.0
-            brier = torch.sum((probs - target) ** 2)
-            predicted = int(torch.argmax(masked))
-            if bool(unknown_owner_mask[batch_index, card]):
-                losses.append(nll)
-                nll_values.append(float(nll.detach()))
-                brier_values.append(float(brier.detach()))
-                unknown_total += 1
-                unknown_correct += int(predicted == owner)
-                confidences.append(float(probs[predicted].detach()))
-                corrects.append(int(predicted == owner))
-            else:
-                known_total += 1
-                known_correct += int(predicted == owner)
-        values = nll_values[first_value:]
-        per_example.append((len(values), unknown_correct - first_correct, sum(values)))
-    if not losses:
-        raise ContractError("supervised batch has no unknown unresolved labels")
-    loss = torch.stack(losses).mean()
-    violations, ineligible_mass = _constraint_violations(
-        logits,
-        unresolved_mask & unknown_owner_mask & (true_owners >= 0),
-        constraints != IMPOSSIBLE if eligible is None else eligible,
-    )
-    metrics = {
-        "nll": float(sum(nll_values) / max(len(nll_values), 1)),
-        "brier": float(sum(brier_values) / max(len(brier_values), 1)),
-        "ece": expected_calibration_error(confidences, corrects),
-        "unknown_accuracy": unknown_correct / max(unknown_total, 1),
-        "known_accuracy": known_correct / max(known_total, 1),
-        "unknown_count": float(unknown_total),
-        "known_count": float(known_total),
-        "nll_sum": float(sum(nll_values)),
-        "brier_sum": float(sum(brier_values)),
-        "unknown_correct": float(unknown_correct),
-        "known_correct": float(known_correct),
-        "confidences": confidences,
-        "corrects": corrects,
-        "per_example": per_example,
-        "constraint_violations": violations,
-        "ineligible_probability_sum": ineligible_mass,
-    }
-    return loss, metrics
 
 
 def _iter_batches(dataset: InMemorySupervisedDataset, batch_size: int) -> list[list[int]]:
@@ -372,8 +245,7 @@ def evaluate_supervised(
     brier_sum = 0.0
     violations = 0.0
     ineligible_mass = 0.0
-    confidences: list[float] = []
-    corrects: list[int] = []
+    calibration = np.zeros((3, CALIBRATION_BINS))
     games = set()
     difficulty_groups: dict[str, list[tuple[int, int, float]]] = {}
     history_groups: dict[str, list[tuple[int, int, float]]] = {}
@@ -399,8 +271,7 @@ def evaluate_supervised(
             brier_sum += metrics["brier_sum"]
             violations += metrics["constraint_violations"]
             ineligible_mass += metrics["ineligible_probability_sum"]
-            confidences.extend(metrics["confidences"])
-            corrects.extend(metrics["corrects"])
+            calibration += metrics["calibration"]
             for example, result in zip(examples, metrics["per_example"], strict=True):
                 difficulty_groups.setdefault(str(example.difficulty), []).append(result)
                 history_groups.setdefault(history_bucket(len(example.history)), []).append(result)
@@ -413,7 +284,7 @@ def evaluate_supervised(
     return {
         "nll": nll_sum / max(unknown_count, 1.0),
         "brier": brier_sum / max(unknown_count, 1.0),
-        "ece": expected_calibration_error(confidences, corrects),
+        "ece": calibration_error(calibration),
         "unknown_accuracy": unknown_correct / max(unknown_count, 1.0),
         "known_accuracy": known_correct / max(known_count, 1.0),
         "unknown_count": unknown_count,
