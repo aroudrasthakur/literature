@@ -24,7 +24,7 @@
     "packages/simulator/src/record/verify-shard.ts",
     "ml/literature_ai/data/training_view.py",
     "ml/literature_ai/data/dataset.py",
-    "benchmark/phase-6/final-cleanup/readiness.md"
+    "benchmark/README.md"
   ],
   "commands": [
     "npm test",

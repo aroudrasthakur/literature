@@ -1,65 +1,72 @@
-import type { CardId } from '@literature/game-engine/client'
+import { cardDefinition, type CardId } from '@literature/game-engine/client'
 import type { ReactNode } from 'react'
-import { cardRank, cardSuitMark, cardTone } from '../lib/cards'
+import { cardName, isRedCard } from '../lib/cards'
+import { JokerMark, SuitMark } from './Marks'
 
-export function PlayingCard({
+function CardFace({ cardId }: { cardId: CardId }): ReactNode {
+  const card = cardDefinition(cardId)
+  if (card.kind === 'joker') {
+    return (
+      <>
+        <span className="card-joker">
+          {card.color === 'red' ? 'Red' : 'Black'}
+          <br />
+          Joker
+        </span>
+        <JokerMark color={card.color} />
+      </>
+    )
+  }
+  return (
+    <>
+      <span className="card-rank">{card.rank}</span>
+      <SuitMark suit={card.suit} />
+    </>
+  )
+}
+
+export function PlayingCard({ cardId }: { cardId: CardId }): ReactNode {
+  return (
+    <span
+      className={`card${isRedCard(cardId) ? ' is-red' : ''}`}
+      role="img"
+      aria-label={cardName(cardId)}
+    >
+      <CardFace cardId={cardId} />
+    </span>
+  )
+}
+
+/** The place of a card the player does not hold. It becomes a button when the server allows asking for it. */
+export function CardSlot({
   cardId,
   selected = false,
   disabled = false,
-  onClick,
+  onSelect,
 }: {
   cardId: CardId
   selected?: boolean
   disabled?: boolean
-  onClick?: () => void
+  onSelect?: () => void
 }): ReactNode {
-  const tone = cardTone(cardId)
-  const className = [
-    'playing-card',
-    `playing-card-${tone}`,
-    selected ? 'is-selected' : '',
-  ]
-    .filter((part) => part.length > 0)
-    .join(' ')
-
-  const content = (
-    <>
-      <span className="playing-card-corner">
-        <strong>{cardRank(cardId)}</strong>
-        <span>{cardSuitMark(cardId)}</span>
+  const className = `card card-slot${isRedCard(cardId) ? ' is-red' : ''}`
+  if (onSelect === undefined) {
+    return (
+      <span className={className} aria-hidden>
+        <CardFace cardId={cardId} />
       </span>
-      <span className="playing-card-pip">{cardSuitMark(cardId)}</span>
-      <span className="playing-card-corner is-bottom">
-        <strong>{cardRank(cardId)}</strong>
-        <span>{cardSuitMark(cardId)}</span>
-      </span>
-    </>
-  )
-
-  if (onClick === undefined) {
-    return <div className={className}>{content}</div>
+    )
   }
-
   return (
     <button
       type="button"
       className={className}
+      aria-pressed={selected}
+      aria-label={`Ask for the ${cardName(cardId)}`}
       disabled={disabled}
-      onClick={onClick}
+      onClick={onSelect}
     >
-      {content}
+      <CardFace cardId={cardId} />
     </button>
-  )
-}
-
-export function CardBack({
-  compact = false,
-}: {
-  compact?: boolean
-}): ReactNode {
-  return (
-    <div className={compact ? 'card-back is-compact' : 'card-back'} aria-hidden>
-      <span />
-    </div>
   )
 }

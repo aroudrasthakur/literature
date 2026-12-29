@@ -10,7 +10,7 @@
   "stages": {
     "6.0": {
       "status": "passed",
-      "artifacts": ["benchmark/phase-6/baseline.md"]
+      "artifacts": ["benchmark/README.md"]
     },
     "6.5": {
       "status": "passed",
@@ -42,7 +42,7 @@
       "status": "passed",
       "artifacts": [
         "benchmark/phase-6/memory-sample.json",
-        "benchmark/phase-6/eval-smoke.md"
+        "benchmark/phase-6/eval-smoke.json"
       ]
     },
     "6.4": {
@@ -69,7 +69,7 @@
     },
     "6.9": {
       "status": "passed",
-      "artifacts": ["benchmark/phase-6/readiness.md"]
+      "artifacts": ["benchmark/README.md"]
     }
   }
 }

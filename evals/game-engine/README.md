@@ -15,12 +15,14 @@ This suite complements the conventional unit tests in `packages/game-engine/test
 
 - `schemas/` versioned JSON schemas
 - `configs/` smoke, standard, extended, stress, exhaustive profiles
-- `tests/` handcrafted scenarios by category
+- `tests/` handcrafted scenarios by category, and the runner's own unit tests in `tests/runner/`
 - `generators/` catalog, request, declaration, voting, matrix, timer, privacy, legality, property, and simulation generators
 - `helpers/` fixture construction, schema checks, and scenario execution
-- `results/` generated run output
+- `workers/` simulation worker
+- `manifest.json`, `coverage-matrix.json` dataset version and rule coverage map
+- `results/<run-id>/` generated run output; see [Results](#results)
 
-Future evaluation packages can live beside this one as `evals/convex/`, `evals/bots/`, `evals/models/`, and `evals/ratings/`.
+The other suites are listed in [evals/README.md](../README.md). Future packages can live beside them, such as `evals/bots/` and `evals/ratings/`.
 
 ## Execute
 
@@ -42,6 +44,8 @@ npm run eval:game-engine -- --replay-failure evals/game-engine/results/<run-id>/
 npm run test -w @literature/game-engine-evals
 ```
 
+Other flags are `--property-cases`, `--max-transitions`, `--max-duration-ms`, `--concurrency`, `--no-persist` and `--help`. The exit code is 0 only when the run completed without failures.
+
 `extended`, `stress`, and `exhaustive` are opt-in. Do not run the million-game profile as part of ordinary development.
 
 Programmatic use:
@@ -53,6 +57,21 @@ const result = await runGameEngineEvals({ profile: 'smoke' })
 ```
 
 Importing the runner does not start an evaluation.
+
+## Results
+
+Each run writes a directory `evals/game-engine/results/<run-id>/`. Typical files:
+
+- `summary.json`
+- `report.md`
+- `failures.json`
+- `performance.json`
+- `configuration.json`
+- `coverage.json`
+- `profile-coverage.json`
+- `truncated-simulations.json` when a run records truncated games
+
+Run directories, mutation reports, coverage output, and truncation traces are generated artifacts and are not committed.
 
 ## Creating scenarios
 
@@ -91,7 +110,7 @@ The default truncated-simulation policy is `fail`. A truncated game is reported 
 
 ## Reuse
 
-- Convex tests can reuse the same JSON scenarios and fixture refs once a backend adapter exists.
+- Convex tests can reuse the same JSON scenarios and fixture refs. They do not yet.
 - Replay fixtures can later drive a PettingZoo or other headless environment.
 - Simulation agents consume authorized observations only.
 
@@ -105,7 +124,7 @@ Evaluations follow RULES.md v1.2 and the approved engine interpretations.
 
 ## Coverage limits
 
-- Convex integration, authentication, backend authorization, database operations, network disconnections, AI player strength, player ratings, neural network training and inference, and production bot behavior are deferred and out of scope for this engine suite.
+- Convex integration, authentication, backend authorization, database operations, network disconnections, AI player strength, player ratings, neural network training and inference, and production bot behavior are out of scope for this engine suite. The backend is tested in `tests/convex/`.
 - Exhaustive profiles do not enumerate the full game tree.
 - AI.md is an unapproved draft and is not an evaluation requirement.
 - Handcrafted JSON fixtures cover critical rule examples. Broader coverage is generated and mapped in `coverage-matrix.json` to fixture IDs, generated case IDs, and executed results.

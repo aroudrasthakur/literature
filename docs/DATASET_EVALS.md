@@ -1,9 +1,9 @@
 # Literature — Dataset and Generator Evaluations
 
-**Version:** 0.11 (Phase 6 distributed generation release gate)  
-**Date:** 2026-12-28  
-**Status:** Phase 1 to 5 checks remain in place. Training consumes `literature-training-view/3`. Smoke and standard profiles are the executable gameplay evaluations. Extended tactical annotation remains deferred and is not mixed into a claimed full extended pass. Distributed generation integrity is covered by targeted simulator tests, Python validation tests and a small two-corpus CLI release test. Those checks do not replace a later approved production evaluation of the one-million-record corpus. While production generation is running, only lightweight merge, provenance and export-completeness tests should run. The full simulator suite, full Python suite, cross-version corpus generation, distributed CLI integration, large corruption batches and production-scale verification remain deferred until generation finishes. Smoke, standard and extended dataset evaluations are not required for these merge-tooling fixes.  
-**Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING_sam.md](TRAINING_sam.md)
+**Version:** 0.12 (Phase 6 distributed generation release gate)  
+**Date:** 2026-12-29  
+**Status:** The smoke and standard profiles run every check in section 3 for Phases 1 to 5. Distributed generation (resume, merge, portable paths and export) is covered by simulator tests, Python validation tests and a small two-corpus CLI release test. An extended profile does not exist. None of this replaces an evaluation of the production corpus, which needs approval after that corpus is written.  
+**Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [TRAINING.md](TRAINING.md)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
 
@@ -15,7 +15,14 @@ Show that generated games are legal, reproducible, free of leaks and suitable fo
 
 ## 2. Location and command
 
-`evals/dataset` is an npm workspace beside `evals/game-engine`. It has one entry point, which runs a profile, writes JSON and Markdown reports to `evals/dataset/results/`, and exits non-zero when a mandatory check fails or could not run.
+`evals/dataset` is an npm workspace beside `evals/game-engine`. It has one entry point, `evals/dataset/cli.ts`, which runs a profile, writes `<profile>.json` and `<profile>.md` to `evals/dataset/results/` (ignored by Git), and exits non-zero when a mandatory check fails or could not run.
+
+```bash
+npm run eval:dataset -- --profile smoke      # default
+npm run eval:dataset -- --profile standard
+```
+
+`--profile` accepts only these two names. The checks also have unit tests, run by `npm run test:simulator`.
 
 A skipped or missing check is reported as not run, never as passed.
 
@@ -60,7 +67,7 @@ Two guarantees are kept apart. **Replay** works from recorded commands with the 
 1. **Allowlist.** Actor bundles contain exactly the permitted fields.
 2. **Hidden-card swap.** Take a decision and exchange cards between other seats so that the seat's whole history still holds. Author the new deal, replay the same commands and compare. The actor bundle must be byte-identical. If the replay diverges, the swap was not consistent and does not count.
 3. **Future truncation.** Building the bundle from a game cut at the cursor gives the same bytes as building it from the full game.
-4. **Planted leaks.** Deliberately add each of these to a copy and confirm the suite fails: seed in an ID, voter identity, a closing ballot, final hands, a later event, policy identity, scenario tag, truncation flag, another seat's private event, and a forgotten event.
+4. **Planted leaks.** Deliberately add each of these to a copy and confirm the suite fails: seed in an ID, voter identity, a closing ballot, final hands, a later event, policy identity, scenario tag, truncation flag, another seat's private event, and a forgotten event. The suite (`PLANTED_LEAKS` in `checks/leaks.ts`) also plants an expiry cause, other seats' turns, the game length, a tactical estimate, a detector result, a holdout marker and an absolute seat.
 5. **Metadata.** File names, shard numbers and row order carry no information about restricted fields.
 6. **ID check.** IDs cannot be reproduced from public manifest values.
 
@@ -78,6 +85,8 @@ Policies are checked as well. Each policy is asked again with an input built onl
 The second point is shown more strongly than by swaps: every recorded time is recomputed from the stored `public_events` row and the timing stream, and must match exactly. The statistical test covers phases with one actor. In group phases the first seat to be ready acts, so recorded times are early by selection. It uses the exact variance under random pairing and fails above an absolute z of 4.
 
 ### 4.5 Memory
+
+The evaluation itself checks the default rating, full retention at rating 100, and snapshots and capacity at rating 20 (`checks/memory.ts`). The simulator's unit tests cover the rest of this list.
 
 - Difficulty 100 keeps every authorized event and never draws for forgetting.
 - Changing the content of a forgotten event leaves the retained entries, snapshot and action unchanged.
@@ -150,6 +159,8 @@ Report overall and split by policy, provenance, difficulty and tag:
 - Request success and declaration accuracy.
 - Duplicate deals and duplicate games.
 
+The current report gives wins by team, games won by the starting player and counts by policy. It does not yet give win rate by seat, intervals for these rates, or duplicate counts. `corpus-verify` and merge do reject duplicates.
+
 ### 6.1 Truncation
 
 **Approved as provisional:** 1%, assessed for each policy type and scenario category. A low overall rate can hide a policy that rarely finishes. In probe runs with an 800-transition limit, one cautious heuristic was truncated in 14% of games and a bolder one in under 1%. The pilot sets the final limits.
@@ -166,13 +177,13 @@ Train the same model with and without the targeted data. Compare log loss, Brier
 
 ## 7. Profiles
 
-| Profile  | Use                           | Contents                                                                                  |
-| -------- | ----------------------------- | ----------------------------------------------------------------------------------------- |
-| Smoke    | During development and in CI  | About 100 games, all correctness checks on a sample, planted leaks                        |
-| Standard | Before merging generator work | About 1,000 games, full replay, isolation, memory, splits and randomness                  |
-| Extended | Before a dataset release      | Mandatory correctness on the release corpus. Optional tactical annotation stays deferred. |
+| Profile  | Use                           | Contents                                                                                                                    |
+| -------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Smoke    | During development and in CI  | 100 natural games of the default mix, 100 random and 20 restless; all checks on a sample; planted leaks                     |
+| Standard | Before merging generator work | 1,000 natural games of the default mix, 1,000 random and 50 restless; full replay, isolation, memory, splits and randomness |
+| Extended | Before a dataset release      | Not implemented. Intended: mandatory correctness on the release corpus. Tactical annotation stays deferred.                 |
 
-Game counts are a **Default**. Smoke and standard exist; their counts are in `evals/dataset/configurations`. Extended arrives in Phase 6.
+Game counts are a **Default** and are set in `evals/dataset/configurations`. Every report lists the extended tactical workload as `not_run` and not mandatory.
 
 Tactical smoke evaluates at most 4 positions from 4 games, with at most 64 worlds and 2 replicates. Tactical standard evaluates at most 8 positions from 8 games, with the same world cap. The sampler budget is 20 seconds and 2,000,000 nodes. The extended tactical design is 40 positions, 64 worlds and 4 replicates, and is not executed as a release-scale workload. These runs are not production annotation. Experimental sidecar rows stay out of approved training targets.
 
@@ -182,11 +193,13 @@ Two coverage notes. Three teammates almost never stay silent at once, so a targe
 
 ## 8. Reports
 
-Each run records versions, configuration, checks passed, failed and not run, coverage, quality statistics, runtime, and restricted replay references for failed games. Reports that may be shared contain no seeds.
+Each run records the profile, versions, configuration, checks passed, failed and not run, coverage, quality statistics and runtime. Reports that may be shared contain no seeds. A report must also give restricted replay references for failed games; this is not implemented yet.
 
 ## 9. Release gates
 
 Distributed generation also requires the targeted resume, merge, portable-path, checksum, empty-split and CLI release tests. Smoke and standard gameplay evaluations remain separate. A skipped evaluation is not a pass.
+
+While production generation runs, run only the lightweight merge, provenance and export-completeness tests. Leave the full simulator and Python suites, corpus generation tests and production-scale verification until it finishes. Changes to merge tooling alone do not need the smoke or standard evaluation.
 
 A dataset must not be used for training if any of these is true:
 

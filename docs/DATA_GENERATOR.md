@@ -1,9 +1,9 @@
 # Literature — Synthetic Data Generator
 
-**Version:** 0.12 (Phase 6 distributed generation release gate)  
-**Date:** 2026-12-28  
+**Version:** 0.13 (Phase 6 distributed generation release gate)  
+**Date:** 2026-12-29  
 **Status:** Generator `0.6.0`. Training consumes `literature-training-view/3`. Corpus generation accepts either a game count or a player-action target. Resume, merge, export and portable validation are release-gated. Writing the one-million-record corpus still needs owner approval.  
-**Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
+**Related:** [DATASET.md](DATASET.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING.md](TRAINING.md), [AI.md](AI.md) (unapproved draft)
 
 The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
 
@@ -23,17 +23,19 @@ Produce synthetic Literature games offline by driving the existing `@literature/
 packages/simulator/src/
   rng/         named random streams
   runner/      game loop, logical clock, worker pool
-  agents/      random and heuristic policies, card reasoning; later scripted
+  agents/      random and heuristic policies, card reasoning and beliefs
   record/      row schemas, table derivation, splits, writers, dataset check
-  memory/      evidence store, belief providers, forgetting
-  scenarios/   later: detectors, authored deals, branching, estimates
+  memory/      evidence store, forgetting hazard, control classes
+  scenarios/   detectors, mining, authored deals, scripts, branching, estimates
   loader/      allowlisted actor loader, training join (reference implementation)
-  cli.ts
+  cli.ts       command line
+  index.ts     library exports
+  version.ts   version identifiers and compatible source hashes
 evals/dataset/
-  checks/  configurations/  findings/  fixtures/  tests/  results/
+  cli.ts  checks/  configurations/  fixtures/  tests/  results/ (generated, ignored by Git)
 ```
 
-`agents/` and `memory/` may import only `@literature/game-engine/client`, enforced by lint. That entry has no `GameState` or transition functions. The same kind of rule keeps the actor loader away from the host entry, files and globals. Scenario code that needs hidden state stays in `scenarios/`.
+`agents/` and `memory/` may import only `@literature/game-engine/client`, enforced by lint. That entry has no `GameState` or transition functions. The same kind of rule keeps the actor loader (`loader/actor.ts`, `loader/ego.ts`) and `record/schema.ts` away from the host entry, files and globals. Scenario code that needs hidden state stays in `scenarios/`.
 
 ## 3. Game loop
 
@@ -53,7 +55,11 @@ Existing simulators always ask seats in the same order, so the lowest seat alway
 
 ### 4.1 Finding: existing simulator tapes are biased
 
-`tapeFromSeed` in `packages/game-engine/sim/prng.ts` and `evals/game-engine/helpers/tape.ts` use the same 32-bit linear congruential generator. Results over 20,000 deals, all dealt by the real `initializeGame`:
+**Status:** Open since 2026-12-26. It affects test coverage, not the engine or this generator.
+
+`tapeFromSeed` in `packages/game-engine/sim/prng.ts` and `evals/game-engine/helpers/tape.ts` use the same 32-bit linear congruential generator. They supply the deals for `packages/game-engine/sim/runner.ts` (and so the stress run), `packages/game-engine/bench/run.ts`, and `simulations.ts` and `record-replay.ts` in `evals/game-engine/generators`. `packages/simulator` does not use it. The bridge in `ml/` has its own copy; see [AI_IMPLEMENTATION.md](AI_IMPLEMENTATION.md#training-bridge-findings).
+
+Results over 20,000 deals, all dealt by the real `initializeGame`, with the same figures on Node 22.14.0 and 24.11.1:
 
 | Tape source                        | Mean chi-squared per card (about 5 expected) | Cards over limit (of 54) | Distinct low-bit draw tuples (about 14,970 expected) |
 | ---------------------------------- | -------------------------------------------- | ------------------------ | ---------------------------------------------------- |
@@ -70,7 +76,9 @@ Existing simulators always ask seats in the same order, so the lowest seat alway
 - The engine is not at fault. Its rejection sampling gives uniform deals from uniform words.
 - Choosing seeds differently does not help, as the third row shows.
 - Engine correctness results from these simulators still stand, but the variety of deals they covered is narrower than their game counts suggest.
-- The existing utilities are unchanged. Fixing them needs separate approval. See [shuffle-bias.md](../evals/dataset/findings/shuffle-bias.md).
+- The existing utilities are unchanged. Fixing them needs separate approval.
+
+**Possible fix.** Replace both functions with a hash-based stream, such as the SHA-256 counter construction in `packages/simulator/src/rng/streams.ts`. Every seeded game would then change, so anything that relies on a particular seed, such as a saved failure or a benchmark baseline, would need to be checked and regenerated.
 
 The test is reproducible: see [DATASET_EVALS.md](DATASET_EVALS.md) section 5 and its appendix.
 
@@ -84,19 +92,20 @@ block(c) = SHA-256(key || uint64_be(c))        -> eight big-endian uint32 words
 c        = position * 2^32 + subPosition * 2^8 + block
 ```
 
-| Stream     | Scope      | Block position                         | Used for                            |
-| ---------- | ---------- | -------------------------------------- | ----------------------------------- |
-| `deal`     | Deal       | Sequential                             | Shuffle and starting player         |
-| `fallback` | Game       | Engine revision                        | Words passed to `applyAction`       |
-| `policy`   | Game, seat | Decision number                        | Policy choices                      |
-| `order`    | Game       | Engine revision                        | Ties between equal submission times |
-| `timing`   | Game, seat | Engine revision                        | Thinking times, overruns            |
-| `wait`     | Game, seat | Decision number                        | Configured waiting                  |
-| `memory`   | Game, seat | Event index, then retained event index | Forgetting                          |
-| `roster`   | Game       | Sequential                             | Policy and difficulty assignment    |
-| `id`       | Game       | Block 0, first 128 bits                | Opaque IDs                          |
+| Stream       | Scope      | Block position                         | Used for                            |
+| ------------ | ---------- | -------------------------------------- | ----------------------------------- |
+| `deal`       | Deal       | Sequential                             | Shuffle and starting player         |
+| `fallback`   | Game       | Engine revision                        | Words passed to `applyAction`       |
+| `policy`     | Game, seat | Decision number                        | Policy choices                      |
+| `order`      | Game       | Engine revision                        | Ties between equal submission times |
+| `timing`     | Game, seat | Engine revision                        | Thinking times, overruns            |
+| `wait`       | Game, seat | Decision number                        | Configured waiting                  |
+| `memory`     | Game, seat | Event index, then retained event index | Forgetting                          |
+| `roster`     | Game       | Sequential                             | Policy assignment                   |
+| `difficulty` | Game       | Sequential                             | Difficulty assignment               |
+| `id`         | Game       | Block 0, first 128 bits                | Opaque IDs                          |
 
-- The corpus name gives each corpus, including the tactical holdout, its own namespace.
+- The corpus name gives each corpus, including the tactical holdout, its own namespace. It is 1 to 64 characters of `a-z`, `0-9` and `-`, and does not start with `-`.
 - The master seed is 256 random bits written as hex. A short number would let anyone recover the seed from an ID by guessing.
 - Positions are tied to events, not to how many draws came before. One extra draw in one place cannot shift another, and branches of a game stay comparable.
 - Bounded integers use the same rejection sampling as the engine.
@@ -185,7 +194,7 @@ The policy ID holds the name, version and a hash of the settings. Weights are a 
 
 ### 7.3 Strength
 
-Each deal is played twice with the two teams' policies exchanged. With one policy per team, these are all the distinct seat rotations. The deal is the unit of the 95% interval, and a truncated game counts as not won. Results are in the completed evaluation report, `evals/dataset/results`.
+Each deal is played twice with the two teams' policies exchanged. With one policy per team, these are all the distinct seat rotations. The deal is the unit of the 95% interval, and a truncated game counts as not won. Each evaluation run writes its results to `evals/dataset/results`, which Git ignores. Recorded results are in [benchmark/README.md](../benchmark/README.md).
 
 **Heuristics must make progress.** The rules allow endless requesting. In probe runs, a policy that declared only at 95% confidence hit an 800-transition limit in 14% of games; at 60% it was under 1%. Policies must lower their declaration threshold using observable progress, such as events since the last settled set. Do not add a rule to end games.
 
@@ -206,59 +215,45 @@ The experimental initial-hand prior stays enabled. **Approved** on 2026-12-28. P
 
 ### 8.2 Interface
 
-**Proposed.** The store never calls a provider. It receives a finished snapshot, so a V2 provider can run in another process without changing the store.
+The store is a pure state transition in `memory/store.ts`. It never calls a belief provider.
 
 ```ts
-interface RetainedEntry {
-  readonly eventIndex: number
-  readonly evidence: AuthorizedEvidence // from public_events or own seat_events
-}
-
 interface SeatMemoryState {
-  readonly configId: string
-  readonly lastEventIndex: number
-  readonly entries: readonly RetainedEntry[]
+  readonly memoryConfigId: string
+  readonly rating: number
+  readonly lastRevision: number
+  readonly nextPrivateIndex: number
+  readonly requestCount: number
+  readonly entries: readonly Evidence[] // public events or own private events
+  readonly lastBatchFingerprint: string | null
 }
 
-interface BeliefSnapshot {
-  readonly providerId: string
-  readonly providerVersion: string
-  readonly constraints: OwnershipConstraints // 54 x 6: confirmed, possible, impossible
-  readonly ownership: OwnershipEstimate | null // 54 x 6, with a calibrated flag
-  readonly setControl: readonly SetControl[] // status, plus joint probability or null
-  readonly entryConfidence: readonly EntryConfidence[]
-}
+function emptyMemory(memoryConfigId: string, rating: number): SeatMemoryState
 
-interface BeliefProvider {
-  readonly id: string
-  readonly version: string
-  reconstruct(input: {
-    readonly observation: PlayerObservation
-    readonly retained: readonly RetainedEntry[]
-  }): Promise<BeliefSnapshot>
-}
-
-function recordEvidence(
+function applyBatch(
   state: SeatMemoryState,
-  evidence: AuthorizedEvidence,
+  batch: MemoryBatch, // revision, one public event, own private events
+  facts: ObservationFacts, // hand, card counts, awarded sets, scores, locked set
+  draw: MemoryDraw,
+  memory: MemoryCoefficients,
+  playerId: string,
 ): SeatMemoryState
 
-function forget(
-  state: SeatMemoryState,
-  observation: PlayerObservation,
-  preliminary: BeliefSnapshot,
-  config: MemoryConfig,
-  draws: MemoryDraws,
-): SeatMemoryState
+function snapshotOf(state: SeatMemoryState): {
+  public: 'all' | number[]
+  own: 'all' | number[]
+}
 ```
 
-For each authorized event, per seat:
+For each accepted transition, per seat:
 
-1. `recordEvidence` adds the event once.
-2. The provider reconstructs beliefs from the observation and retained entries.
-3. `forget` runs one eviction pass.
-4. If anything was evicted, the provider reconstructs from the survivors. Otherwise the first snapshot is used.
-5. The snapshot is discarded after use.
+1. `applyBatch` adds the public event and the seat's own private events. Batches must arrive in revision order. A repeated revision with the same content changes nothing, and one with different content is an error.
+2. After a resolved request or a declaration result, one forgetting pass runs with the section 8.4 hazard. Other events do not trigger it.
+3. Capacity is enforced after every batch.
+4. When the seat must act, the policy rebuilds its beliefs from the retained entries with `deduce` in `agents/beliefs.ts`, and discards them after use.
+5. `snapshotOf` gives the retained event indices that `actor_inputs` stores.
+
+**V2 requirement, not met yet.** A V2 provider must be able to run in another process without changes to the store. The code has no provider interface and no stub provider. `BELIEF_PROVIDER` in `version.ts` is only an identifier, currently `symbolic/1.1`.
 
 ### 8.3 Guarantees
 
@@ -266,7 +261,7 @@ For each authorized event, per seat:
 
 - Each seat's memory is independent.
 - `SeatMemoryState` is the only thing that persists between events. Beliefs, confidence, relationship strengths, reinforcement counts and set summaries are recomputed from retained entries every time.
-- `lastEventIndex` is a plain position used to skip duplicates. It says nothing about forgotten content.
+- `lastRevision`, `nextPrivateIndex` and `requestCount` are plain positions, and `lastBatchFingerprint` only detects a repeated batch. They say nothing about which content was forgotten.
 - Difficulty 100 keeps every authorized event and skips hazard, capacity and confidence decay.
 - Policies receive the snapshot and current observation only. Diagnostics about evictions go to restricted output.
 - Own hand, public view and legal actions are always available, whatever has been forgotten. That includes `latestRequest` while it remains on the table.
@@ -314,6 +309,29 @@ After the random pass, evict the entries with the highest `hazard / lambda(d)` u
 
 **Suspected control.** Proof needs an unbroken history, so below difficulty 100 it is rare. If only proof counted, V1 would almost never apply the opponent-controlled rule. V1 therefore calls a set suspected when its retained evidence, taken at face value, places all six cards with opponents. This is a heuristic, not a probability. The AI.md thresholds of 95% and 99% apply only to V2 with a calibrated joint estimate.
 
+**Where the code differs or adds detail.** The text above is the approved version. The owner has not yet decided which side to change.
+
+- **Ages in the hazard and reinforcement count resolved requests**, not events (`memory/hazard.ts`). Confidence counts events, as approved.
+- **Set activity, information gain and event salience are not computed.** The approved three-term importance formula does not use them.
+- **`claimValue`** has no approved definition. The code uses the constants below. A request counts 0 when its set is settled or a later retained request supersedes it.
+- **Personal relevance** gives the first 0.5 when an entry names the seat in any role or is the seat's own private event.
+- **Reinforcement** counts only entries in the same set, counts identical ones once, and skips contradicting results for the same card.
+- **An entry that belongs to no set** uses `a` for `u`.
+- **`relationship`** is 1 for requests about the same card, 0.9 for consecutive requests by one player to the same target, 0.8 to another target, and 0.6 for any other pair in the same set.
+- **Suspected control** also needs the product of the claims' confidence to be at least 0.5.
+
+| Claim value | Event                                            |
+| ----------- | ------------------------------------------------ |
+| 1           | Successful request                               |
+| 0.6         | Declaration result                               |
+| 0.5         | Failed request, volunteering                     |
+| 0.4         | Own declaration                                  |
+| 0.25        | Initial hand, vote result                        |
+| 0.2         | Own ballot, set selection and assignment context |
+| 0.15        | Counted ballot, teammate selection               |
+| 0.1         | Voting status, cancelled selection               |
+| 0.05        | Game start and any other event                   |
+
 Trial of the hazard and capacity rules on request events from 40 heuristic games, for one seat. The trial left out suspected control and confidence:
 
 | Rating | Capacity | Average held | Kept after 5 events | After 15 | After 30 | After 60 |
@@ -335,6 +353,8 @@ The order is sensible, but nothing here shows that it feels human or that streng
 - The full history is always stored, so belief training data can be produced for a new memory version without replaying policies.
 
 ## 9. Tactical scenarios
+
+The code in `src/scenarios` is a library. The evaluations and tests call it; no `simulate` command does. `generate` and `corpus` produce natural games only.
 
 ### 9.1 Reachable by construction
 
@@ -382,11 +402,45 @@ Possible later improvements, not implemented in V1: Markov chain Monte Carlo ove
 
 ## 10. Configuration and commands
 
-Configuration will cover: master seed, corpus name, game count, roster mix, difficulty distribution, provenance mix, transition limit, timing and waiting settings, memory configuration, worker count, output directory, split salt and schema version. Worker count and output directory must not affect the data.
+Run every command as `npm run simulate -- <command> [flags]` from the repository root. The [simulator README](../packages/simulator/README.md) has examples and the output layout.
 
-Phases 1 to 3 implement corpus, games, roster mix, transition limit, start time, waiting and overrun rates, thinking-time ranges, shard count and split salt, with `generate`, `replay` and `stats` commands; see the [simulator README](../packages/simulator/README.md). `scenarios` arrives with its phase. Validation and evaluation have one entry point, in `evals/dataset`.
+| Command                         | Flags                                                                                                                                               |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generate`                      | `--out`, `--games`, `--workers`, `--corpus`, `--seed`, `--config`, `--transition-limit`, `--policy`, `--wait-per-mille`, `--shards`, `--difficulty` |
+| `replay`                        | `--in`, `--game`, `--workers`                                                                                                                       |
+| `stats`                         | `--in`                                                                                                                                              |
+| `export-views`                  | `--in`, `--out`, `--split` (`train`, `validation`, `test` or `all`; default `all`)                                                                  |
+| `corpus`                        | `--out`, `--games` or `--player-actions`, `--block-size`, `--workers`, `--corpus`, `--seed`, `--config`, `--resume`                                 |
+| `corpus-verify`                 | `--in`, `--workers`                                                                                                                                 |
+| `corpus-status`, `corpus-stats` | `--in`                                                                                                                                              |
+| `corpus-merge`                  | `--out`, `--workers`, `--independent-seeds`, then two or more corpora                                                                               |
+| `merge-views`                   | `--out`, then two or more view directories                                                                                                          |
 
-Production generation uses `corpus`, not a single `generate` directory. Specify either `--games` or `--player-actions`. Player-action mode counts `ACT` rows from the behavior table, keeps complete blocks, and may overshoot. Resume uses the same seed, corpus namespace, configuration and game-index range plus `--resume`. A finished corpus resumes without writing extra games. Write the output outside the repository and OneDrive. The production seed stays in the restricted corpus manifest.
+- `--workers` defaults to the number of available cores, at most 8. `generate` defaults to 100 games. `--block-size` defaults to 250 and accepts 1 to 10,000.
+- Results go to standard output as JSON and progress goes to standard error. The exit code is 0 on success, 1 on an error or a failed check, and 2 with the help text when the command is missing, unknown or incomplete.
+- `corpus` ignores the other `generate` flags without a warning. Set the policy mix, difficulty, waiting, shards and transition limit for a corpus in its `--config` file.
+- Without `--seed`, a new master seed is drawn. It is never printed.
+
+A `--config` file is JSON. Unknown keys are rejected.
+
+| Key               | Default      | Meaning                                                                        |
+| ----------------- | ------------ | ------------------------------------------------------------------------------ |
+| `corpus`          | `dev`        | Namespace                                                                      |
+| `games`           | 100          | Games to generate                                                              |
+| `transitionLimit` | 800          | Truncation limit                                                               |
+| `startTimeMs`     | 0            | Logical start time                                                             |
+| `rosterMix`       | Section 7.2  | Weighted tables; an entry may set `difficulty`, and a team entry `teamRatings` |
+| `waitPerMille`    | Section 6    | Waiting rate for each phase                                                    |
+| `overrunPerMille` | 10           | Overrun rate                                                                   |
+| `thinkingTimeMs`  | Section 5    | Minimum, median and maximum for each phase                                     |
+| `shards`          | 1            | Files per table                                                                |
+| `splitSalt`       | `literature` | Salt of the split hash                                                         |
+| `difficulty`      | Fixed 100    | Kind `fixed`, `per_game`, `per_team` or `per_seat`                             |
+| `memory`          | Section 8.4  | Memory coefficients                                                            |
+
+A corpus file may also set `playerActions` and `blockSize`. Worker count and output directory do not affect the data. Validation and evaluation have one entry point, in `evals/dataset`.
+
+Production generation uses `corpus`, not a single `generate` directory. Specify either `--games` or `--player-actions`. Player-action mode counts `ACT` rows from the behavior table, keeps complete blocks, and may overshoot. Resume needs the same `--seed`, corpus namespace, configuration and target plus `--resume`. Without `--seed` the command draws a new seed and stops with a "master seed differs" error. A finished corpus resumes without writing extra games. Write the output outside the repository. `corpus`, `corpus-merge` and a corpus export refuse a path that contains `onedrive`, and `corpus` stops when less than 64 MiB of disk is free. The seed is stored in `restricted-corpus.json` and in the `restricted/manifest.json` of every block, so keep the whole corpus private.
 
 Independent machines use the same master seed and distinct corpus namespaces. Keep the production tree together:
 
@@ -408,7 +462,7 @@ npm run simulate -- corpus-verify --in C:\literature-production\merged --workers
 npm run simulate -- export-views --in C:\literature-production\merged --out C:\literature-production\merged-views --split all
 ```
 
-`merge-views` combines already exported training-view directories. Both commands refuse duplicate sources, incompatible versions, incompatible generation settings, corrupted manifests, missing provenance and equivalent deals. The default `corpus-merge` requires one shared master seed. A failed merge or export does not publish a completion manifest and does not delete an existing destination manifest. Export re-verifies the merged sources, checks completeness against the canonical ACT selection, and refuses a corpus that changed after the merge.
+`merge-views` combines already exported training-view directories. Both commands refuse duplicate sources, incompatible versions, incompatible generation settings, corrupted manifests, missing provenance and equivalent deals. The default `corpus-merge` requires one shared master seed. `--independent-seeds` lifts that. A merge accepts only corpora written by `corpus`, not the result of another merge. A failed merge or export does not publish a completion manifest and does not delete an existing destination manifest. Export re-verifies the merged sources, checks completeness against the canonical ACT selection, and refuses a corpus that changed after the merge.
 
 A merge must be written beside its sources or in a folder above them. Readers accept references only inside the folder that holds the merge, so any other layout is refused.
 
@@ -453,7 +507,7 @@ Recommended production settings: one shared 256-bit seed, distinct immutable nam
 
 ## 11. Implementation plan
 
-Every phase includes its own validation. Each needs approval to start.
+Every phase includes its own validation. Each needs approval to start. Phases 0 to 6 are implemented. Writing the production corpus still needs approval.
 
 | Phase | Scope                                                                                      |
 | ----- | ------------------------------------------------------------------------------------------ |
@@ -463,9 +517,9 @@ Every phase includes its own validation. Each needs approval to start.
 | 3     | Logical time, waiting, dispositions, full-memory heuristic policies                        |
 | 4     | Memory V1 and mixed-strength games                                                         |
 | 5     | Scenarios: mining, authored deals, branching and estimates                                 |
-| 6     | Export, full eval profiles and a 1,000-game pilot                                          |
+| 6     | Export, resumable corpora, merge and a 1,000-game pilot                                    |
 
-Memory now comes before scenarios, because some scenarios depend on forgetting.
+Memory comes before scenarios, because some scenarios depend on forgetting.
 
 **Phase 1 is accepted when** (all met on 2026-12-26):
 
@@ -496,7 +550,7 @@ Memory now comes before scenarios, because some scenarios depend on forgetting.
 - Difficulty 100 retains every authorized event.
 - Changing a forgotten event leaves the snapshot and chosen action unchanged.
 - Retention matches the configured hazard within statistical limits, and each named behaviour has a test.
-- A stub external provider works without changes to the store.
+- A stub external provider works without changes to the store. Not met: no provider interface, stub or test exists (section 8.2).
 
 Stage 5.0 repaired correctness defects found after the first Phase 4 implementation: partial-belief crashes, impossible ownership, difficulty assignment, unused confidence settings, the opponent-only strategic rule, stale control claims, snapshot resurrection, and the policy observation. Rating 100 remains the default. Lower-rating truncation and difficulty-strength calibration are still outstanding. They do not block rating-100 tactical work. They must be resolved or explicitly qualified before production mixed-difficulty generation. A higher memory rating is not evidence of stronger play.
 
@@ -524,24 +578,12 @@ node --version
 npm ci
 ```
 
-Baseline checks to run before Phase 1 changes anything:
+Before merging a change here, run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run test:simulator` and `npm run eval:dataset -- --profile smoke`.
 
-```bash
-npm run typecheck
-npm run lint
-npm run format:check
-npm test
-npm run test -w @literature/game-engine-evals
-npm run eval:game-engine -- --profile smoke
-npm run eval:game-engine -- --profile standard
-npm run test:extended
-npm run build
-```
-
-All of these passed on Node 24.11.1 before Phase 1 changed anything, except `format:check`, which fails on `docs/AI.md`. On Windows with `core.autocrlf=true` it also flags every checked-out file, because of line endings; `npx prettier --check . --end-of-line auto` shows the real failures.
+On Windows with `core.autocrlf=true`, `format:check` flags checked-out files because of their line endings. `npx prettier --check . --end-of-line auto` shows the real failures.
 
 Probe figures in this document came from Node 22.14.0. The shuffle figures are identical on Node 24.11.1; the probe heuristic ran at 30 and 46 games/s there.
 
 ## 13. Deferred
 
-Trained policies, the V2 belief provider, a Python bridge for reinforcement learning, Parquet, human gameplay, language-model players, and production difficulty calibration.
+Trained policies, the V2 belief provider, Parquet, human gameplay, language-model players, and production difficulty calibration. The Python bridge for reinforcement learning is not part of this package; it is in `ml/bridge` and reuses the memory and actor loader here ([AI_IMPLEMENTATION.md](AI_IMPLEMENTATION.md)).

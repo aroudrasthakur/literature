@@ -13,28 +13,40 @@ export function EmailAuth(): ReactNode {
   const [mode, setMode] = useState<AuthMode>('sign-in')
 
   return (
-    <section className="email-auth">
+    <div className="email-auth">
       {mode === 'sign-in' && <SignInForm />}
       {mode === 'sign-up' && <SignUpForm />}
       {mode === 'reset' && <ResetRequestForm />}
-      <p className="auth-switch">
+      <div className="button-row">
         {mode !== 'sign-in' && (
-          <button type="button" onClick={() => setMode('sign-in')}>
-            Sign in with email
+          <button
+            type="button"
+            className="button-quiet"
+            onClick={() => setMode('sign-in')}
+          >
+            Sign in instead
           </button>
         )}
         {mode !== 'sign-up' && (
-          <button type="button" onClick={() => setMode('sign-up')}>
-            Create an email account
+          <button
+            type="button"
+            className="button-quiet"
+            onClick={() => setMode('sign-up')}
+          >
+            Create an account
           </button>
         )}
         {mode !== 'reset' && (
-          <button type="button" onClick={() => setMode('reset')}>
-            Forgot password
+          <button
+            type="button"
+            className="button-quiet"
+            onClick={() => setMode('reset')}
+          >
+            Forgot password?
           </button>
         )}
-      </p>
-    </section>
+      </div>
+    </div>
   )
 }
 
@@ -54,7 +66,7 @@ function SignInForm(): ReactNode {
     switch (result.userError.error) {
       case 'USER_NOT_FOUND':
         setError(
-          'No account exists with that email address. Validate your email first.',
+          'No account uses that email address yet. If you just signed up, open the link we emailed you first.',
         )
         return
       case 'INVALID_CREDENTIALS':
@@ -79,7 +91,7 @@ function SignInForm(): ReactNode {
   }
 
   return (
-    <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
+    <form className="form" onSubmit={(event) => void onSubmit(event)}>
       <h2>Sign in with email</h2>
       <label>
         Email
@@ -103,7 +115,11 @@ function SignInForm(): ReactNode {
           disabled={pending}
         />
       </label>
-      {error !== null && <p role="alert">{error}</p>}
+      {error !== null && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       <button type="submit" disabled={pending}>
         {pending ? 'Signing in…' : 'Sign in'}
       </button>
@@ -154,8 +170,8 @@ function SignUpForm(): ReactNode {
 
   if (sentTo !== null) {
     return (
-      <div>
-        <h2>Validate your email</h2>
+      <div className="form" role="status">
+        <h2>Check your email</h2>
         <p>
           We sent a link to <strong>{sentTo}</strong>. Open it in this browser
           to finish creating your account.
@@ -165,8 +181,8 @@ function SignUpForm(): ReactNode {
   }
 
   return (
-    <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
-      <h2>Create an email account</h2>
+    <form className="form" onSubmit={(event) => void onSubmit(event)}>
+      <h2>Create an account</h2>
       <label>
         Email
         <input
@@ -189,7 +205,11 @@ function SignUpForm(): ReactNode {
           disabled={pending}
         />
       </label>
-      {error !== null && <p role="alert">{error}</p>}
+      {error !== null && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       <button type="submit" disabled={pending}>
         {pending ? 'Creating account…' : 'Create account'}
       </button>
@@ -233,7 +253,7 @@ function ResetRequestForm(): ReactNode {
 
   if (sentTo !== null) {
     return (
-      <div>
+      <div className="form" role="status">
         <h2>Check your email</h2>
         <p>
           We sent a password-reset link to <strong>{sentTo}</strong>. Open it in
@@ -244,7 +264,7 @@ function ResetRequestForm(): ReactNode {
   }
 
   return (
-    <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
+    <form className="form" onSubmit={(event) => void onSubmit(event)}>
       <h2>Reset your password</h2>
       <label>
         Email
@@ -257,7 +277,11 @@ function ResetRequestForm(): ReactNode {
           disabled={pending}
         />
       </label>
-      {error !== null && <p role="alert">{error}</p>}
+      {error !== null && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       <button type="submit" disabled={pending}>
         {pending ? 'Sending…' : 'Send reset link'}
       </button>

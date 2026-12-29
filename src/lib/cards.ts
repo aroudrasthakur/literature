@@ -1,7 +1,9 @@
 import {
   cardDefinition,
+  cardsInSet,
   type CardId,
   type SetId,
+  type Suit,
 } from '@literature/game-engine/client'
 
 export const SET_NAMES: Record<SetId, string> = {
@@ -16,40 +18,48 @@ export const SET_NAMES: Record<SetId, string> = {
   9: 'Eights & Jokers',
 }
 
-const SUIT_MARK: Record<string, string> = {
-  S: '♠',
-  C: '♣',
-  H: '♥',
-  D: '♦',
+const SUIT_NAMES: Record<Suit, string> = {
+  S: 'Spades',
+  C: 'Clubs',
+  H: 'Hearts',
+  D: 'Diamonds',
 }
 
-export function cardLabel(cardId: CardId): string {
+const RANK_NAMES: Record<string, string> = {
+  J: 'Jack',
+  Q: 'Queen',
+  K: 'King',
+  A: 'Ace',
+}
+
+export function cardName(cardId: CardId): string {
   const card = cardDefinition(cardId)
   if (card.kind === 'joker') {
     return card.color === 'red' ? 'Red Joker' : 'Black Joker'
   }
-  return `${card.rank}${SUIT_MARK[card.suit]}`
+  return `${RANK_NAMES[card.rank] ?? card.rank} of ${SUIT_NAMES[card.suit]}`
 }
 
-export function cardRank(cardId: CardId): string {
-  const card = cardDefinition(cardId)
-  return card.kind === 'joker' ? 'Jk' : card.rank
-}
-
-export function cardSuitMark(cardId: CardId): string {
-  const card = cardDefinition(cardId)
-  if (card.kind === 'joker') {
-    return card.color === 'red' ? '★' : '✦'
+/** The suit shared by a whole set, or null for the mixed Eights & Jokers set. */
+export function setSuit(setId: SetId): Suit | null {
+  if (setId === 9) {
+    return null
   }
-  return SUIT_MARK[card.suit] ?? ''
+  const [first] = cardsInSet(setId)
+  const card = cardDefinition(first)
+  return card.kind === 'standard' ? card.suit : null
 }
 
-export function cardTone(
-  cardId: CardId,
-): 'red' | 'black' | 'joker-red' | 'joker-black' {
-  const card = cardDefinition(cardId)
-  if (card.kind === 'joker') {
-    return card.color === 'red' ? 'joker-red' : 'joker-black'
+export function setShortName(setId: SetId): string {
+  if (setId === 9) {
+    return '8s'
   }
-  return card.suit === 'H' || card.suit === 'D' ? 'red' : 'black'
+  return setId <= 4 ? 'Low' : 'High'
+}
+
+export function isRedCard(cardId: CardId): boolean {
+  const card = cardDefinition(cardId)
+  return card.kind === 'joker'
+    ? card.color === 'red'
+    : card.suit === 'H' || card.suit === 'D'
 }

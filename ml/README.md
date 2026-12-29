@@ -6,9 +6,10 @@ It does not generate bulk training datasets, run full training experiments, or i
 
 ## Setup
 
-From the repository root:
+The engine bridge and its tests also need Node 24 and the repository's npm packages. From the repository root:
 
 ```bash
+npm ci
 cd ml
 uv python pin 3.12
 uv sync
@@ -72,7 +73,7 @@ uv run python -m literature_ai.training.benchmark
 
 Supervised and imitation training use the split stored in each record. They train on `train` records and measure on `validation` records, also when every path points to the same full export. `test` records are never used, and nothing in the runner evaluates on them yet. Views exported before generator `0.6.0` are refused; export them again from the same tables.
 
-CPU smoke defaults live in `configs/training/smoke.json`. Stage configs live under `configs/training/`. Supervised training requires a dataset with at least two games, or an external validation file. Later stages require the preceding checkpoint unless `allowRandomInit` is true. `--device` overrides the configured device. Resume continues supervised and imitation training from the saved epoch or minibatch, and continues MAPPO or self-play from the next unused rollout seed.
+CPU smoke defaults live in `configs/training/smoke.json`. Stage configs live under `configs/training/`. Supervised training needs records in both the `train` and `validation` splits, or a `validationDatasetPath`. Imitation needs `demonstrationPath`, and measures validation only when `validationDemonstrationPath` is set. Later stages need `initCheckpoint` from the stage directly before them (supervised, imitation, MAPPO, self-play, joint fine-tuning) unless `allowRandomInit` is true. The stage configs do not set `initCheckpoint`, so add it before use. `--device` overrides the configured device, but is ignored with `--resume`. Supervised and imitation checkpoints are written only when the stage finishes, so resume can extend such a run but not recover an interrupted one. MAPPO and self-play resume from the next unused rollout seed.
 
 ## Logging
 
@@ -88,7 +89,8 @@ Each run writes live metrics to its own folder, `<logDir>/<runId>/`. Weights & B
 - `literature_ai/inference/` integrated agent pipeline
 - `literature_ai/environments/` Node engine bridge and PettingZoo adapter
 - `literature_ai/data/` dataset contracts, loaders, and collation
-- `literature_ai/training/` configs, supervised learning, rewards, rollouts, MAPPO, self-play, and the runner
+- `literature_ai/training/` configs, supervised learning, rewards, rollouts, MAPPO, self-play, and the training and evaluation runners
+- `literature_ai/evaluation/` parameter counts and latency measurements
 - `bridge/engine_server.ts` persistent TypeScript engine process
 - `configs/` experimental starting configurations
 

@@ -31,10 +31,8 @@ reports/
 packages/*/dist/
 packages/*/coverage/
 packages/*/reports/
-evals/game-engine/results/*
-!evals/game-engine/results/README.md
-evals/convex/results/*
-!evals/convex/results/README.md
+evals/game-engine/results/
+evals/convex/results/
 evals/game-engine/evals/
 
 # Generated datasets and dataset evaluation reports
@@ -66,5 +64,4 @@ ml/runs/
 ml/**/*.pt
 evals/models/.pytest_cache/
 evals/models/**/__pycache__/
-evals/ai/results/*
-!evals/ai/results/README.md
+evals/ai/results/

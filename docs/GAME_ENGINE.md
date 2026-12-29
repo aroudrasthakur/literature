@@ -18,7 +18,7 @@
 
 ## 1. Purpose and Architecture
 
-The game engine is the authoritative implementation of Literature's gameplay rules. It must support both live multiplayer execution through Convex and local, headless game simulation for testing and future reinforcement learning.
+The game engine is the authoritative implementation of Literature's gameplay rules. It supports live multiplayer execution through Convex, and local headless simulation for testing, dataset generation and future reinforcement learning.
 
 The engine accepts an initialized game state, one action, and explicit trusted execution inputs. It validates the action, calculates a deterministic state transition, and returns the new state and domain events. Rejected actions must not change the state.
 
@@ -135,7 +135,7 @@ Define one immutable catalog indexed by CardId and one derived index from SetId 
 - No duplicated card definitions in game state.
 - No card-specific special cases for requests or declarations involving jokers or eights.
 - No wildcard behavior.
-- Establish a stable canonical card ordering for serialization, shuffling, legal action ordering and simulations. Recommended: set ID ascending, then the membership order in the table above.
+- The canonical card order used for serialization, shuffling, legal action ordering and simulations is set ID ascending, then the membership order in the table above.
 
 ## 3. Authoritative State Representation
 
@@ -321,7 +321,7 @@ export interface GameState {
 PublicEvent is specified in Section 7. It contains only information safe for all game participants.
 
 - Each accepted action increases revision once, even if it emits multiple domain events.
-- A fresh phase ID is allocated from an increasing sequence. One simple implementation uses the next revision as the new phase ID; retained phases keep their existing ID.
+- A new phase takes the revision of the transition that created it as its phase ID, starting at 0. Phases that continue keep their existing ID.
 - Multiple votes or volunteer registrations within one round can change revision without changing phaseId or deadline.
 - Do not keep a mutable array of all previous game events in GameState. An optional private event log is owned by the host.
 - The engine may keep only the latest public request and current public status. The full state itself remains private.
@@ -360,13 +360,13 @@ export function initializeGame(
 
 export function applyAction(
   previous: GameState,
-  command: Command,
+  command: unknown,
   ctx: TrustedContext,
 ): TransitionResult
 
 export function validateAction(
   state: GameState,
-  command: Command,
+  command: unknown,
   nowMs: Millis,
 ): ValidationResult
 
@@ -394,6 +394,8 @@ export function getCurrentDeadline(
 
 export function isGameFinished(state: GameState): boolean
 ```
+
+`command` is `unknown` because the engine decodes it at runtime (section 5.1). `getLegalActions` and `getPlayerObservation` throw for a player ID that is not in the game.
 
 Supporting return types are specified in the following sections. The host export provides these functions. The client export `./client` provides observation types and catalog utilities. The frontend never receives `GameState`.
 
@@ -447,7 +449,7 @@ Initialize game through initializeGame(), not as an in-game player action.
 
 Actor identity must come from the authenticated host session or authorized simulator. Never trust a playerId, a system-actor label, a timestamp or a random value supplied by a browser. A bot also submits actions for its authorized seat.
 
-TypeScript types do not validate arbitrary runtime input. Boundary decoders must validate action tags, identifier formats, array sizes, enum values and absence of malformed payloads before calling engine functions.
+TypeScript types do not validate arbitrary runtime input. `applyAction` and `validateAction` decode the command themselves (`actions.ts`): they check action tags, exact keys, card and set IDs, array sizes, and that identifiers are strings of 1 to 128 characters. A malformed command returns `INVALID_INPUT`. The Convex adapter also validates arguments before it calls the engine.
 
 Only the system actor can submit TIMER_EXPIRED. The phase token identifies the exact deadline or round. A player cannot call a timeout operation or target an old phase to bypass a timer.
 
@@ -565,7 +567,7 @@ Define a discriminated union of domain events with at least the following event 
 
 Private traces may include authoritative information needed for secure debugging or replay, but those traces are not returned to participants.
 
-PublicEvent is a separately defined, sanitized union for the latest permitted status: turn start, selection opened/cancelled, set locked, assignment started, declaration result, teammate selection required, teammate selected, voting status, endgame started, or game finished. Public request information is held in latestRequest. Do not include an event list, exact pre-declaration owners, hidden candidate pools, or unsubmitted assignments.
+PublicEvent is a separately defined, sanitized union for the latest permitted status: turn start, selection opened/cancelled, set locked, assignment started, declaration result, teammate selection required, teammate selected, voting status, vote result, endgame started, or game finished. Public request information is held in latestRequest. Do not include an event list, exact pre-declaration owners, hidden candidate pools, or unsubmitted assignments.
 
 **A1.** When a transition emits several events, `currentPublicEvent` shows the outcome, not the turn start: the declaration result, vote result, selection cancellation, or endgame start. `phase` already shows whose turn it is. If a declaration also starts the endgame, the declaration result is published and `phase` shows the endgame. If the declaration ends the game, the published event is game finished and it carries the last declaration result.
 
@@ -894,7 +896,7 @@ export type LegalActionsView =
     }
 ```
 
-Use legal kind none when the viewer cannot act, the game is finished or an applicable deadline has passed. For normal questions, request candidates come from catalog membership, the viewer's own hand and public opponent card counts only. Include requests that would fail against the actual target: they are valid actions.
+Use legal kind none when the viewer cannot act, the game is finished or an applicable deadline has passed. The current code makes two exceptions: a voter who has already voted still gets `voting`, with `canVote: false`, and a player in endgame idle who holds no unresolved card gets `endgame_idle` with an empty set list. Callers must check those fields and not only the kind. For normal questions, request candidates come from catalog membership, the viewer's own hand and public opponent card counts only. Include requests that would fail against the actual target: they are valid actions.
 
 Assignment options are generated from the declarer's own cards and teammate IDs, not true hidden owners. A complete incorrect allocation remains a legal submission. The observer must never receive a hint indicating which remaining assignment is correct.
 
@@ -925,7 +927,7 @@ export interface PublicGameView {
   }[]
   readonly latestRequest: PublicRequest | null
   readonly currentPublicEvent: PublicEvent | null
-  readonly finalHands: readonly PlayerHand[] | null
+  readonly finalHands: readonly PlayerHandView[] | null
 }
 
 export interface PlayerObservation {
@@ -1003,7 +1005,7 @@ Architectural constraints for the adapter:
 - Load state, evaluate command, commit updated state and associated accepted action record transactionally.
 - Do not commit multiple game states for one action ID.
 - Convex's concurrency boundary serializes competing actions for the same game. On a retry, reevaluate against the current authoritative state and phase guard, not a stale snapshot.
-- Randomness and timestamps must be determined by a trusted, runtime-compatible adapter and kept stable for a retried logical command as needed. Do not assume a particular Convex runtime API; verify it against the installed package.
+- Randomness and timestamps must come from a trusted, runtime-compatible adapter and stay stable for a retried logical command as needed. [CONVEX.md](CONVEX.md) sections 6.3 and 7 describe the adapter.
 - Schedule deadline transitions using trusted system operations and phase IDs.
 - Never serialize engine private state or events into public queries.
 - Store state in the database using JSON-compatible representations. Exact table layout is specified in [CONVEX.md](CONVEX.md).
@@ -1059,7 +1061,7 @@ Invariants should report detailed internal diagnostics, but these diagnostics mu
 
 ## 15. Simulation and ML Compatibility
 
-The engine is the environment for future AI training, not a neural network itself.
+The engine is the environment for AI training, not a neural network itself.
 
 ```mermaid
 flowchart TD
@@ -1070,7 +1072,7 @@ flowchart TD
     C --> E[Private evaluation truth]
 ```
 
-The Node simulator can eventually provide JSON-compatible reset, step, observe and deadline-advance operations over a persistent process or batched interface.
+`packages/simulator` generates datasets by calling the engine directly ([DATA_GENERATOR.md](DATA_GENERATOR.md)). `ml/bridge/engine_server.ts` is a persistent Node process that gives Python JSON reset, step, observe and clock operations ([AI_IMPLEMENTATION.md](AI_IMPLEMENTATION.md)). Both follow these rules:
 
 - Reset uses a supplied seed or deterministic random tape.
 - Step applies one legal player command to the authoritative state.
@@ -1092,7 +1094,8 @@ The implemented package is `@literature/game-engine`. Validation, requests, decl
 ```text
 packages/game-engine/
   package.json            exports "." (host) and "./client"
-  tsconfig.json
+  tsconfig.json           also tsconfig.node.json
+  vitest.config.ts        also vitest.stryker.config.ts, stryker.config.json
   src/
     index.ts  client.ts  types.ts  client-types.ts
     ruleset.ts  catalog.ts  initialize.ts  queries.ts
@@ -1104,7 +1107,7 @@ packages/game-engine/
   bench/
 ```
 
-The host export `.` provides the nine functions in section 4, `GameState`, domain events, trusted context, ruleset constants, and catalog helpers. The client export `./client` provides observation types, ruleset constants, and catalog utilities, and does not expose `GameState` or transition functions. The package uses the repository's npm workspaces. Package boundaries still need verification against the installed Convex bundler when integrating; no framework-specific imports are allowed in the engine.
+The host export `.` provides the nine functions in section 4, `GameState`, domain events, trusted context, ruleset constants, and catalog helpers. The client export `./client` provides observation types, ruleset constants, and catalog utilities, and does not expose `GameState` or transition functions. The catalog helpers `setIdOf`, `sortCardIds` and `compareCardIds` are exported only from `./client`. The package uses the repository's npm workspaces. No framework-specific imports are allowed in the engine.
 
 ## 17. Implementation Steps and Acceptance Tests
 
@@ -1122,11 +1125,11 @@ The host export `.` provides the nine functions in section 4, `GameState`, domai
 | 8    | Endgame                          | Locking, volunteering, sequential declarations and empty-team victory pass |
 | 9    | Observation and legal actions    | No private data leaks; humans and AI use same action rules                 |
 | 10   | Simulation and invariant testing | Seeded complete matches and replay succeed                                 |
-| 11   | Convex integration               | Implement separately only after engine validation                          |
+| 11   | Convex integration               | Implemented separately, after engine validation                            |
 
-Milestones 1 through 10 are implemented in `@literature/game-engine`. Milestone 11 remains later work.
+Milestones 1 through 10 are implemented in `@literature/game-engine`. Milestone 11 is implemented in `convex/`, as described in [CONVEX.md](CONVEX.md).
 
-Use Vitest for engine unit and integration tests. Property-based tests cover random legal action sequences and conservation checks. Python is not required for the first ten milestones.
+Use Vitest for engine unit and integration tests. Property-based tests cover random legal action sequences and conservation checks. Python is not required for the engine.
 
 ### 17.2 Required acceptance scenarios
 
@@ -1151,7 +1154,7 @@ Use fixtures for specifically targeted branches rather than hoping a random simu
 
 ### 17.3 Definition of done
 
-The game engine is ready for Convex integration when all of the following are true:
+The game engine is complete when all of the following are true:
 
 - All confirmed RULES.md v1.2 mechanics are implemented.
 - Every gameplay phase has tested entry and exit transitions.
@@ -1168,7 +1171,7 @@ The game engine is ready for Convex integration when all of the following are tr
 
 The game rules intentionally leave these unresolved:
 
-- Player disconnect, reconnect, abandonment, forfeits and cancellation. Confirmed disconnect, pause, and substitute behavior is in [CONVEX.md](CONVEX.md); forfeits and cancellation remain unspecified.
+- Player disconnect, reconnect, abandonment, forfeits and cancellation. Confirmed disconnect, pause, substitute and cancellation behavior is in [CONVEX.md](CONVEX.md); forfeits and abandonment remain unspecified.
 - Permanent accounts and room/membership management. Confirmed product decisions for those application features are in [CONVEX.md](CONVEX.md); they are not engine rules.
 - Long-term replay retention and post-game history availability. Confirmed history retention for completed games is in [CONVEX.md](CONVEX.md).
 

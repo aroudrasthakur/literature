@@ -18,7 +18,3 @@ export function remainingMs(
 ): number {
   return Math.max(0, expiresAtMs - logicalNow(clock, wallNowMs))
 }
-
-export function formatSeconds(ms: number): string {
-  return `${Math.ceil(ms / 1000)}s`
-}
