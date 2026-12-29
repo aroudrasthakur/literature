@@ -47,7 +47,7 @@ from literature_ai.training.supervised import (
     train_supervised,
 )
 from tests.training.helpers import make_supervised_example
-from tests.training.view_helpers import make_training_view
+from tests.training.view_helpers import make_training_view, random_view
 
 CPU = torch.device("cpu")
 SEED = "5eed" * 16
@@ -62,24 +62,6 @@ DEVICES = [
 def small_policy(seed: int = 3) -> TrainablePolicy:
     agent = build_seat_agents(seed, 100, ModelConfig.load("configs/model/small.json"))["A1"]
     return TrainablePolicy(agent.transformer, agent.actor, agent.critic)
-
-
-def random_view(rng: random.Random, game: str = "g", split: str = "train") -> dict[str, Any]:
-    """A consistent random table: resolved sets, empty seats and all owners."""
-    payload = make_training_view(game, split=split, include_private=False)
-    awarded = rng.sample(range(1, 10), rng.randint(0, 7))
-    resolved = {card for set_id in awarded for card in cards_in_set(set_id)}
-    holders = [0, *rng.sample(range(1, 6), rng.randint(1, 5))]
-    owners = [None if card in resolved else rng.choice(holders) for card in CARD_IDS]
-    table = payload["input"]["table"]
-    table["cardCounts"] = [owners.count(seat) for seat in range(6)]
-    table["awardedSets"] = [{"setId": set_id, "winner": "own"} for set_id in awarded]
-    payload["input"]["ownHand"] = [
-        card for card, owner in zip(CARD_IDS, owners, strict=True) if owner == 0
-    ]
-    payload["targets"]["owners"] = owners
-    payload["targets"]["unknownMask"] = [owner not in (None, 0) for owner in owners]
-    return payload
 
 
 def random_dataset(seed: int, count: int = 40) -> InMemorySupervisedDataset:
@@ -148,11 +130,11 @@ def test_stages_train_and_select_only_on_their_splits(
         evaluate_original = runner.evaluate_behavior_cloning
 
         def spy_train(policy, examples, *args, **options):
-            seen["train"] |= {example.game_id for example in examples}
+            seen["train"] |= {record.game_id for [record] in examples.batches(1)}
             return train_original(policy, examples, *args, **options)
 
         def spy_evaluate(policy, examples, *args):
-            seen["validation"] |= {example.game_id for example in examples}
+            seen["validation"] |= {record.game_id for [record] in examples.batches(1)}
             return evaluate_original(policy, examples, *args)
 
         monkeypatch.setattr(runner, "train_behavior_cloning", spy_train)

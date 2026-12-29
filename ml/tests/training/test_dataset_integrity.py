@@ -448,8 +448,12 @@ def test_restricted_provenance_never_reaches_training(tmp_path, monkeypatch) -> 
         beside, runs = train("beside")
     finally:
         recording = False
-    assert any(path.endswith("part-00000.jsonl.gz") for path in opened)
-    assert not [path for path in opened if "restricted-provenance" in path]
+    # Read once, for the check at the end of the first pass over the records.
+    # Training starts after it, and never opens the file.
+    places = [place for place, path in enumerate(opened) if "restricted-provenance" in path]
+    records = [place for place, path in enumerate(opened) if path.endswith("part-00000.jsonl.gz")]
+    assert len(places) == 1
+    assert records[0] < places[0] < records[1]
     assert all(torch.equal(a, b) for a, b in zip(without, beside, strict=True))
 
     assert runs == 2

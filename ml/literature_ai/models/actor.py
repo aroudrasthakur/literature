@@ -27,7 +27,14 @@ CANDIDATE_DIM = 8 + 9 + FEATURE_COUNT + 2
 def encode_candidate(
     candidate: ActionCandidate, features: torch.Tensor, scores: torch.Tensor
 ) -> torch.Tensor:
-    kind = torch.zeros(8, dtype=torch.float32)
+    pooled = features.mean(dim=(0, 1))
+    values = torch.tensor(candidate_values(candidate), dtype=torch.float32)
+    return torch.cat([values, pooled, scores])
+
+
+def candidate_values(candidate: ActionCandidate) -> list[float]:
+    """The part of the encoding that depends on the action alone."""
+    kind = [0.0] * 8
     kind[ACTION_KIND_INDEX[candidate.kind]] = 1.0
     card = 0.0
     target = 0.0
@@ -61,9 +68,7 @@ def encode_candidate(
                 owners.append(owner / 5.0)
         for index, owner in enumerate(owners[:6]):
             assignment[index] = owner
-    pooled = features.mean(dim=(0, 1))
-    extras = torch.tensor([card, target, set_value, *assignment], dtype=torch.float32)
-    return torch.cat([kind, extras, pooled, scores])
+    return [*kind, card, target, set_value, *assignment]
 
 
 class ActorNetwork(nn.Module):

@@ -11,11 +11,12 @@ from literature_ai.contracts.seats import PLAYER_COUNT, seat_index
 from literature_ai.data.training_view import merged_actor_history, parse_actor_input
 from literature_ai.models.embeddings import batch_event_tensors, encode_actor_input_vector
 from literature_ai.models.trainable import TrainablePolicy
+from literature_ai.reasoning.constraints import IMPOSSIBLE
 from literature_ai.training.config import TrainingConfig
+from literature_ai.training.ownership import check_ownership_labels, ownership_loss
 from literature_ai.training.profiling import StepObserver
 from literature_ai.training.rollout_buffer import DecisionRecord
 from literature_ai.training.rollouts import critic_from_bridge, restore_events, score_record
-from literature_ai.training.supervised import masked_ownership_loss
 
 MINIBATCH_METRICS = {
     "loss": "total_loss",
@@ -78,13 +79,18 @@ def auxiliary_ownership_loss(
         unknown = unresolved & ~own_hand
         if not unknown.any():
             continue
-        constraints = torch.tensor(record.constraints, dtype=torch.int8, device=device).unsqueeze(0)
-        loss, _metrics = masked_ownership_loss(
+        # The labels are checked here, where they are still in main memory.
+        constraints = np.asarray(record.constraints)
+        cards = np.flatnonzero(unresolved)
+        check_ownership_labels(
+            unknown.sum(), (constraints[cards, owners[cards]] == IMPOSSIBLE).sum()
+        )
+        loss, _checks = ownership_loss(
             logits,
             torch.tensor(owners, dtype=torch.long, device=device).unsqueeze(0),
             torch.tensor(unresolved, device=device).unsqueeze(0),
             torch.tensor(unknown, device=device).unsqueeze(0),
-            constraints,
+            torch.tensor(constraints, dtype=torch.int8, device=device).unsqueeze(0),
         )
         losses.append(loss)
     if not losses:

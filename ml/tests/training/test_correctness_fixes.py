@@ -501,7 +501,6 @@ def test_supervised_and_imitation_resume_continue_training(tmp_path) -> None:
             "epoch": partial["epoch"],
             "minibatch": partial["minibatch"],
             "losses": partial["losses"],
-            "shuffleRng": partial["shuffleRng"],
         },
     )
     assert continued["epoch"] == 2

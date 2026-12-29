@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from literature_ai.contracts.catalog import CARD_IDS
+import random
+from typing import Any
+
+from literature_ai.contracts.catalog import CARD_IDS, cards_in_set
 from literature_ai.data.training_view import parse_training_view
 
 
@@ -114,4 +117,22 @@ def make_training_view(
         },
     }
     parse_training_view(payload)
+    return payload
+
+
+def random_view(rng: random.Random, game: str = "g", split: str = "train") -> dict[str, Any]:
+    """A consistent random table: resolved sets, empty seats and all owners."""
+    payload = make_training_view(game, split=split, include_private=False)
+    awarded = rng.sample(range(1, 10), rng.randint(0, 7))
+    resolved = {card for set_id in awarded for card in cards_in_set(set_id)}
+    holders = [0, *rng.sample(range(1, 6), rng.randint(1, 5))]
+    owners = [None if card in resolved else rng.choice(holders) for card in CARD_IDS]
+    table = payload["input"]["table"]
+    table["cardCounts"] = [owners.count(seat) for seat in range(6)]
+    table["awardedSets"] = [{"setId": set_id, "winner": "own"} for set_id in awarded]
+    payload["input"]["ownHand"] = [
+        card for card, owner in zip(CARD_IDS, owners, strict=True) if owner == 0
+    ]
+    payload["targets"]["owners"] = owners
+    payload["targets"]["unknownMask"] = [owner not in (None, 0) for owner in owners]
     return payload

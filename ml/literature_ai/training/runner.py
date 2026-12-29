@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import random
 import sys
@@ -14,21 +13,14 @@ import torch
 
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.seats import team_of
-from literature_ai.data.dataset import (
-    InMemoryImitationDataset,
-    InMemorySupervisedDataset,
-    load_imitation_jsonl,
-    load_supervised_jsonl,
-    split_supervised_by_game,
-    validate_game_split,
-    validate_imitation_split,
-    validate_split_manifest,
-)
+from literature_ai.data.records import StreamedRecords
 from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.advantages import compute_rollout_advantages, normalize_advantages
 from literature_ai.training.checkpoints import (
+    check_outputs,
+    check_resume,
     load_training_checkpoint,
     prune_checkpoints,
     restore_training_checkpoint,
@@ -42,17 +34,18 @@ from literature_ai.training.config import (
     capture_rng_state,
     configure_runtime,
     resolve_device,
+    restore_rng_state,
     seat_rng_streams,
 )
 from literature_ai.training.controllers import PolicyCache
 from literature_ai.training.curriculum import CurriculumConfig, CurriculumScheduler
+from literature_ai.training.data_plan import DataPlan, TrainingData
 from literature_ai.training.difficulty import DifficultySampler, assign_match_difficulties
 from literature_ai.training.imitation import evaluate_behavior_cloning, train_behavior_cloning
 from literature_ai.training.mappo import mappo_optimize, recompute_record_outputs
 from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.observability import (
     WANDB_MODES,
-    dataset_fingerprint,
     environment_metadata,
     training_metadata,
 )
@@ -169,73 +162,9 @@ def _open_logger(
     )
 
 
-def _dataset_metadata(path: str | None, train: Any, validation: Any | None) -> dict[str, Any]:
-    first = train[0]
-    is_view = hasattr(first, "dataset_schema")
-    metadata = {
-        "datasetSchema": first.dataset_schema if is_view else str(first.schema_version),
-        "trainingViewSchema": first.schema_version if is_view else None,
-        "datasetFingerprint": dataset_fingerprint(path),
-        "trainRecords": len(train),
-        "trainGames": len(train.game_ids()),
-    }
-    if validation is not None:
-        metadata["validationRecords"] = len(validation)
-        metadata["validationGames"] = len(validation.game_ids())
-    return metadata
-
-
-def _dataset_checksum(path: str | None) -> str | None:
-    if not path:
-        return None
-    file_path = Path(path)
-    if not file_path.exists() or not file_path.is_file():
-        return None
-    digest = hashlib.sha256()
-    digest.update(file_path.read_bytes())
-    return digest.hexdigest()
-
-
-def _require_dataset(config: TrainingConfig) -> InMemorySupervisedDataset:
-    if not config.dataset_path:
-        raise ContractError("supervised training requires datasetPath; no dataset was generated")
-    # Test records are never loaded: they take no part in training or model selection.
-    if config.validation_dataset_path:
-        return load_supervised_jsonl(config.dataset_path, "train")
-    return load_supervised_jsonl(config.dataset_path, ("train", "validation"))
-
-
-def _supervised_splits(
-    config: TrainingConfig,
-    dataset: InMemorySupervisedDataset,
-) -> tuple[InMemorySupervisedDataset, InMemorySupervisedDataset, dict[str, Any]]:
-    if config.validation_dataset_path:
-        validation = load_supervised_jsonl(config.validation_dataset_path, "validation")
-        validate_game_split(dataset, validation)
-        manifest = {
-            "trainGameIds": sorted(dataset.game_ids()),
-            "validationGameIds": sorted(validation.game_ids()),
-        }
-        if config.split_manifest_path:
-            supplied = json.loads(Path(config.split_manifest_path).read_text(encoding="utf-8"))
-            validate_split_manifest(supplied, dataset, validation)
-        return dataset, validation, manifest
-    train, validation = split_supervised_by_game(dataset, config.validation_fraction, config.seed)
-    manifest = {
-        "trainGameIds": sorted(train.game_ids()),
-        "validationGameIds": sorted(validation.game_ids()),
-        "seed": config.seed,
-        "validationFraction": config.validation_fraction,
-    }
-    if config.split_manifest_path:
-        supplied = json.loads(Path(config.split_manifest_path).read_text(encoding="utf-8"))
-        validate_split_manifest(supplied, train, validation)
-    return train, validation, manifest
-
-
 def _reject_reused_games(
     payload: dict[str, Any] | None,
-    validation: InMemorySupervisedDataset | InMemoryImitationDataset,
+    validation: StreamedRecords,
 ) -> None:
     """Refuse to validate on games that the starting checkpoint was trained on."""
     extras = (payload or {}).get("extras") or {}
@@ -247,246 +176,250 @@ def _reject_reused_games(
         )
 
 
+def _resumed_extras(
+    config: TrainingConfig, payload: dict[str, Any] | None, data: DataPlan
+) -> dict[str, Any] | None:
+    """What the checkpoint says about the run to continue, or None for a new run."""
+    if payload is None or config.initialization_mode != "resume":
+        return None
+    check_resume(payload, config, data.fingerprints)
+    return payload.get("extras") or {}
+
+
 def run_supervised(config: TrainingConfig) -> dict:
     configure_runtime(config)
-    dataset = _require_dataset(config)
-    train_data, validation_data, manifest = _supervised_splits(config, dataset)
+    data_plan = DataPlan.for_supervised(config)
+    check_outputs(config, ("supervised.pt", "supervised-latest.pt"))
     device = resolve_device(config)
     policy, _agents, payload = _load_stage_policy(config)
-    _reject_reused_games(payload, validation_data)
+    extras = _resumed_extras(config, payload, data_plan)
     resume_state = None
-    if payload is not None and config.initialization_mode == "resume":
-        extras = payload.get("extras") or {}
+    if payload is not None and extras is not None:
         if extras.get("latestState"):
             policy.transformer.load_state_dict(extras["latestState"])
         resume_state = {
-            "supervisedOptimizer": payload.get("supervisedOptimizer"),
             "epoch": payload.get("epoch", payload.get("step", 0)),
+            "minibatch": extras.get("minibatch", 0),
+            "epoch_totals": extras.get("epochTotals"),
             "best_validation_nll": extras.get("bestValidationNll", float("inf")),
             "early_stopping_stale": extras.get("earlyStoppingStale", 0),
             "best_state": extras.get("bestState"),
             "history": extras.get("history", []),
             "global_step": _saved_observability(payload).get("globalStep"),
         }
-        if payload.get("supervisedOptimizer") is None:
-            resume_state.pop("supervisedOptimizer")
-    policy.to(device)
-    data = {
-        **_dataset_metadata(config.dataset_path, train_data, validation_data),
-        "ownershipRecordsSeen": dataset.records_seen,
-        "ownershipRecordsEligible": len(dataset),
-    }
-    with _open_logger(config, policy, payload, device, data) as logger:
-        result = train_supervised(
-            policy,
-            train_data,
-            validation_data,
-            config,
-            device,
-            resume_state=resume_state,
-            logger=logger,
-        )
-        _save_supervised(config, policy, result, manifest, logger)
-        logger.close({"best_validation_nll": result["best_validation_nll"]})
-    result["split_manifest"] = manifest
+        if payload.get("supervisedOptimizer") is not None:
+            resume_state["supervisedOptimizer"] = payload["supervisedOptimizer"]
+    with data_plan.open() as data:
+        _reject_reused_games(payload, data.validation)
+        policy.to(device)
+        with _open_logger(config, policy, payload, device, data.metadata) as logger:
+            saver = _SupervisedSaver(config, policy, data, logger, resume_state)
+            _restore_generators(payload, resume_state)
+            result = train_supervised(
+                policy,
+                data.train,
+                data.validation,
+                config,
+                device,
+                resume_state=resume_state,
+                logger=logger,
+                save=saver,
+            )
+            saver.save_best(result)
+            logger.close({"best_validation_nll": result["best_validation_nll"]})
+    result["split_manifest"] = data.split_report
     return result
 
 
-def _save_supervised(
-    config: TrainingConfig,
-    policy: TrainablePolicy,
-    result: dict[str, Any],
-    manifest: dict[str, Any],
-    logger: ExperimentLogger,
+def _restore_generators(
+    payload: dict[str, Any] | None, resume_state: dict[str, Any] | None
 ) -> None:
-    step, epoch = result["global_step"], int(result["epoch"])
-    history = result["history"]
-    started = time.perf_counter()
-    latest_path = Path(config.checkpoint_dir) / "supervised-latest.pt"
-    policy.transformer.load_state_dict(result["latest_state"])
-    save_training_checkpoint(
-        latest_path,
-        policy,
-        TrainingConfig.from_dict({**config.to_dict(), "allowOverwrite": True}),
-        policy.config,
-        step=int(result["epoch"]),
-        policy_version="supervised-latest",
-        supervised_optimizer=result["optimizer"],
-        extras={
-            "splitManifest": manifest,
-            "datasetManifest": config.dataset_path,
-            "datasetChecksum": _dataset_checksum(config.dataset_path),
-            "epoch": result["epoch"],
-            "bestValidationNll": result["best_validation_nll"],
-            "earlyStoppingStale": result["early_stopping_stale"],
-            "bestState": result["best_state"],
-            "latestState": result["latest_state"],
-            "history": result["history"],
-            "observability": logger.checkpoint_state(step),
-        },
-        rng_state=capture_rng_state(),
-        resume_boundary="completed_epoch",
-    )
-    logger.checkpoint(
-        latest_path,
-        "latest",
-        step=step,
-        epoch=epoch,
-        validation_loss=history[-1]["nll"] if history else None,
-        save_seconds=time.perf_counter() - started,
-    )
-    policy.transformer.load_state_dict(result["best_state"])
-    started = time.perf_counter()
-    best_path = Path(config.checkpoint_dir) / "supervised.pt"
-    save_training_checkpoint(
-        best_path,
-        policy,
-        config,
-        policy.config,
-        step=int(result["epoch"]),
-        policy_version="supervised",
-        supervised_optimizer=result["optimizer"],
-        extras={
-            "splitManifest": manifest,
-            "datasetManifest": config.dataset_path,
-            "datasetChecksum": _dataset_checksum(config.dataset_path),
-            "epoch": result["epoch"],
-            "bestValidationNll": result["best_validation_nll"],
-            "earlyStoppingStale": result["early_stopping_stale"],
-            "bestState": result["best_state"],
-            "latestState": result["latest_state"],
-            "history": result["history"],
-            "bestCheckpoint": str(Path(config.checkpoint_dir) / "supervised.pt"),
-            "latestCheckpoint": str(latest_path),
-            "observability": logger.checkpoint_state(step),
-        },
-        rng_state=capture_rng_state(),
-        resume_boundary="completed_epoch",
-    )
-    logger.checkpoint(
-        best_path,
-        "best",
-        step=step,
-        epoch=epoch,
-        validation_loss=result["best_validation_nll"],
-        save_seconds=time.perf_counter() - started,
-    )
+    """Continue the random numbers where the checkpoint left them, whatever ran since."""
+    if resume_state is not None and payload is not None and payload.get("rng"):
+        restore_rng_state(payload["rng"])
+
+
+class _SupervisedSaver:
+    """Writes `supervised-latest.pt` to resume from, and `supervised.pt` with the best weights."""
+
+    def __init__(
+        self,
+        config: TrainingConfig,
+        policy: TrainablePolicy,
+        data: TrainingData,
+        logger: ExperimentLogger,
+        resume_state: dict[str, Any] | None,
+    ) -> None:
+        self.config = config
+        self.policy = policy
+        self.data = data
+        self.logger = logger
+        self.best = (resume_state or {}).get("best_validation_nll", float("inf"))
+
+    def __call__(self, state: dict[str, Any]) -> None:
+        history = state["history"]
+        self._save("latest", "supervised-latest", state, history[-1]["nll"] if history else None)
+        if state["best_validation_nll"] < self.best and state["minibatch"] == 0:
+            latest = {
+                name: value.detach().cpu().clone()
+                for name, value in self.policy.transformer.state_dict().items()
+            }
+            self.save_best({**state, "latest_state": latest})
+            self.policy.transformer.load_state_dict(latest)
+
+    def save_best(self, state: dict[str, Any]) -> None:
+        """Also keeps the latest weights, so that this file can be resumed too."""
+        self.best = state["best_validation_nll"]
+        self.policy.transformer.load_state_dict(state["best_state"])
+        self._save("best", "supervised", state, self.best)
+
+    def _save(
+        self, kind: str, name: str, state: dict[str, Any], validation_loss: float | None
+    ) -> None:
+        started = time.perf_counter()
+        directory = Path(self.config.checkpoint_dir)
+        path = directory / f"{name}.pt"
+        step, epoch = state["global_step"], int(state["epoch"])
+        extras = {
+            "splitManifest": self.data.split_report,
+            "datasetManifest": self.config.dataset_path,
+            "dataFingerprints": self.data.fingerprints,
+            "epoch": epoch,
+            "minibatch": state["minibatch"],
+            "epochTotals": state["epoch_totals"],
+            "bestValidationNll": state["best_validation_nll"],
+            "earlyStoppingStale": state["early_stopping_stale"],
+            "bestState": state["best_state"],
+            "history": state["history"],
+            "bestCheckpoint": str(directory / "supervised.pt"),
+            "latestCheckpoint": str(directory / "supervised-latest.pt"),
+            "observability": self.logger.checkpoint_state(step),
+        }
+        if "latest_state" in state:
+            extras["latestState"] = state["latest_state"]
+        save_training_checkpoint(
+            path,
+            self.policy,
+            self.config,
+            self.policy.config,
+            step=epoch,
+            policy_version=name,
+            supervised_optimizer=state["optimizer"],
+            extras=extras,
+            rng_state=capture_rng_state(),
+            resume_boundary="completed_minibatch" if state["minibatch"] else "completed_epoch",
+            replace_own=True,
+        )
+        self.logger.checkpoint(
+            path,
+            kind,
+            step=step,
+            epoch=epoch,
+            validation_loss=validation_loss,
+            save_seconds=time.perf_counter() - started,
+        )
 
 
 def run_imitation(config: TrainingConfig) -> dict:
-    if not config.demonstration_path:
-        raise ContractError(
-            "imitation requires demonstrationPath; no demonstrations were generated"
-        )
     configure_runtime(config)
-    dataset = load_imitation_jsonl(config.demonstration_path, "train")
-    split_report: dict[str, Any] = {"trainGameIds": sorted(dataset.game_ids())}
-    validation = None
-    if config.validation_demonstration_path:
-        validation = load_imitation_jsonl(config.validation_demonstration_path, "validation")
-        split_report = validate_imitation_split(dataset, validation)
+    data_plan = DataPlan.for_imitation(config)
+    check_outputs(config, ("imitation.pt", "imitation-latest.pt"))
     device = resolve_device(config)
     policy, _agents, payload = _load_stage_policy(config)
-    if validation is not None:
-        _reject_reused_games(payload, validation)
+    extras = _resumed_extras(config, payload, data_plan)
     resume_state = None
-    if payload is not None and config.initialization_mode == "resume":
-        extras = payload.get("extras") or {}
+    if payload is not None and extras is not None:
         resume_state = {
-            "imitationOptimizer": payload.get("imitationOptimizer"),
             "epoch": extras.get("epoch", payload.get("epoch", 0)),
             "minibatch": extras.get("minibatch", 0),
+            "epoch_totals": extras.get("epochTotals"),
             "losses": extras.get("losses", []),
-            "shuffleRng": extras.get("shuffleRng"),
+            "last_epoch_loss": extras.get("lastEpochLoss", float("nan")),
         }
-        if resume_state["imitationOptimizer"] is None:
-            resume_state.pop("imitationOptimizer")
-        if resume_state["shuffleRng"] is None:
-            resume_state.pop("shuffleRng")
-    policy.to(device)
-    data = {
-        **_dataset_metadata(config.demonstration_path, dataset, validation),
-        "imitationRecordsSeen": dataset.records_seen,
-        "imitationRecordsEligible": len(dataset),
-    }
-    with _open_logger(config, policy, payload, device, data) as logger:
-        return _train_imitation(
-            config, policy, dataset, validation, split_report, device, resume_state, logger
-        )
+        if payload.get("imitationOptimizer") is not None:
+            resume_state["imitationOptimizer"] = payload["imitationOptimizer"]
+    with data_plan.open() as data:
+        if data.validation is not None:
+            _reject_reused_games(payload, data.validation)
+        policy.to(device)
+        with _open_logger(config, policy, payload, device, data.metadata) as logger:
+            _restore_generators(payload, resume_state)
+            return _train_imitation(config, policy, data, device, resume_state, logger)
 
 
 def _train_imitation(
     config: TrainingConfig,
     policy: TrainablePolicy,
-    dataset: InMemoryImitationDataset,
-    validation: InMemoryImitationDataset | None,
-    split_report: dict[str, Any],
+    data: TrainingData,
     device: torch.device,
     resume_state: dict[str, Any] | None,
     logger: ExperimentLogger,
 ) -> dict:
-    result = train_behavior_cloning(
-        policy, dataset.examples, config, device, resume_state=resume_state, logger=logger
-    )
-    step = result["global_step"]
-    metrics: dict[str, Any] = {"mean_loss": result["mean_loss"]}
-    if validation is not None:
+    def save(state: dict[str, Any], name: str = "imitation-latest", **metrics: Any) -> None:
         started = time.perf_counter()
-        measured = evaluate_behavior_cloning(policy, validation.examples, device)
-        metrics.update(measured)
+        path = Path(config.checkpoint_dir) / f"{name}.pt"
+        save_training_checkpoint(
+            path,
+            policy,
+            config,
+            policy.config,
+            step=len(state["losses"]),
+            policy_version=name,
+            imitation_optimizer=state["optimizer"],
+            extras={
+                "datasetManifest": config.demonstration_path,
+                "dataFingerprints": data.fingerprints,
+                "metrics": {"mean_loss": state["mean_loss"], **metrics},
+                "epoch": state["epoch"],
+                "minibatch": state["minibatch"],
+                "epochTotals": state["epoch_totals"],
+                "losses": state["losses"],
+                "lastEpochLoss": state["last_epoch_loss"],
+                "splitReport": data.split_report,
+                "observability": logger.checkpoint_state(state["global_step"]),
+            },
+            rng_state=capture_rng_state(),
+            resume_boundary="completed_minibatch",
+            replace_own=True,
+        )
+        logger.checkpoint(
+            path,
+            "latest",
+            step=state["global_step"],
+            epoch=state["epoch"],
+            validation_loss=metrics.get("nll"),
+            save_seconds=time.perf_counter() - started,
+        )
+
+    result = train_behavior_cloning(
+        policy, data.train, config, device, resume_state=resume_state, logger=logger, save=save
+    )
+    metrics: dict[str, Any] = {}
+    if data.validation is not None:
+        started = time.perf_counter()
+        metrics = evaluate_behavior_cloning(policy, data.validation, device)
         logger.emit(
             "validation",
             {
-                "validation/loss": measured["nll"],
-                "validation/loss_gap": measured["nll"] - result["last_epoch_loss"],
-                "validation/records": measured["count"],
-                "validation/games": len(validation.game_ids()),
-                "imitation/action_accuracy": measured["accuracy"],
-                "imitation/policy_entropy": measured["policy_entropy"],
+                "validation/loss": metrics["nll"],
+                "validation/loss_gap": metrics["nll"] - result["last_epoch_loss"],
+                "validation/records": metrics["count"],
+                "validation/games": len(data.validation.game_ids()),
+                "imitation/action_accuracy": metrics["accuracy"],
+                "imitation/policy_entropy": metrics["policy_entropy"],
                 "performance/validation_seconds": time.perf_counter() - started,
                 **{
                     f"imitation/by_action/{kind}/{name}": value
-                    for kind, row in measured["by_action_type"].items()
+                    for kind, row in metrics["by_action_type"].items()
                     for name, value in row.items()
                 },
             },
-            step=step,
+            step=result["global_step"],
             epoch=result["epoch"],
         )
-    started = time.perf_counter()
-    path = Path(config.checkpoint_dir) / "imitation.pt"
-    save_training_checkpoint(
-        path,
-        policy,
-        config,
-        policy.config,
-        step=len(result["losses"]),
-        policy_version="imitation",
-        imitation_optimizer=result["optimizer"],
-        extras={
-            "datasetManifest": config.demonstration_path,
-            "datasetChecksum": _dataset_checksum(config.demonstration_path),
-            "metrics": metrics,
-            "epoch": result["epoch"],
-            "minibatch": result["minibatch"],
-            "losses": result["losses"],
-            "shuffleRng": result["shuffleRng"],
-            "splitReport": split_report,
-            "observability": logger.checkpoint_state(step),
-        },
-        rng_state=capture_rng_state(),
-        resume_boundary="completed_minibatch",
-    )
-    logger.checkpoint(
-        path,
-        "latest",
-        step=step,
-        epoch=result["epoch"],
-        validation_loss=metrics.get("nll"),
-        save_seconds=time.perf_counter() - started,
-    )
-    logger.close(metrics)
+    save(result, "imitation", **metrics)
     result.update(metrics)
+    logger.close({"mean_loss": result["mean_loss"], **metrics})
     return result
 
 
@@ -662,6 +595,9 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
             difficulty_sampler.restore(extras["difficultySampler"])
     started = time.time()
     deadline = started + config.wall_clock_seconds
+    frequency = config.checkpoint_frequency
+    planned = range(start_step + 1, start_step + config.max_updates + 1)
+    check_outputs(config, ["mappo.pt", *(f"mappo-{n}.pt" for n in planned if n % frequency == 0)])
     updates = []
     completed = 0
     truncated = 0
@@ -798,6 +734,7 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
 
 def run_self_play(config: TrainingConfig) -> dict:
     configure_runtime(config)
+    check_outputs(config, ("self_play.pt",))
     device = resolve_device(config)
     policy, agents, payload = _load_stage_policy(config)
     policy.to(device)
@@ -1024,11 +961,16 @@ def run_joint_finetuning(config: TrainingConfig) -> dict:
     return run_mappo(config)
 
 
-def resume(checkpoint: str, observability: dict[str, Any] | None = None) -> dict:
+def resume(
+    checkpoint: str,
+    observability: dict[str, Any] | None = None,
+    overrides: dict[str, Any] | None = None,
+) -> dict:
     payload = load_training_checkpoint(checkpoint)
     config = TrainingConfig.from_dict(
         {
             **payload["trainingConfig"],
+            **(overrides or {}),
             "initializationMode": "resume",
             "resumeCheckpoint": checkpoint,
             "allowOverwrite": True,
@@ -1075,6 +1017,18 @@ def resume(checkpoint: str, observability: dict[str, Any] | None = None) -> dict
     raise ContractError(f"unsupported resume stage: {config.stage}")
 
 
+def _parse_setting(text: str) -> tuple[str, Any]:
+    name, separator, value = text.partition("=")
+    if not separator or not name:
+        raise ContractError("--set expects KEY=VALUE")
+    if name in {"stage", "observability", "initializationMode", "resumeCheckpoint"}:
+        raise ContractError(f"--set cannot change {name}")
+    try:
+        return name, json.loads(value)
+    except json.JSONDecodeError:
+        return name, value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Literature AI training runner")
     parser.add_argument(
@@ -1086,14 +1040,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", choices=["cpu", "cuda"], help="override the config")
     parser.add_argument("--wandb", choices=WANDB_MODES, help="override observability.wandbMode")
     parser.add_argument("--run-name", help="override observability.runName")
+    parser.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="override one config field, as JSON or plain text; also works with --resume",
+    )
     args = parser.parse_args(argv)
-    overrides = {
+    settings = dict(_parse_setting(text) for text in args.set)
+    if args.device:
+        settings["device"] = args.device
+    tracking = {
         key: value
         for key, value in (("wandbMode", args.wandb), ("runName", args.run_name))
         if value is not None
     }
     if args.resume:
-        print(json.dumps(resume(args.resume, overrides)))
+        print(json.dumps(resume(args.resume, tracking, settings)))
         return 0
     if not args.stage:
         raise ContractError("explicit --stage is required")
@@ -1101,9 +1065,9 @@ def main(argv: list[str] | None = None) -> int:
     config = TrainingConfig.from_dict(
         {
             **config.to_dict(),
+            **settings,
             "stage": args.stage,
-            "device": args.device or config.device,
-            "observability": {**config.observability.to_dict(), **overrides},
+            "observability": {**config.observability.to_dict(), **tracking},
         }
     )
     if args.stage == "supervised":
