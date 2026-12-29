@@ -7,6 +7,8 @@ from torch.utils.data import IterableDataset, get_worker_info
 
 from literature_ai.contracts.errors import ContractError
 from literature_ai.data.dataset import (
+    _bundle_root_for,
+    _child_path,
     dataset_stamp,
     iter_training_views,
     validate_training_views,
@@ -64,12 +66,14 @@ def _view_files(path: Path) -> list[Path]:
 
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     if "files" in payload:
-        return [path / entry["path"] for entry in payload["files"]]
+        bundle_root = _bundle_root_for(path, payload.get("blocks") or payload.get("sources"))
+        return [_child_path(path, entry["path"], "file", bundle_root) for entry in payload["files"]]
     nested = payload.get("blocks") or payload.get("sources")
     if nested:
         files: list[Path] = []
+        bundle_root = _bundle_root_for(path, nested)
         for block in nested:
             name = block.get("name") or block.get("path")
-            files.extend(_view_files(path / name))
+            files.extend(_view_files(_child_path(path, name, "block", bundle_root)))
         return files
     raise ContractError("view manifest lists neither files nor blocks")

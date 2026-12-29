@@ -27,7 +27,12 @@ uv run pytest
 uv run python -m literature_ai.data.validate_views <view-directory>
 ```
 
-`validate_views` checks nested manifests as one dataset, including duplicate decisions, split isolation and record counts. Streaming ingestion validates once, then workers read disjoint files. Call `StreamingTrainingViews.validate()` before starting DataLoader workers.
+`validate_views` checks nested manifests as one dataset, including duplicate decisions, split isolation, nested checksums, portable relative paths and record counts. Manifest-backed shards need a declared row count and SHA-256 of the decompressed JSONL bytes. A declared empty split block is accepted as an artifact; training loaders still reject a required empty split. Streaming ingestion validates once, then workers read disjoint files. Call `StreamingTrainingViews.validate()` before starting DataLoader workers. After transferring a sealed training bundle, revalidate it on the destination machine:
+
+```bash
+cd ml
+uv run python -m literature_ai.data.validate_views /path/to/merged-views
+```
 
 ## Initialize an untrained model
 

@@ -36,6 +36,16 @@ export interface VerifyOptions {
   readonly workers?: number
 }
 
+let datasetReplayPasses = 0
+
+export function resetDatasetReplayPasses(): void {
+  datasetReplayPasses = 0
+}
+
+export function countDatasetReplayPasses(): number {
+  return datasetReplayPasses
+}
+
 /**
  * Deal groups, identical games, rotations and team swaps that appear in more
  * than one split. Stored splits stay authoritative: a conflict is reported,
@@ -129,6 +139,7 @@ export async function verifyDataset(
   if (!Number.isInteger(workers) || workers < 1 || workers > 64) {
     throw new Error('workers must be from 1 to 64')
   }
+  datasetReplayPasses += 1
   // The manifest is written last, so without it generation did not finish.
   if (!existsSync(join(directory, 'manifest.json'))) {
     throw new Error('The dataset has no manifest: it is incomplete')

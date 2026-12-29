@@ -15,6 +15,7 @@ The model architecture belongs in AI.md, which is still an unapproved draft. Thi
 
 - Train a game-specific network from scratch. Do not fine-tune a general-purpose language model.
 - Do not begin large-scale training until the dataset passes its release gates.
+- Training intake consumes a sealed `literature-training-view/3` bundle. Actor inputs stay on the allowlist. Restricted provenance, seeds and hidden hands stay outside those inputs. After transfer, revalidate the portable bundle before training.
 
 ## 2. Stages
 
