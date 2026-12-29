@@ -1,55 +1,257 @@
-:root {
-  --ink: #3d2a1f;
-  --ink-soft: #6d5344;
-  --cream: #f6efe4;
-  --paper: #fff8ee;
-  --wood: #8a5a38;
-  --wood-dark: #5c3a24;
-  --sage: #7d8f6a;
-  --sage-deep: #5d6d4e;
-  --blush: #d9a39a;
-  --lamp: #f0c27a;
-  --team-a: #b85c4a;
-  --team-b: #5f7d62;
-  --shadow: rgba(61, 42, 31, 0.22);
-  --serif: 'Fraunces', Georgia, serif;
-  --sans: 'Nunito', 'Segoe UI', sans-serif;
-  color: var(--ink);
-  background: #2b1d16;
-  font: 16px/1.45 var(--sans);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
+/* Metric-matched fallbacks, so text does not move when the web fonts arrive. */
+@font-face {
+  font-family: 'Literata Fallback';
+  src: local('Georgia');
+  size-adjust: 100%;
 }
 
-* {
+@font-face {
+  font-family: 'Nunito Fallback';
+  src: local('Segoe UI'), local('Roboto'), local('Arial');
+  size-adjust: 100%;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces: a felt table, paper on top of it, and one warm lamp. */
+  --table: light-dark(#dce5dd, #17201c);
+  --felt: light-dark(#cbd8cd, #202c26);
+  --paper: light-dark(#f7faf5, #26332d);
+  --field: light-dark(#fffffd, #1b2621);
+  --line: light-dark(#a9baae, #46594f);
+  --ink: light-dark(#1b2924, #e8eee7);
+  --ink-soft: light-dark(#475850, #a9b9af);
+
+  /* The lamp marks whose move it is. It is never used for anything else. */
+  --lamp: light-dark(#ffdf9e, #57431a);
+  --lamp-ink: light-dark(#3d2a05, #ffe8b8);
+  --lamp-line: light-dark(#a86f0c, #e5b04b);
+
+  --primary: light-dark(#214a3b, #cfe5d8);
+  --primary-ink: light-dark(#f6faf5, #14201a);
+  --danger: light-dark(#9c2018, #ffb3a8);
+
+  --card: light-dark(#fffefb, #f1efe7);
+  --card-ink: #1b2924;
+  --card-red: #b0261d;
+  --suit-red: light-dark(#a3231b, #ff9d90);
+
+  --team-a: light-dark(#235d8e, #8dc1ec);
+  --team-b: light-dark(#a04a1f, #f2a77f);
+
+  --serif: 'Literata', 'Literata Fallback', Georgia, serif;
+  --sans: 'Nunito', 'Nunito Fallback', system-ui, sans-serif;
+
+  --text-small: 0.875rem;
+  --text-large: 1.25rem;
+  --text-title: 1.625rem;
+  --text-display: clamp(2.5rem, 1.8rem + 3vw, 4rem);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.5rem;
+
+  --radius: 0.75rem;
+  --radius-small: 0.4rem;
+
+  color: var(--ink);
+  background: var(--table);
+  font: 1rem/1.5 var(--sans);
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-html,
-body,
-#root {
+body {
   margin: 0;
-  min-height: 100svh;
+  min-width: 20rem;
 }
 
-body {
-  min-width: 320px;
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+h1,
+h2 {
+  font-family: var(--serif);
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--text-title);
+}
+
+h2 {
+  font-size: var(--text-large);
+}
+
+h3 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+a {
+  color: inherit;
 }
 
 button,
 input {
   font: inherit;
+  color: inherit;
 }
 
-h1,
-h2,
-h3 {
-  font-family: var(--serif);
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Containers that only take focus to keep the keyboard position. */
+[tabindex='-1']:focus-visible {
+  outline: none;
+}
+
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
   font-weight: 700;
-  margin: 0;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
-p {
-  margin: 0;
+@media (hover: hover) {
+  button:hover:not(:disabled),
+  .button:hover {
+    border-color: var(--ink);
+  }
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button-primary:disabled {
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+}
+
+.button-primary:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.button-quiet {
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.25em;
+}
+
+@media (hover: hover) {
+  .button-quiet:hover:not(:disabled) {
+    border-color: transparent;
+    text-decoration-color: currentColor;
+  }
+}
+
+.button-wide {
+  width: 100%;
+}
+
+.button-small {
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-small);
+}
+
+.button-stacked {
+  flex-direction: column;
+}
+
+.button-stacked small {
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+input:not([type='radio'], [type='checkbox'], [type='range']) {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid light-dark(#71857a, #7b9084);
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+input[type='checkbox'],
+input[type='range'] {
+  accent-color: var(--primary);
+}
+
+.panel {
+  padding: var(--space-5);
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--paper);
+}
+
+.soft {
+  color: var(--ink-soft);
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.success {
+  font-weight: 700;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

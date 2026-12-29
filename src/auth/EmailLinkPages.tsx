@@ -5,19 +5,32 @@ import {
 } from '@convex-dev/auth/methods/email-password/react'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { api } from '../../convex/_generated/api'
+import { LoadingPage, NoticePage } from '../components/Page'
 import { passwordErrorMessage } from './emailMessages'
 
 function emailCodeFromLocation(): string | null {
   return new URLSearchParams(window.location.search).get('code')
 }
 
+function HomeLink({
+  label = 'Back to Literature',
+}: {
+  label?: string
+}): ReactNode {
+  return (
+    <a className="button button-primary" href="/">
+      {label}
+    </a>
+  )
+}
+
 export function ValidateEmailPage(): ReactNode {
   const emailCode = emailCodeFromLocation()
   if (emailCode === null) {
     return (
-      <main className="auth-screen">
-        <p>This link is incomplete. Use the link from your email.</p>
-      </main>
+      <NoticePage title="This link is incomplete" action={<HomeLink />}>
+        <p>Open the full link from your email.</p>
+      </NoticePage>
     )
   }
   return <ValidateEmailWithCode emailCode={emailCode} />
@@ -31,19 +44,16 @@ function ValidateEmailWithCode({
   const state = useCompleteSignUpWithEmailPassword(api.auth, { emailCode })
 
   if (state.status === 'loading') {
-    return (
-      <main className="auth-screen">
-        <p>Validating your email…</p>
-      </main>
-    )
+    return <LoadingPage label="Validating your email…" />
   }
   if (state.status === 'complete') {
     return (
-      <main className="auth-screen">
-        <h1>Email validated</h1>
+      <NoticePage
+        title="Email validated"
+        action={<HomeLink label="Continue" />}
+      >
         <p>Your email address is validated and you are signed in.</p>
-        <a href="/">Continue</a>
-      </main>
+      </NoticePage>
     )
   }
 
@@ -72,11 +82,12 @@ function ValidateEmailWithCode({
   }
 
   return (
-    <main className="auth-screen">
-      <h1>Could not validate your email</h1>
+    <NoticePage
+      title="Could not validate your email"
+      action={<HomeLink label="Back to sign in" />}
+    >
       <p role="alert">{message}</p>
-      <a href="/">Back to sign in</a>
-    </main>
+    </NoticePage>
   )
 }
 
@@ -84,9 +95,9 @@ export function ConfirmEmailChangePage(): ReactNode {
   const emailCode = emailCodeFromLocation()
   if (emailCode === null) {
     return (
-      <main className="auth-screen">
-        <p>This link is incomplete. Use the link from your email.</p>
-      </main>
+      <NoticePage title="This link is incomplete" action={<HomeLink />}>
+        <p>Open the full link from your email.</p>
+      </NoticePage>
     )
   }
   return <ConfirmEmailChangeWithCode emailCode={emailCode} />
@@ -100,19 +111,16 @@ function ConfirmEmailChangeWithCode({
   const state = useCompleteChangeEmail(api.auth, { emailCode })
 
   if (state.status === 'loading') {
-    return (
-      <main className="auth-screen">
-        <p>Confirming your new email…</p>
-      </main>
-    )
+    return <LoadingPage label="Confirming your new email…" />
   }
   if (state.status === 'complete') {
     return (
-      <main className="auth-screen">
-        <h1>Email address changed</h1>
+      <NoticePage
+        title="Email address changed"
+        action={<HomeLink label="Continue" />}
+      >
         <p>The new address is now the primary address of your account.</p>
-        <a href="/">Continue</a>
-      </main>
+      </NoticePage>
     )
   }
 
@@ -148,11 +156,12 @@ function ConfirmEmailChangeWithCode({
   }
 
   return (
-    <main className="auth-screen">
-      <h1>Could not change your email</h1>
+    <NoticePage
+      title="Could not change your email"
+      action={<HomeLink label="Back to Literature" />}
+    >
       <p role="alert">{message}</p>
-      <a href="/">Back to Literature</a>
-    </main>
+    </NoticePage>
   )
 }
 
@@ -160,9 +169,9 @@ export function ResetPasswordPage(): ReactNode {
   const emailCode = emailCodeFromLocation()
   if (emailCode === null) {
     return (
-      <main className="auth-screen">
-        <p>This link is incomplete. Use the link from your email.</p>
-      </main>
+      <NoticePage title="This link is incomplete" action={<HomeLink />}>
+        <p>Open the full link from your email.</p>
+      </NoticePage>
     )
   }
   return <ResetPasswordWithCode emailCode={emailCode} />
@@ -178,19 +187,13 @@ function ResetPasswordWithCode({
   const [error, setError] = useState<string | null>(null)
 
   if (state.status === 'loading') {
-    return (
-      <main className="auth-screen">
-        <p>Checking the link…</p>
-      </main>
-    )
+    return <LoadingPage label="Checking the link…" />
   }
   if (state.status === 'complete') {
     return (
-      <main className="auth-screen">
-        <h1>Password reset</h1>
+      <NoticePage title="Password reset" action={<HomeLink label="Continue" />}>
         <p>Your password was changed and you are signed in.</p>
-        <a href="/">Continue</a>
-      </main>
+      </NoticePage>
     )
   }
   if (state.status === 'error') {
@@ -212,11 +215,12 @@ function ResetPasswordWithCode({
         state.userError satisfies never
     }
     return (
-      <main className="auth-screen">
-        <h1>Could not reset your password</h1>
+      <NoticePage
+        title="Could not reset your password"
+        action={<HomeLink label="Back to sign in" />}
+      >
         <p role="alert">{message}</p>
-        <a href="/">Back to sign in</a>
-      </main>
+      </NoticePage>
     )
   }
 
@@ -251,9 +255,8 @@ function ResetPasswordWithCode({
   }
 
   return (
-    <main className="auth-screen">
-      <h1>Choose a new password</h1>
-      <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
+    <NoticePage title="Choose a new password">
+      <form className="form" onSubmit={(event) => void onSubmit(event)}>
         <label>
           New password
           <input
@@ -265,11 +268,15 @@ function ResetPasswordWithCode({
             disabled={pending}
           />
         </label>
-        {error !== null && <p role="alert">{error}</p>}
-        <button type="submit" disabled={pending}>
+        {error !== null && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="button-primary" disabled={pending}>
           {pending ? 'Resetting…' : 'Reset password and sign in'}
         </button>
       </form>
-    </main>
+    </NoticePage>
   )
 }

@@ -1,9 +1,9 @@
 # Literature — Dataset Specification
 
-**Version:** 0.11 (Phase 6 distributed generation release gate)  
-**Date:** 2026-12-28  
+**Version:** 0.12 (Phase 6 distributed generation release gate)  
+**Date:** 2026-12-29  
 **Status:** `literature-dataset/2` remains the canonical simulator dataset. Training consumes `literature-training-view/3`. Python schema version 1 and view `/2` are retired. Independent corpora can be verified, merged by portable manifest, and exported as a self-contained training bundle. Production generation still needs owner approval before the one-million-record corpus is written.  
-**Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING_sam.md](TRAINING_sam.md), [AI.md](AI.md) (unapproved draft)
+**Related:** [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [TRAINING.md](TRAINING.md), [AI.md](AI.md) (unapproved draft)
 
 ## 1. How to read this document
 
@@ -28,7 +28,7 @@ Produce a reproducible synthetic gameplay dataset for:
 - Tactical curricula and held-out tactical evaluation.
 - Value estimation from recorded outcomes.
 
-The dataset does not replace on-policy rollouts. Reinforcement learning collects its own trajectories; see [TRAINING_sam.md](TRAINING_sam.md).
+The dataset does not replace on-policy rollouts. Reinforcement learning collects its own trajectories; see [TRAINING.md](TRAINING.md).
 
 Human gameplay is **Deferred** until consent, retention and deletion policies exist.
 
@@ -166,36 +166,36 @@ Neural belief predictions are not stored as dataset inputs. **Approved.** If kep
 
 ### 4.6 `games`
 
-| Field         | Content                                                                                |
-| ------------- | -------------------------------------------------------------------------------------- |
-| `dealGroupId` | Split group; see section 9                                                             |
-| `split`       | `train`, `validation`, `test` or `tactical_holdout`                                    |
-| `provenance`  | `natural`, `authored_deal`, `branch` or `scripted`; see section 7                      |
-| `tags`        | Scenario and coverage tags                                                             |
-| `roster`      | Policy and difficulty for each seat                                                    |
-| `scoreEvents` | Raw events: `eventIndex`, `setId`, winning team, declaring seat and outcome            |
-| `termination` | `finished` or `truncated`                                                              |
-| `truncation`  | Null, or the reason and transition count                                               |
-| `winner`      | Winning team, or null when truncated                                                   |
-| `scoresAtEnd` | Score when the game stopped. It is a final score only when `termination` is `finished` |
-| `finalHands`  | Revealed hands for finished games, or null                                             |
+| Field         | Content                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------- |
+| `dealGroupId` | Split group; see section 9                                                              |
+| `split`       | `train`, `validation`, `test` or `tactical_holdout`                                     |
+| `provenance`  | `natural`, `authored_deal`, `branch` or `scripted`; see section 7                       |
+| `tags`        | Scenario and coverage tags                                                              |
+| `roster`      | Policy, difficulty, information regime, memory configuration and capacity for each seat |
+| `scoreEvents` | Raw events: `eventIndex`, `setId`, winning team, declaring seat and outcome             |
+| `termination` | `finished` or `truncated`                                                               |
+| `truncation`  | Null, or the reason and transition count                                                |
+| `winner`      | Winning team, or null when truncated                                                    |
+| `scoresAtEnd` | Score when the game stopped. It is a final score only when `termination` is `finished`  |
+| `finalHands`  | Revealed hands for finished games, or null                                              |
 
 Rewards are not stored. Training computes them from `scoreEvents` and `termination`. **Approved.**
 
 ### 4.7 `replays`
 
-| Field       | Content                                                                                                    |
-| ----------- | ---------------------------------------------------------------------------------------------------------- |
-| `versions`  | Engine commit and source hash, ruleset fields, generator, stream and Node versions                         |
-| `seeds`     | Corpus, deal index, game index and stream version. Never the master seed                                   |
-| `init`      | Seats, start time and the random words consumed                                                            |
-| `steps`     | Full command, logical time, random words consumed, trigger (`player` or `deadline`) and action probability |
-| `turns`     | In each step: what became of the turns of the other seats in the acting group. Waits have a time           |
-| expiry      | In each deadline step: `expiryCause` and `automaticResult`; see section 6                                  |
-| origin      | `dealGroupId`, `provenance`, `tags` and `roster`, as in `games`, so that every table can be rebuilt        |
-| `finalHash` | SHA-256 of the canonical final engine state                                                                |
-| status      | `termination` and `truncation`, as in `games`                                                              |
-| `parent`    | For branches: parent game and the step at which it diverges                                                |
+| Field       | Content                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `versions`  | Engine commit and source hash, ruleset fields, generator, stream, memory, belief provider and Node versions                                                   |
+| `seeds`     | Corpus, deal index, game index and stream version. Never the master seed                                                                                      |
+| `init`      | Seats, start time and the random words consumed                                                                                                               |
+| `steps`     | Full command, logical time, random words consumed, trigger (`player` or `deadline`), action probability and the acting seat's retained memory (`actorMemory`) |
+| `turns`     | In each step: what became of the turns of the other seats in the acting group. Waits have a time, a probability and the seat's retained memory                |
+| expiry      | In each deadline step: `expiryCause` and `automaticResult`; see section 6                                                                                     |
+| origin      | `dealGroupId`, `provenance`, `tags` and `roster`, as in `games`, so that every table can be rebuilt                                                           |
+| `finalHash` | SHA-256 of the canonical final engine state                                                                                                                   |
+| status      | `termination` and `truncation`, as in `games`                                                                                                                 |
+| `parent`    | Always null in `/2`. Branch lineage is recorded in the restricted `literature-tactical/1` sidecar                                                             |
 
 Record both ruleset fields: the current engine reports ID `literature-6p-v1.1` with version `1.2`.
 
@@ -269,6 +269,7 @@ A turn that overran is stored as `SUPERSEDED` when another seat acted in time, b
 | `branch`        | A recorded game continued from a different action               | No, pending evaluation     | Curriculum experiments only     |
 | `scripted`      | One or more seats followed a script                             | No, pending evaluation     | Never, for privileged decisions |
 
+- `generate` and `corpus` produce natural games only. Authored deals, branches, scripts and the holdout come from the library in `packages/simulator/src/scenarios`.
 - Natural games include random, heuristic and mixed-strength rosters.
 - Targeted data is not permanently excluded from ownership training. Admitting it requires a calibration comparison on natural held-out games; see [DATASET_EVALS.md](DATASET_EVALS.md).
 - A natural game may carry tactical tags found by mining. The game stays in the natural distribution, but a subset chosen by a tag that reads hidden state does not.
@@ -298,9 +299,9 @@ Tactical estimates are stored in a restricted `literature-tactical/1` sidecar, n
 - Independently generated production corpora are combined with `corpus-merge` or `merge-views`. Merge verifies each source, keeps the original split assignments, and rejects duplicate games, duplicate decisions, identical deals, rotated deals and team-swapped deals. Related scenario games that share a `dealGroupId` stay together. Original corpora are not modified.
 - Ratio: 80% train, 10% validation, 10% test. **Default.**
 - A game's split is a hash of its group ID and a fixed salt, so adding games never moves existing ones.
-- The tactical holdout uses its own seed namespace and authored deals. It is never used for training, tuning or threshold selection. Deal fingerprints, normalised for seat rotation, are checked against every other split.
+- The tactical holdout uses its own seed namespace, `tactical-holdout`, and authored deals. It is never used for training, tuning or threshold selection. Deal fingerprints, normalised for seat rotation, are checked against every other split.
 - The split of each game is stored in `games` only, and the salt only in the restricted manifest.
-- Held-out policies used for evaluation are listed in the manifest.
+- Held-out policies used for evaluation must be listed in the manifest. The generator does not write this list yet.
 
 ## 10. Truncated games
 
@@ -353,7 +354,12 @@ Measured in Phase 3 on 400 games of the default heuristic mix, averaging 158 tra
 
 At these rates 100,000 games need about 4.6 GB of random play or 3.3 GB of the heuristic mix. The legal action lists make up most of `actor_inputs`.
 
-Each release has a public manifest (schema version, engine commit, ruleset fields, generator version, configuration hash, statistics, checksums, validation report) and a restricted manifest (master seed, stream versions, policy list and split salt).
+Each dataset has two manifests:
+
+- The public `manifest.json` has the schema version, version identifiers (engine commit, ruleset, generator, memory and others), the configuration without split salt and roster mix, the configuration hash, statistics and file checksums.
+- `restricted/manifest.json` has the master seed, stream version, policy list and full configuration.
+
+A release must also include a validation report in the public manifest. The generator does not write one yet; `replay` and `corpus-verify` print their results instead.
 
 Generated data is never committed to Git. `/datasets/` and `/literature-production/` are ignored. Prefer an output directory outside the repository and outside OneDrive.
 
@@ -393,12 +399,97 @@ The previous 1,000-game pilot remains readable as `literature-dataset/2`. Its or
 - The tactical holdout shares no deal group or fingerprint with training data.
 - All release gates pass before training starts.
 
-## 13. Training compatibility
+## 13. Training contract
 
-**Approved simulator contract.** The seven `literature-dataset/2` tables are canonical. Histories stay in `public_events` and `seat_events`. Each decision stores retained indices, not a repeated complete history.
+**Approved** on 2026-12-28. This section is the training-side interface to the dataset. The seven `literature-dataset/2` tables stay canonical, and the training view is an adapter over them, not a replacement. Do not introduce a second competing dataset.
 
-**Approved adapter.** `literature-training-view/3` reconstructs actor inputs, targets and decision metadata from those tables. Metadata stays outside the actor input. It preserves remaining time, private events, partial-memory snapshots, deal groups, truncation and holdout exclusion.
+### 13.1 Intake
 
-**Approved intake.** [DATASET_CONTRACT.md](DATASET_CONTRACT.md) now requires `literature-training-view/3`. Training consumes ego-relative actor inputs. Splits isolate `dealGroupId`. Truncated outcomes stay `censored`. A silent conversion from `/2` to Python schema version 1 or view `/2` remains refused.
+Training consumes `literature-training-view/3`, which the TypeScript adapter reconstructs from the tables. The view preserves remaining time, private events, partial-memory snapshots, deal groups, truncation and holdout exclusion.
 
-Imitation eligibility is contract `literature-imitation-eligibility/1`. Approved policy IDs are the current `heuristic-balanced/1`, `heuristic-cautious/1` and `heuristic-bold/1` identifiers, including the settings hash. An older `/3` export whose stored eligibility disagrees with this contract is rejected. Re-export it from the canonical `/2` tables. The records are not silently reinterpreted.
+- Python does not rebuild actor inputs, public projection or memory. It loads the exported view.
+- Python schema version 1 and `literature-training-view/2` are retired and not accepted. Silent conversion from `/2` tables to version 1 is refused.
+- A sealed training bundle can be validated without the original canonical corpora.
+
+### 13.2 Training view
+
+| Field                      | Meaning                                                                                                               |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion`            | `literature-training-view/3`                                                                                          |
+| `datasetSchema`            | `literature-dataset/2`                                                                                                |
+| `gameId`                   | Complete-game identifier                                                                                              |
+| `dealGroupId`              | Split group; required                                                                                                 |
+| `split`                    | `train`, `validation` or `test`; `tactical_holdout` is rejected                                                       |
+| `decisionId`               | Opaque join key                                                                                                       |
+| `input`                    | Ego-relative actor input                                                                                              |
+| `targets`                  | Separate supervision object                                                                                           |
+| `metadata`                 | `policyId`, `decisionSource`, `disposition`, `informationRegime` and `eligibility` for ownership, imitation and value |
+| `provenance`               | How the game was produced; see section 7                                                                              |
+| `termination`, `truncated` | Whether the game finished or was truncated                                                                            |
+
+Everything outside `input` is kept from the actor and is not a model feature.
+
+**Actor input.** The allowlisted fields are `difficulty`, `remainingMs`, `ownHand`, `legalActions`, `table`, `history`, `privateHistory` and `pacing`. Seats are relative: 0 is the acting seat. Absolute seat identifiers and privileged keys are rejected. Private history may contain `initial_hand`, `own_ballot` and `own_declaration`. Public history uses the simulator event kinds. Each history entry has the event, `eventsAgo`, `msAgo`, `missingLater`, `cardCountChanges`, and optionally `requestsAgo` and `context`. `missingLater` and an omitted `requestsAgo` are preserved.
+
+**Targets.**
+
+| Field               | Meaning                                        |
+| ------------------- | ---------------------------------------------- |
+| `action`            | Ego-relative action, or null for a wait        |
+| `actionProbability` | Recorded behaviour probability, or null        |
+| `owners`            | Relative owner per card, or null once resolved |
+| `unknownMask`       | Unresolved cards outside the actor's own hand  |
+| `outcome`           | `win`, `loss` or `censored`                    |
+| `gameId`            | Join key, repeated from the view               |
+
+A truncated game is included for ownership labels. Its outcome is `censored`, not a loss, a draw or zero. Value targets use finished games only, so a censored outcome is never value-eligible.
+
+### 13.3 Imitation eligibility
+
+Contract `literature-imitation-eligibility/1`. The approved policy IDs include the settings hash:
+
+- `heuristic-balanced/1/4c55be1d`
+- `heuristic-cautious/1/3538c124`
+- `heuristic-bold/1/339f62ef`
+
+A matching name with a different hash is not approved. `heuristic-basic` remains conditional and is not imitation-eligible. Random actions, random fallbacks, privileged actions and forced single-legal-action decisions are never default imitation demonstrations.
+
+The generator does not record a separate per-decision fallback flag, and heuristic policies do not fall back to random play. Eligibility therefore uses the recorded policy ID, disposition, legal-action count and provenance. A `decisionSource` of `random` is never imitation-eligible.
+
+Python recomputes eligibility and rejects conflicting metadata. An older `/3` export whose stored flags disagree with this contract, such as one that marked forced actions as eligible, must be exported again from the `/2` tables. Its records are not silently reinterpreted.
+
+### 13.4 Splits and validation
+
+Training and validation are partitioned by `dealGroupId`.
+
+- A deal group or a `gameId` cannot appear in more than one split. A missing `dealGroupId` is rejected.
+- External validation files and split manifests are supported. Overlap is rejected.
+- TypeScript verification also rejects rotational and team-swapped copies that cross splits, including across blocks and corpus directories.
+- Python validates nested view manifests as one dataset. It rejects duplicate decisions, duplicate games across blocks, split conflicts, missing files, cyclic references, wrong nested checksums and wrong record counts.
+- Manifest-backed production shards must declare a row count and a 64-character SHA-256 of the decompressed JSONL bytes. Standalone JSONL remains available for development and is not treated as a manifest-verified production shard.
+- A declared empty split block is valid when its manifest, schema and zero count agree. Training entry points still reject a required empty split.
+- Imitation training consumes only the stored `train` split. Validation records are used only for validation. Test records are not used for training, tuning or checkpoint selection.
+
+After moving a bundle, validate it with `python -m literature_ai.data.validate_views <view-directory>`. The validator resolves portable relative paths from the manifest that names them and rejects absolute machine-specific paths. When `restricted-provenance.json` is present, it also checks the provenance contract, the represented games and the integrity binding.
+
+### 13.5 Why schema version 1 was retired
+
+Version 1 could not carry the following without loss. Any future adapter must report what it cannot carry. It must not drop private events or decision times silently, and must not add an identifier or a restricted field to fill a gap.
+
+| Topic             | `literature-dataset/2`                            | Python schema version 1                              |
+| ----------------- | ------------------------------------------------- | ---------------------------------------------------- |
+| Structure         | Seven normalized tables                           | One JSONL example per decision                       |
+| Observation       | Ego-relative actor input                          | Engine `PlayerObservation`                           |
+| Decision IDs      | Opaque `decisionId`                               | `observationIndex`                                   |
+| Public events     | `kind`-tagged rows                                | `eventType` history                                  |
+| Private events    | `own_ballot`, `own_declaration`                   | Event types rejected                                 |
+| Memory            | `retainedEvents`, `retainedSeatEvents`            | Full supplied history                                |
+| Partial memory    | `missingLater`, omitted `requestsAgo`             | No equivalent                                        |
+| Timing            | `remainingMs`, `msAgo`                            | Optional `nowMs` only                                |
+| Legal actions     | Ego-relative mask                                 | Candidate list                                       |
+| Ownership targets | `owners`, `unknownMask`                           | `trueOwners`, `unknownOwnerMask`, a different mask   |
+| Outcomes          | `win`, `loss` or `censored`                       | No truncation field                                  |
+| Provenance        | Roster, rating, `memoryConfigId`, memory versions | Integer difficulty                                   |
+| Splits            | `dealGroupId`, `tactical_holdout`                 | Optional `dealGroupId`, default `gameId`, no holdout |
+
+Card and seat identifiers were compatible.

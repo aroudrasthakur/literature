@@ -6,10 +6,31 @@ import { passwordErrorMessage, retryMessage } from './emailMessages'
 
 export function AccountSettings(): ReactNode {
   return (
-    <section className="account-settings">
+    <section className="account" id="account" aria-label="Account">
       <ChangePasswordForm />
       <ChangeEmailForm />
     </section>
+  )
+}
+
+function FormResult({
+  error,
+  success,
+}: {
+  error: string | null
+  success: string | null
+}): ReactNode {
+  if (error !== null) {
+    return (
+      <p className="error" role="alert">
+        {error}
+      </p>
+    )
+  }
+  return success === null ? null : (
+    <p className="success" role="status">
+      {success}
+    </p>
   )
 }
 
@@ -19,11 +40,13 @@ function ChangePasswordForm(): ReactNode {
   const [newPassword, setNewPassword] = useState('')
   const [signOutOtherSessions, setSignOutOtherSessions] = useState(false)
   const [pending, setPending] = useState(false)
-  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    setMessage(null)
+    setError(null)
+    setSuccess(null)
     setPending(true)
     try {
       const result = await changePassword({
@@ -34,32 +57,32 @@ function ChangePasswordForm(): ReactNode {
       if (result.success) {
         setCurrentPassword('')
         setNewPassword('')
-        setMessage('Your password was changed.')
+        setSuccess('Your password was changed.')
         return
       }
       switch (result.userError.error) {
         case 'NOT_LOGGED_IN':
-          setMessage('You are not signed in.')
+          setError('You are not signed in.')
           return
         case 'INVALID_CREDENTIALS':
-          setMessage('The current password is incorrect.')
+          setError('The current password is incorrect.')
           return
         case 'RATE_LIMITED':
-          setMessage(retryMessage(result.userError.retryAfterMs))
+          setError(retryMessage(result.userError.retryAfterMs))
           return
         case 'PASSWORD_TOO_SHORT':
         case 'PASSWORD_TOO_LONG':
         case 'PASSWORD_HAS_SURROUNDING_WHITESPACE':
         case 'PASSWORD_TOO_COMMON':
-          setMessage(passwordErrorMessage(result.userError))
+          setError(passwordErrorMessage(result.userError))
           return
         default:
           result.userError satisfies never
-          setMessage('Something went wrong. Please try again.')
+          setError('Something went wrong. Please try again.')
       }
     } catch (error) {
       console.error('Change password failed:', error)
-      setMessage(
+      setError(
         error instanceof Error && error.message.includes('No password stored')
           ? 'This account does not use a password.'
           : 'Something went wrong. Please try again.',
@@ -70,8 +93,8 @@ function ChangePasswordForm(): ReactNode {
   }
 
   return (
-    <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
-      <h2>Change password</h2>
+    <form className="form" onSubmit={(event) => void onSubmit(event)}>
+      <h3>Change password</h3>
       <label>
         Current password
         <input
@@ -94,7 +117,7 @@ function ChangePasswordForm(): ReactNode {
           disabled={pending}
         />
       </label>
-      <label className="auth-checkbox">
+      <label className="checkbox">
         <input
           type="checkbox"
           checked={signOutOtherSessions}
@@ -103,7 +126,7 @@ function ChangePasswordForm(): ReactNode {
         />
         Sign out of all other devices
       </label>
-      {message !== null && <p role="alert">{message}</p>}
+      <FormResult error={error} success={success} />
       <button type="submit" disabled={pending}>
         {pending ? 'Changing…' : 'Change password'}
       </button>
@@ -115,55 +138,57 @@ function ChangeEmailForm(): ReactNode {
   const { startChangeEmail, pending } = useStartChangeEmail(api.auth)
   const [newEmail, setNewEmail] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
-  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    setMessage(null)
+    setError(null)
+    setSuccess(null)
     const result = await startChangeEmail({
       newEmail,
       currentPassword,
     })
     if (result.success) {
-      setMessage(
+      setSuccess(
         `We sent a link to ${newEmail}. Open it in this browser to confirm the change.`,
       )
       return
     }
     switch (result.userError.error) {
       case 'NOT_LOGGED_IN':
-        setMessage('You are not signed in.')
+        setError('You are not signed in.')
         return
       case 'INVALID_CREDENTIALS':
-        setMessage('The current password is incorrect.')
+        setError('The current password is incorrect.')
         return
       case 'INVALID_EMAIL':
-        setMessage("That email address doesn't look valid.")
+        setError("That email address doesn't look valid.")
         return
       case 'EMAIL_TAKEN':
-        setMessage('An account already exists with that email address.')
+        setError('An account already exists with that email address.')
         return
       case 'RATE_LIMITED':
-        setMessage(retryMessage(result.userError.retryAfterMs))
+        setError(retryMessage(result.userError.retryAfterMs))
         return
       case 'PASSWORD_TOO_SHORT':
       case 'PASSWORD_TOO_LONG':
       case 'PASSWORD_HAS_SURROUNDING_WHITESPACE':
-        setMessage(passwordErrorMessage(result.userError))
+        setError(passwordErrorMessage(result.userError))
         return
       case 'OTHER_ERROR':
         console.error('Change email failed:', result.userError.cause)
-        setMessage('Something went wrong. Please try again.')
+        setError('Something went wrong. Please try again.')
         return
       default:
         result.userError satisfies never
-        setMessage('Something went wrong. Please try again.')
+        setError('Something went wrong. Please try again.')
     }
   }
 
   return (
-    <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
-      <h2>Change email</h2>
+    <form className="form" onSubmit={(event) => void onSubmit(event)}>
+      <h3>Change email</h3>
       <label>
         New email
         <input
@@ -186,7 +211,7 @@ function ChangeEmailForm(): ReactNode {
           disabled={pending}
         />
       </label>
-      {message !== null && <p role="alert">{message}</p>}
+      <FormResult error={error} success={success} />
       <button type="submit" disabled={pending}>
         {pending ? 'Sending…' : 'Send confirmation link'}
       </button>

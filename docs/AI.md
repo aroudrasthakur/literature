@@ -8,7 +8,9 @@
 **Revision date:** 2026-12-26  
 **Repository path:** `docs/AI.md`  
 **Ruleset:** `literature-6p-v1.1`  
-**Related specifications:** [RULES.md](RULES.md), [GAME_ENGINE.md](GAME_ENGINE.md), [GAME_FLOWS.md](GAME_FLOWS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CONVEX.md](CONVEX.md), [APP.md](APP.md), [ROADMAP.md](ROADMAP.md)
+**Related specifications:** [RULES.md](RULES.md), [GAME_ENGINE.md](GAME_ENGINE.md), [GAME_FLOWS.md](GAME_FLOWS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CONVEX.md](CONVEX.md)
+
+This draft describes a proposed design, not the current code. For what exists today, see [AI_IMPLEMENTATION.md](AI_IMPLEMENTATION.md) (untrained model and training code), [DATA_GENERATOR.md](DATA_GENERATOR.md) (simulator, heuristic agents and memory) and [CONVEX.md](CONVEX.md) (multiplayer and heuristic bots).
 
 ## 1. Purpose
 
@@ -1162,6 +1164,8 @@ Requests contain game ID, authenticated AI seat identity, authorized observation
 | Backend deployment               | Convex Cloud                                      |
 | Inference deployment             | Decision deferred until runtime benchmarking      |
 
+The repository does not currently use React Router, Tailwind CSS, Motion, Zustand, Polars, Parquet, DVC, ONNX or Playwright.
+
 Do not add dependencies before their implementation milestone. Preserve the project's existing JavaScript package manager and workspace conventions.
 
 ## 17. Proposed repository structure
@@ -1220,19 +1224,17 @@ literature/
 │   │   └── inference/
 │   └── tests/
 ├── docs/
-│   ├── APP.md
 │   ├── ARCHITECTURE.md
 │   ├── RULES.md
 │   ├── GAME_ENGINE.md
 │   ├── GAME_FLOWS.md
 │   ├── CONVEX.md
-│   ├── AI.md
-│   └── ROADMAP.md
+│   └── AI.md
 ├── AGENTS.md
 └── README.md
 ```
 
-This is a proposed layout, not a request to restructure the repository now. Keep large artifacts, logs, raw private datasets, virtual environments and local secrets out of Git. Commit schemas, configurations, small fixtures, reproducible evaluation code and artifact manifests.
+This is a proposed layout, not a request to restructure the repository now. The actual layouts are in [CONVEX.md](CONVEX.md), [DATA_GENERATOR.md](DATA_GENERATOR.md) and [ml/README.md](../ml/README.md). Keep large artifacts, logs, raw private datasets, virtual environments and local secrets out of Git. Commit schemas, configurations, small fixtures, reproducible evaluation code and artifact manifests.
 
 ## 18. Testing and acceptance criteria
 
@@ -1280,6 +1282,8 @@ CI runs fast deterministic fixtures and CPU smoke tests. Long training and tourn
 | 12   | Performance evaluator                                               | Validated decision-quality scores and uncertainty reporting                                                    |
 | 13   | Actor export and inference integration                              | Runtime parity, latency and security acceptance                                                                |
 | 14   | Mixed human/AI evaluation                                           | Test human cooperation, balance and production robustness                                                      |
+
+Code exists for steps 1 to 6, and for the symbolic deduction, ownership model and strategic features of step 7. An untrained Transformer actor and MAPPO code exist for step 9. No model has been trained, so no exit criterion that depends on learning or playing strength has been met. Steps 8 and 11 to 14 have not started.
 
 Do not implement the full ML stack before the game engine and simulator are verified.
 

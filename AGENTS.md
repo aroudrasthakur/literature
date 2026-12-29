@@ -1,13 +1,13 @@
 ## Project Overview
 
-Literature is an original online multiplayer card game application that will support human players, AI agents, private multiplayer rooms, and future player accounts.
+Literature is an original online multiplayer card game application that supports human players, heuristic bots, private multiplayer rooms, and player accounts. Trained AI agents are planned.
 
 ## Architecture
 
 - React and TypeScript provide the frontend.
 - Convex is the authoritative application backend and database.
 - Game logic lives in the independent, deterministic `@literature/game-engine` package.
-- The machine learning pipeline will be developed separately.
+- The machine learning pipeline is developed separately in `ml/`.
 - Do not introduce additional backend frameworks without explicit approval.
 
 ## Development Standards

@@ -1,17 +1,192 @@
-# Literature: Model Training Design
+# Literature — Model Training
+
+This document has two parts with different status:
+
+| Part                                                  | Status                                                                                          |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [Part 1: Data use](#part-1-data-use-in-training)      | Data-use decisions are approved. Model and training choices remain proposals. Dated 2026-12-26. |
+| [Part 2: Draft design](#part-2-draft-training-design) | **AI-generated draft, not reviewed or approved.** Sections are numbered D1 to D18.              |
+
+Training has not started. What the code does today is in [AI_IMPLEMENTATION.md](AI_IMPLEMENTATION.md) and [ml/README.md](../ml/README.md).
+
+**Related:** [DATASET.md](DATASET.md), [DATA_GENERATOR.md](DATA_GENERATOR.md), [DATASET_EVALS.md](DATASET_EVALS.md), [AI.md](AI.md) (unapproved draft)
+
+### Where the parts differ
+
+Items marked **Approved** in Part 1 or in [DATASET.md](DATASET.md) take precedence over the draft. Apart from its section numbers, the draft text is unchanged, so these differences remain in it:
+
+| Topic           | Part 1 and DATASET.md                                                            | Draft                                                                              |
+| --------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Split unit      | `dealGroupId`                                                                    | Game or seed group (D6.4)                                                          |
+| Data format     | Gzip-compressed JSONL. Parquet is **Deferred**                                   | JSONL and Parquet (D2)                                                             |
+| Memory          | One TypeScript implementation. Training consumes the retained evidence it stored | Several new memory realizations of the same history for belief training (D6.5)     |
+| Supervised rows | One row per policy decision                                                      | Rows for all relevant observed states, including nonacting seats, if useful (D6.3) |
+
+## Part 1: Data use in training
+
+The labels **Approved**, **Default**, **Proposed** and **Deferred** are defined in [DATASET.md](DATASET.md) section 1.
+
+### 1. Objective
+
+Train an agent that plays Literature competitively under imperfect information and configurable memory. Winning is the primary objective.
+
+The model architecture belongs in AI.md, which is still an unapproved draft. This part covers how training uses data. It does not approve an architecture. The untrained model that exists in `ml/` is described in [AI_IMPLEMENTATION.md](AI_IMPLEMENTATION.md).
+
+- Train a game-specific network from scratch. Do not fine-tune a general-purpose language model.
+- Do not begin large-scale training until the dataset passes its release gates.
+- Training intake consumes a sealed `literature-training-view/3` bundle. Actor inputs stay on the allowlist. Restricted provenance, seeds and hidden hands stay outside those inputs. After transfer, revalidate the portable bundle before training.
+
+### 2. Stages
+
+| Stage | Work                              | Data                                          | Status                                                                  |
+| ----- | --------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
+| 1     | Dataset generation                | [DATA_GENERATOR.md](DATA_GENERATOR.md)        | Implemented through Phase 6; production generation needs owner approval |
+| 2     | Ownership pretraining             | Natural, non-privileged games                 | **Proposed**                                                            |
+| 3     | Imitation of approved policies    | Approved policies' `ACT` decisions            | **Proposed**                                                            |
+| 4     | Reinforcement learning with MAPPO | Fresh on-policy rollouts                      | **Deferred**                                                            |
+| 5     | Tactical curriculum               | Targeted scenarios, as controlled experiments | **Deferred**                                                            |
+
+Offline data cannot stand in for on-policy rollouts. Actions recorded from another policy have the wrong probabilities for PPO updates.
+
+### 3. Reading data
+
+**Approved.**
+
+- Load actor features only through the allowlisted loader in [DATASET.md](DATASET.md) section 5.
+- A Python loader must pass the same fixtures as the TypeScript reference loader.
+- Keep targets in a separate object that the actor's forward pass cannot receive.
+- A centralized critic may read restricted tables through its own loader. It must share no feature-building code path that could route hidden data to the actor.
+- Do not reimplement the engine, public projection or memory in Python.
+
+### 4. Data selection
+
+#### 4.1 Ownership prediction
+
+**Approved.** Start from natural games with authorized policies only: random, heuristic and mixed-strength rosters.
+
+- Compute loss only where `unknownMask` is true. Report accuracy on unknown cards separately, so known cards do not inflate it.
+- Truncated games are included, because their pre-action labels are valid.
+- Long games supply more decisions. Weight or cap decisions per game, and report which was used.
+- What players do is evidence about what they hold, so a model learns the habits of the policies in its data. Report results by policy type and on held-out policies.
+
+Targeted data may be added later if a separate evaluation shows that calibration on natural held-out games does not worsen. It is not permanently excluded.
+
+#### 4.2 Imitation
+
+**Approved.** Use decisions only when all of these hold:
+
+- The policy is on an approved list, with recorded strength against fixed baselines.
+- `informationRegime` is `authorized`.
+- `disposition` is `ACT`. `WAIT` is excluded initially and kept for later work.
+
+Random actions and privileged scripted actions are never expert demonstrations. Forced decisions with one legal action are excluded from default imitation and kept for ownership and value use. Imitation training reads only the stored training split. Validation is used only for validation. Test records stay unused until a held-out evaluation.
+
+An action chosen with full memory is not a demonstration for a low-memory agent. Pair each action only with the retained evidence that produced it.
+
+#### 4.3 Value estimation
+
+- Values describe the policies that generated the data, not optimal play. Record which policies they represent.
+- Use outcome targets only from finished games.
+- Dropping truncated games removes long, cautious play from the sample and can bias values. Report the truncated share by policy type beside every value result.
+
+#### 4.4 Tactical data
+
+- Targeted scenarios, authored deals and branches support curricula and controlled experiments.
+- Keep `actual_state` rollout results out of training targets for decisions. They reflect cards the player could not see.
+- The tactical holdout is never used for training, tuning or threshold selection.
+- The training loader refuses `tactical_holdout` and never joins `literature-tactical/1` rows into actor inputs.
+- Experimental, unsupported, inconclusive and `actual_state` tactical rows are not policy targets.
+
+### 5. Memory and difficulty
+
+**Approved.** One TypeScript memory implementation produces retained evidence, and training consumes it. Phase 4 stores those snapshots in `literature-dataset/2`. The generator is `0.6.0`, memory `symbolic-v1.1` and belief provider `symbolic/1.1`. A versioned adapter reconstructs `literature-training-view/3` from those tables. Training consumes those ego-relative actor inputs. Python schema version 1 is retired. Silent conversion to version 1 is refused. Python does not reimplement projection or memory.
+
+- V1 uses symbolic beliefs to bootstrap generation. V2 will use neural beliefs, as AI.md intends. V1 does not limit the final design.
+- Record the memory configuration and provider version for every dataset and checkpoint.
+- Moving to V2 changes what is forgotten. Retrain and re-evaluate. Do not mix V1 and V2 behaviour under one difficulty label.
+- For reinforcement learning, reuse the exact retained evidence from the rollout when computing PPO ratios. Never resample forgetting.
+- Difficulty 100 keeps all authorized evidence. It does not reveal hidden cards or imply perfect play.
+- Difficulty is a setting. Playing strength is measured separately.
+- Victories against `random-legal` are not evidence of optimal or human-level play.
+- Lower-rating truncation and difficulty-strength calibration remain outstanding. They must be resolved or explicitly qualified before production mixed-difficulty generation.
+
+### 6. Rewards
+
+**Approved:** rewards are configuration, computed at training time from raw score events and the termination record. The dataset stores none.
+
+Starting candidate, subject to AI.md (**Default**):
+
+| Event                       | Reward |
+| --------------------------- | -----: |
+| Team wins                   |   +100 |
+| Team loses                  |   -100 |
+| Team is awarded a set       |     +5 |
+| Opponents are awarded a set |     -5 |
+
+- Compare terminal-only, terminal plus set, and bounded shaping.
+- Do not add an unconditional penalty for incorrect declarations. The set award already carries the cost, and a sacrifice may be sound.
+- Do not reward collecting cards or declaring for its own sake.
+- A truncated game has no terminal reward. It is not a loss, a draw or zero. Mark its return as censored, then exclude it or bootstrap from a value estimate, and report which.
+- Hash the reward configuration into the experiment record.
+
+### 7. Self-play
+
+**Deferred.** The intended order is: initialize the shared policy, play baselines, add self-play, keep a pool of past checkpoints, vary teammates and opponents, collect fresh rollouts, update, and evaluate against held-out opponents.
+
+All six seats may share weights but need independent observations and memory. During play the actor runs without the critic or any hidden state.
+
+### 8. Evaluation
+
+Report with game-level confidence intervals, paired deals and rotated seats:
+
+- Win rate and set difference against fixed baselines and held-out policies.
+- Ownership log loss, Brier score and calibration on unknown cards.
+- Request success and declaration accuracy.
+- Tactical results, split by positive, negative and ambiguous cases.
+- Results by difficulty, with retention and strength reported separately.
+- Illegal action rate and inference latency.
+
+Evaluate tactics by outcome estimates. Do not count a sacrifice as a success because it happened, or an action as correct because it worked in one hidden state.
+
+### 9. Experiment records
+
+Record the dataset release and checksum, engine commit, ruleset fields, memory and provider versions, selection filters, reward configuration, hyperparameters, seeds, results and checkpoint IDs.
+
+Runs are logged locally and, optionally, in Weights & Biases; see [OBSERVABILITY.md](../ml/OBSERVABILITY.md). Checkpoints use PyTorch during development. ONNX export is **Deferred** until numerical equivalence is checked.
+
+### 10. Risks to training correctness
+
+| Risk                                                                   | Control                                                     |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Belief model learns the heuristic's habits instead of general evidence | Several policies, held-out policies, results by policy type |
+| Targeted data distorts ownership odds                                  | Natural data first, with a calibration test before mixing   |
+| Truncation hides cautious play                                         | Limits and reporting by policy type and scenario            |
+| Hindsight enters decision labels                                       | `information_set` estimates only                            |
+| V1 forgetting becomes a permanent assumption                           | Versioned provider, full history retained                   |
+| A tidy loader still leaks                                              | Allowlist, planted-leak tests, hidden-card swap tests       |
+| Low-strength imitation limits the model                                | Strength threshold for approved policies                    |
+| Unnatural timing                                                       | Remaining time treated as a weak feature; test without it   |
+
+### 11. Open decisions
+
+- Strength threshold for the approved imitation list.
+- Decision weighting for long games.
+- Where the V2 provider runs during rollouts, since the memory store is in TypeScript and training is in Python.
+- All model choices listed in AI.md section 20.
+
+## Part 2: Draft training design
 
 > **AI-GENERATED DRAFT: NOT REVIEWED OR APPROVED**
 >
-> This document is a proposed training specification. Numerical budgets, hyperparameters, reward coefficients, curriculum frequencies and promotion thresholds require experimental validation. It does not modify the game rules or approve additional model components. Full belief reconstruction is the previously approved design decision.
+> This part is a proposed training specification. Numerical budgets, hyperparameters, reward coefficients, curriculum frequencies and promotion thresholds require experimental validation. It does not modify the game rules or approve additional model components. Full belief reconstruction is the previously approved design decision.
 
 **Version:** 0.1 (draft)  
-**Proposed path:** `docs/TRAINING.md`  
 **Ruleset:** `literature-6p-v1.1` (pin the actual engine ruleset and commit for each run)  
 **Dependencies:** [AI.md](AI.md), [RULES.md](RULES.md), [GAME_ENGINE.md](GAME_ENGINE.md), [GAME_FLOWS.md](GAME_FLOWS.md)  
 **Scope:** Offline model training, synthetic data, environment adaptation, rewards, experiments, model selection and reproducibility.  
 **Out of scope:** Frontend, authentication, Convex game operations, production serving architecture, account ratings, and implementation of new game rules.
 
-## 1. Training objective and non-negotiable constraints
+### D1. Training objective and non-negotiable constraints
 
 The primary objective is to maximize the probability that the AI player's team wins a complete match under the approved rules. Individual card acquisition, correct declarations and information gain are useful only insofar as they support this objective.
 
@@ -31,7 +206,7 @@ Requirements:
 - Keep rare tactics as curriculum and evaluation scenarios, not mandatory action rules.
 - Do not optimize secondary reward, ownership accuracy, or request success at the expense of actual held-out win rate.
 
-## 2. Training system
+### D2. Training system
 
 ```mermaid
 flowchart TD
@@ -68,7 +243,7 @@ flowchart TD
 
 Use the existing workspace conventions and package manager. Do not provision cloud compute or introduce distributed training in the first implementation.
 
-## 3. Training stages and strict exit gates
+### D3. Training stages and strict exit gates
 
 | Stage | Deliverable                           | Exit gate                                                                                                    |
 | ----- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -85,9 +260,9 @@ Use the existing workspace conventions and package manager. Do not provision clo
 
 Do not advance because a test count, epoch count, or training reward increases. Advance after the relevant correctness and generalization gates. Numeric model-quality thresholds must be preregistered before their evaluation, not chosen retrospectively from successful runs.
 
-## 4. Simulator and multi-agent training environment
+### D4. Simulator and multi-agent training environment
 
-### 4.1 Environment contract
+#### D4.1 Environment contract
 
 Each environment contains exactly six seats with two teams of three. The bridge provides a validated reset and step interface around the existing engine.
 
@@ -105,7 +280,7 @@ The simulator shall emit authorized observations to nonacting seats as relevant 
 
 Check seed parity, invariants, observation isolation and deadline behavior before any large run. Malformed bridge messages, rejected advertised legal actions, and incorrect transitions are infrastructure errors, not negative reinforcement examples.
 
-### 4.2 Clock and step semantics
+#### D4.2 Clock and step semantics
 
 Define one environment time index as an accepted engine transition, including trusted system transitions. Observation polling, inference retries, rejected commands and duplicate delivery are not reward-bearing transitions.
 
@@ -113,13 +288,13 @@ Use the same transition timeline for all six seats. Each seat may act at a diffe
 
 A policy sample exists only when an eligible seat selects an actual legal command. There is no policy log probability for engine-controlled expiry or fallback.
 
-### 4.3 Parallel execution
+#### D4.3 Parallel execution
 
 Start with one environment and deterministic CPU execution. Then profile 2, 4, 8 and at most 32 environments as initial candidates. Use persistent Node workers/batched inference instead of launching a new process for every move.
 
 Each environment and seat has independent state, game randomness and memory RNG. Batch only observations that are legitimately available. Scheduling, parallel count and worker restarts must not accidentally alter seeds, event order or retained evidence.
 
-## 5. Agents and baseline population
+### D5. Agents and baseline population
 
 | Agent                               | Purpose                                                                         |
 | ----------------------------------- | ------------------------------------------------------------------------------- |
@@ -136,9 +311,9 @@ The heuristic is a baseline, not an oracle. It must never receive actual hidden 
 
 Optional LLM demonstration experiments are explicitly outside the minimum training path. If ever evaluated, each LLM agent receives only authorized observations, proposes one legal action and uses the same authoritative simulator. Do not fabricate games from text.
 
-## 6. Data generation and datasets
+### D6. Data generation and datasets
 
-### 6.1 Four distinct data products
+#### D6.1 Four distinct data products
 
 | Dataset                  | Contents                                                                                                             | Use                       |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------- | ------------------------- |
@@ -149,7 +324,7 @@ Optional LLM demonstration experiments are explicitly outside the minimum traini
 
 Do not use an arbitrary offline action history as an on-policy PPO batch. Old policies and heuristics supply environment experience or explicitly labeled offline demonstrations, not current-policy importance ratios.
 
-### 6.2 Synthetic match composition
+#### D6.2 Synthetic match composition
 
 Generate matches through a seeded mix of random, heuristic and personality agents. Rotate seats, teams, start players and difficulty ratings. Reuse compatible deals for paired evaluations; randomize training games independently.
 
@@ -165,7 +340,7 @@ Collect the following per match:
 - Terminal outcome or truncation reason.
 - Protected ownership truth sufficient to create supervised labels.
 
-### 6.3 Supervised row contract
+#### D6.3 Supervised row contract
 
 ```text
 Actor-visible inputs:
@@ -185,7 +360,7 @@ Rows correspond to a specific pre-action or authorized observation state. The ow
 
 Create rows for all relevant observed states if useful for ownership learning, including nonacting seats. Limit overrepresentation of long games and high-frequency request states using explicit sampling or per-game weights. Report both per-card and per-game metrics.
 
-### 6.4 Data partition
+#### D6.4 Data partition
 
 Use a seeded game/seed-group split: suggested initial train/validation/test proportions 80/10/10. Deduplicate game hashes and scenario families across partitions. Mirrored deals, alternate memory variants, seat rotations of equivalent games, and derived rows from one trajectory stay in the same split.
 
@@ -193,13 +368,13 @@ Validation guides model/checkpoint and hyperparameter selection. The locked test
 
 For on-policy RL, generate new training rollouts using training-only seed namespaces. Held-out tournament seeds and protected evaluation fixtures never enter imitation, curriculum generation, reward adjustment or replay buffers.
 
-### 6.5 Difficulty-conditioned augmentation
+#### D6.5 Difficulty-conditioned augmentation
 
 For supervised belief training, reconstruct multiple independently seeded memory realizations of the same legitimate history. Cover the full rating range with stratified samples including rating 100. Do not feed a forgotten event through a derived feature, constraint cache or hidden representation.
 
 For RL, each rating must play its own actual on-policy game. Replay of an expert's action under a weaker memory configuration is not a valid on-policy sample, even if its legal action happens to be unchanged.
 
-## 7. Memory and belief reconstruction during training
+### D7. Memory and belief reconstruction during training
 
 Follow AI.md's approved full reconstruction design; do not build a more powerful training-only actor memory.
 
@@ -225,9 +400,9 @@ Deterministic relations: same card, same set, observed transfer chain, consecuti
 
 Joint estimates used by strategic features must be based on feasible authorized evidence and public counts. Start with sound proofs/bounds and bounded sampling with an explicit unavailable mask. Compare estimated confidence against true labels offline; never use true labels to fill missing actor inputs.
 
-## 8. Supervised ownership training
+### D8. Supervised ownership training
 
-### 8.1 Model and targets
+#### D8.1 Model and targets
 
 Target encoder-only Transformer: 2 layers, width 128, 4 attention heads, FFN width 256, 64-dimensional event embeddings projected to width 128, and 54 card query tokens. The ownership head produces six logits per card. Target total model size is approximately under one million parameters initially; measure actor and critic separately.
 
@@ -235,7 +410,7 @@ Baseline: uniform probabilities over feasible owners subject to observable const
 
 Apply hard ownership constraints only when logically justified from available information. A historical request must not establish current ownership through forgotten transfers. Current own hand, resolved sets and public counts take precedence.
 
-### 8.2 Loss
+#### D8.2 Loss
 
 For unknown unresolved cards, train masked categorical cross-entropy:
 
@@ -260,7 +435,7 @@ Initial optimizer candidates:
 
 Track NLL, Brier score, unknown-card accuracy, accuracy by age and rating, and calibration error. Parameter count and inference latency are measured, not assumed. If calibration needs temperature scaling, fit only on validation data and save its version with the model.
 
-### 8.3 Strategic features
+#### D8.3 Strategic features
 
 Derive lightweight player-set strategic features from reconstructed beliefs and retained observations rather than train dedicated threat, intent or opportunity networks. Initial tensor: [6, 9, 12] plus availability masks. Include estimated collection progress, same-set possession probability, near-completion probability, expected team/opponent cards, request activity, chain continuation, inactivity, uncertainty, acquisition potential, team completion and declaration feasibility.
 
@@ -268,7 +443,7 @@ Threat grows with collection progress and opponent match-point pressure; teammat
 
 Avoid confusing predicted future teammate knowledge with privileged access to another player's memory. Never assume a teammate recognizes a fact the current AI remembers.
 
-## 9. Optional behavior cloning
+### D9. Optional behavior cloning
 
 Behavior cloning may initialize the actor using vetted heuristic decisions, but is not mandatory.
 
@@ -280,9 +455,9 @@ Use only actions legal under the recorded actor input and conditions. A heuristi
 
 Fail the stage if the demonstrator is substantially weaker than a simple baseline or leaks information. Do not assume a demonstration is optimal.
 
-## 10. Reward specification
+### D10. Reward specification
 
-### 10.1 Reference training reward
+#### D10.1 Reference training reward
 
 Use a dominant shared terminal team reward, with optional smaller intermediate rewards. The initial dense candidate is:
 
@@ -302,7 +477,7 @@ Example: A1 sacrifices a set, A2 claims two later sets and team A eventually win
 
 A maximum of nine awarded sets gives an absolute scalar set-reward accumulation bound of 45 per seat per match. If individual shaping is later enabled, set a conservative per-seat absolute accumulated budget (proposed pilot 5) and account for it in reports. Do not reward every successful request or card count. Never attach an extra penalty to all incorrect declarations because strategically sacrificing a set can be rational.
 
-### 10.2 Reward experiments
+#### D10.2 Reward experiments
 
 | Variant | Definition                                             |
 | ------- | ------------------------------------------------------ |
@@ -320,9 +495,9 @@ Derive potentials only from features permitted by the proposed experiment and de
 
 Set reward is not a substitute for winning. Prefer gamma = 1 as the episodic objective reference. Test gamma = 0.99 only as an alternative and report discount-induced changes to risk and timing. If normalizing rewards, apply one fixed scale to all components (for example divide by 100) and log both raw and scaled returns.
 
-## 11. MAPPO training
+### D11. MAPPO training
 
-### 11.1 Centralized training, decentralized execution
+#### D11.1 Centralized training, decentralized execution
 
 ```mermaid
 flowchart LR
@@ -343,7 +518,7 @@ The actor is shared between seats with ego-relative encodings and difficulty inp
 
 Start with a small centralized MLP critic of width 128. Increase only when critic diagnostics and held-out policy performance justify it. Separate actor and critic parameters to enforce input isolation. The critic estimates the relevant seat/team return; it is not a target for a persistent actor-side threat model.
 
-### 11.2 Decision samples
+#### D11.2 Decision samples
 
 Save for each actual current-policy decision:
 
@@ -359,7 +534,7 @@ Do not resample forgetting or joint ownership samples inside PPO optimization. A
 
 Start with a frozen pretrained belief encoder/feature pipeline in the first PPO integration milestone to simplify verification. Train the actor on stored deterministic derived inputs. Later, optionally unfreeze the Transformer and belief head, version the entire behavior policy, and recompute trainable representations from the same stored raw input while keeping stochastic inputs fixed. Verify exact old-policy equivalence and document whether derived features use a frozen belief transform or are recomputed as part of the updated policy. Do not accidentally mix current beliefs into old log probabilities.
 
-### 11.3 Return construction with asynchronous decisions
+#### D11.3 Return construction with asynchronous decisions
 
 For each seat, associate rewards occurring between its decision at transition t and its next decision at u with the prior action.
 
@@ -375,7 +550,7 @@ With gamma = 1, accumulated reward simplifies to the sum over intervening accept
 
 Test with small hand-derived reward traces: same-turn consecutive requests, failed request and control transfer, voting, timer expiry, empty-handed player, terminal-winning award, and truncation.
 
-### 11.4 Loss and optimization
+#### D11.4 Loss and optimization
 
 ```text
 ratio = exp(log_pi_new - log_pi_old)
@@ -410,9 +585,9 @@ Initial candidates:
 
 Use a CPU smoke run; check every loss is finite. Do not promote a checkpoint merely because losses decrease. Save optimizer, checkpoint, training step, RNG state, environment manifests and configuration. Freeze the behavior snapshot during collection and update it only at rollout boundaries.
 
-## 12. Self-play, opponent population and memory ratings
+### D12. Self-play, opponent population and memory ratings
 
-### 12.1 Population training
+#### D12.1 Population training
 
 Begin with all-current-policy games and matches against frozen random/heuristic baselines. Include rotated teams. Once learning is stable, mix older checkpoints and diverse fixed policies to reduce forgetting and exploitability. Do not include frozen opponent actions in the current actor's PPO update.
 
@@ -427,7 +602,7 @@ Initial rollout mixture candidate (profile and adjust):
 
 This is a sampling proposal, not a guarantee of sufficient learning. Keep the selected mixture fixed for a comparison; report actual counts, win/loss and truncation by category. Adjust frequency only between versioned experimental runs. Identical teams playing themselves are not an independent indication of strength.
 
-### 12.2 Difficulty-conditioned policy
+#### D12.2 Difficulty-conditioned policy
 
 Use one shared set of weights with rating input. Sample from rating bands 0-25, 26-50, 51-75, 76-99, and 100. Start with approximately balanced bands and include heterogeneous teammates and opponents.
 
@@ -435,7 +610,7 @@ Train with the actual per-seat retention realization. A 100-rated agent retains 
 
 Calibrate memory parameters independently of policy strength. Compare memory-only restrictions before enabling extra sampling noise or compute budgets. Do not assume win rate is linear in rating.
 
-## 13. Targeted tactical curriculum
+### D13. Targeted tactical curriculum
 
 Train sophisticated and cooperative behavior through examples and team outcomes, not a separate network or unconditional override.
 
@@ -463,7 +638,7 @@ Optional offline counterfactual evaluations:
 - Use results for evaluation or optional explicitly separate teacher supervision.
 - Do not use such search during every live inference. Tactical lookahead and confidence-gated overrides remain deferred until evidence of need.
 
-## 14. Resource-conscious training budgets
+### D14. Resource-conscious training budgets
 
 Do not commit to millions of games before measuring the simulator. Budget by accepted transitions, current-policy decisions, wall-clock limits, RAM and accelerator memory. The following are initial gates, not performance promises.
 
@@ -490,9 +665,9 @@ Report measured throughput and estimates separately. Simulation and long full-hi
 
 Optimization sequence: profile CPU bridge and simulator, use safe batched inference, bucket sequence lengths, bound joint sampling, reduce worker count if memory-bound, and only then consider accelerator or distributed scaling. Preserve full reconstruction and memory semantics; do not silently add caching or history truncation.
 
-## 15. Evaluation protocol and promotion
+### D15. Evaluation protocol and promotion
 
-### 15.1 Evaluation categories
+#### D15.1 Evaluation categories
 
 | Category    | Primary measures                                                                   |
 | ----------- | ---------------------------------------------------------------------------------- |
@@ -510,7 +685,7 @@ Actual match wins are primary; report truncations separately and present win rat
 
 Use multiple independent training seeds (suggested minimum three for comparison), paired evaluation deals, rotated seats/team assignments, and fixed frozen opponent policies. Calculate game-level confidence intervals; paired or grouped bootstrap for correlated deal variants. Do not use row-level independence assumptions.
 
-### 15.2 Promotion gates
+#### D15.2 Promotion gates
 
 All numerical quality gates below are candidate acceptance criteria to agree before the run:
 
@@ -524,7 +699,7 @@ All numerical quality gates below are candidate acceptance criteria to agree bef
 
 Compare paired effects rather than requiring arbitrary perfect tactical accuracy. Set exact margins and sample counts before the locked evaluation. Example promotion rule to consider: positive paired win-rate improvement with a confidence interval excluding zero against the primary reference, plus no material regression on designated guardrail benchmarks. If evaluation is inconclusive, keep the previous checkpoint.
 
-### 15.3 Ablation order
+#### D15.3 Ablation order
 
 1. Random and heuristic agents.
 2. MLP actor-critic versus small Transformer under comparable training budgets.
@@ -539,7 +714,7 @@ Compare paired effects rather than requiring arbitrary perfect tactical accuracy
 
 For comparisons, fix seed groups, observation semantics, training budget and evaluation population. Use equal-width and approximately equal-parameter comparisons where justified, and disclose parameter count and runtime. Do not simultaneously alter multiple factors without marking the experiment as exploratory.
 
-## 16. Reproducibility and artifacts
+### D16. Reproducibility and artifacts
 
 Proposed training directory:
 
@@ -593,7 +768,7 @@ A final training report must contain:
 
 No benchmark or convergence claim should appear unless produced by an actual run.
 
-## 17. Mandatory tests before training at scale
+### D17. Mandatory tests before training at scale
 
 - Bridge reset/step/replay parity with the authoritative engine.
 - Ownership labels exactly aligned with decision-time state.
@@ -614,7 +789,7 @@ No benchmark or convergence claim should appear unless produced by an actual run
 
 CI runs small CPU tests only. Long self-play, tuning, full model comparison and tournaments require explicit configured budgets.
 
-## 18. Training decisions and limitations
+### D18. Training decisions and limitations
 
 | Decision                                              | Current status                                                                |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -628,4 +803,4 @@ CI runs small CPU tests only. Long self-play, tuning, full model comparison and 
 | Exact model quality, sample size and compute          | Unknown until pilots                                                          |
 | Production human game logs                            | Excluded until consent, retention, deletion and access policies are approved  |
 
-This document defines training only. It does not authorize game rule changes, new application functionality, production logging, paid compute, or deployment. The first implementation should stop at a reproducible CPU pilot, verify all contracts, and scale only according to measured improvements and resource use.
+This draft defines training only. It does not authorize game rule changes, new application functionality, production logging, paid compute, or deployment. The first implementation should stop at a reproducible CPU pilot, verify all contracts, and scale only according to measured improvements and resource use.

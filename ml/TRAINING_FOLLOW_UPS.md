@@ -4,7 +4,7 @@ Open issues, updated on 2026-12-28 after merging the portable dataset work from 
 
 ## Priority 1
 
-1. **The pilot views must be exported again.** The loader now recomputes the eligibility flags and refuses exports made before generator `0.6.0`. Use commit `86f32ce` and the steps in [DATA_GENERATOR.md](../docs/DATA_GENERATOR.md#export-the-pilot-again), because later commits refuse the pilot's generator version. No game is regenerated. [readiness.md](../benchmark/phase-6/final-cleanup/readiness.md) expects 91,660 imitation records instead of 96,344.
+1. **The pilot views must be exported again.** The loader now recomputes the eligibility flags and refuses exports made before generator `0.6.0`. Use commit `86f32ce` and the steps in [DATA_GENERATOR.md](../docs/DATA_GENERATOR.md#export-the-pilot-again), because later commits refuse the pilot's generator version. No game is regenerated. The [benchmark history](../benchmark/README.md#82-corrected-imitation-count) expects 91,660 imitation records instead of 96,344.
 2. **Training holds every record in memory.** At about 88 KB each on synthetic records with an average history, the pilot's train and validation records need 12 GB or more, and the laptop has 16 GB. The planned 1 million production records would need roughly 80 GB. `StreamingTrainingViews` exists but the runner does not use it, and it does not filter by eligibility.
 3. **Reading is slow.** The loader handled about 420 records per second on the laptop, so one pass over 1 million records takes about 40 minutes. The added checksum and path checks cost about 3%. The runner makes two passes when training and validation come from the same export.
 4. **The loss is computed card by card in Python.** `masked_ownership_loss` reads values back from the GPU for every card. A step with batches of 8 took 446 ms on the RTX 3050 Ti and 180 ms on the CPU. At that rate an epoch of 124,166 records takes about 2 hours on the GPU. A vectorized version must give the same loss, which `test_loss_is_the_mean_over_unknown_cards` checks.
@@ -22,7 +22,7 @@ Open issues, updated on 2026-12-28 after merging the portable dataset work from 
 13. **Imitation validates once, after the last epoch,** so it has no validation curve or early stopping.
 14. **Approved imitation policies are listed twice.** Python holds fixed policy IDs that include a settings hash. After a change to a heuristic's settings, update `APPROVED_IMITATION_POLICIES` and `contracts/imitation-eligibility.json`, or its records are refused.
 
-The blockers for MAPPO are listed in [readiness.md](../benchmark/phase-6/final-cleanup/readiness.md).
+The blockers for MAPPO are listed in the [benchmark history](../benchmark/README.md#23-mappo-blockers).
 
 ## Priority 3
 
@@ -38,7 +38,7 @@ The blockers for MAPPO are listed in [readiness.md](../benchmark/phase-6/final-c
 
 | Seed                    | Files in `benchmark/phase-6/`                                                                                    |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 1,000-game pilot        | `pilot-1000.json`, `execution-log.md`                                                                            |
+| 1,000-game pilot        | `pilot-1000.json`, and `execution-log.md` in Git history                                                         |
 | Probes and pacing tests | `probe-10.json`, `probe-100.json`, `pacing-experiment.json`, `pacing-experiment.ts`, `pacing-rating100-check.ts` |
 
 With the generator and its configuration, the pilot seed reproduces every deal, including those of the test split. It does not reach the model: training views do not contain it, and a record that did would be refused. Git history was not changed, and removing the values now would not undo the exposure. Suggested handling:

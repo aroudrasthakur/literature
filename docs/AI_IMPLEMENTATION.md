@@ -1,8 +1,8 @@
 # Literature AI: implemented model architecture and training infrastructure
 
-This note records the untrained model architecture and the training infrastructure implemented from the current repository contracts. [AI.md](AI.md) and [TRAINING.md](TRAINING.md) remain unapproved drafts. [RULES.md](RULES.md) and [GAME_ENGINE.md](GAME_ENGINE.md) stay authoritative for gameplay. The engine ruleset is `literature-6p-v1.1` version `1.2`.
+This note records the untrained model architecture and the training infrastructure implemented from the current repository contracts. [AI.md](AI.md) and Part 2 of [TRAINING.md](TRAINING.md) remain unapproved drafts. [RULES.md](RULES.md) and [GAME_ENGINE.md](GAME_ENGINE.md) stay authoritative for gameplay. The engine ruleset is `literature-6p-v1.1` version `1.2`.
 
-The implementation can accept future datasets, run bounded supervised ownership updates, clone demonstrations with fresh forward passes, collect legal engine-backed rollouts, apply MAPPO updates, execute mixed-opponent self-play, and evaluate checkpoints without updating weights. It does not generate bulk datasets, run full training experiments, deploy, or change Convex or frontend code. Production dataset integration remains pending.
+The implementation can load exported training views, run bounded supervised ownership updates, clone demonstrations with fresh forward passes, collect legal engine-backed rollouts, apply MAPPO updates, execute mixed-opponent self-play, and evaluate checkpoints without updating weights. It does not generate bulk datasets, run full training experiments, deploy, or change Convex or frontend code. No run on a production dataset has been made.
 
 ## Implemented phases
 
@@ -29,7 +29,7 @@ The implementation can accept future datasets, run bounded supervised ownership 
 | Bounded CPU smoke tests                    | Complete                                  |
 | P0 training correctness                    | Complete and verified on fixtures         |
 | P1 training infrastructure                 | Complete and verified on bounded CPU runs |
-| P2 fixture evaluation readiness            | Complete except production dataset intake |
+| P2 fixture evaluation readiness            | Complete; no production dataset run yet   |
 | Training correctness and integration fixes | Complete and verified on bounded fixtures |
 
 ## Programmatic interface
@@ -39,6 +39,7 @@ The implementation can accept future datasets, run bounded supervised ownership 
 - `LiteratureAgent.create(seat_id, difficulty, seed)` initializes independent seat state and randomly initialized weights without resetting the process-wide Torch RNG.
 - `observe(observation)` ingests an authorized observation, reconstructs beliefs, applies at most one forgetting pass, and reconstructs again if evidence was evicted.
 - `select_action(observation)` scores only engine-legal candidates and returns `None` when the seat cannot act.
+- `observe_actor_input(payload)` and `select_actor_input(payload)` do the same for a TypeScript actor input, which already holds the retained history. Training and rollouts use this path. Only `observe` uses the Python `SeatMemory`.
 - `critic_value(critic_input)` evaluates the separate centralized critic.
 - `reset()` clears seat memory between games.
 - `save()` / `load()` persist model weights and configuration.
@@ -51,22 +52,22 @@ Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `
 
 - `TrainingConfig` validates typed experiment settings, CPU defaults, resource limits, stage dependencies, and ruleset versions. Unknown fields are rejected.
 - `ExperimentLogger` writes live metrics to one folder per run, and optionally to Weights & Biases. It is off by default; see [OBSERVABILITY.md](../ml/OBSERVABILITY.md).
-- `EngineBridge` keeps a persistent Node process around `@literature/game-engine`.
+- `EngineBridge` keeps a persistent Node process around `@literature/game-engine`. Its operations are `reset`, `status`, `observe`, `actor_input`, `legal`, `critic`, `advance_clock`, `timer`, `step` and `close`. `actor_input` comes from `LiveActorSession` in `packages/simulator`.
 - `LiteratureAECEnv` exposes a PettingZoo AEC loop with logical clocks and explicit termination or truncation.
-- `InMemorySupervisedDataset` and JSONL loaders validate future supervised examples without creating them.
+- `InMemorySupervisedDataset`, `StreamingTrainingViews` and the JSONL loaders validate supervised examples without creating them. The runner currently loads the selected records into memory.
 - Supervised and imitation training follow the stored split: `train` records are optimized, `validation` records select the model, and `test` records are not loaded. Only version 1 fixtures, which store no split, are divided by deal group. A validation game that the starting checkpoint was trained on is refused. Training data is never reused as validation.
 - `train_behavior_cloning` reconstructs each demonstration independently from that demonstration's authorized observation and exact retained history, then performs a fresh forward pass for every minibatch.
 - `RewardTracker` implements R0 and R1. R2 shaping stays disabled.
-- `collect_policy_rollout` stores the original behavior log probability, value, authorized observation, retained memory, timestamp, legal candidate order, and action mask.
+- `collect_policy_rollout` stores the original behavior log probability, value, authorized actor input with its retained history, timestamp, legal candidate order, and action mask.
 - Recomputed masked log probabilities must match stored behavior values within `1e-5`. Mismatched rollouts are rejected.
-- `compute_rollout_advantages` builds per-seat GAE on the accepted-transition timebase from [TRAINING.md](TRAINING.md): `k = u - t`, `R_gap = sum gamma^j r[t+j]`, and GAE uses `(gamma * lambda)^k`.
+- `compute_rollout_advantages` builds per-seat GAE on the accepted-transition timebase from [TRAINING.md](TRAINING.md) section D11.3: `k = u - t`, `R_gap = sum gamma^j r[t+j]`, and GAE uses `(gamma * lambda)^k`.
 - Natural termination applies the terminal reward once and bootstraps with value 0. Transition caps, decision caps, and wall-clock caps bootstrap from the actual boundary critic state for every seat.
 - `mappo_optimize` applies clipped PPO updates with a centralized critic. Only current-policy decisions enter the actor loss. The belief encoder stays frozen unless joint training is enabled.
 - Stage order is supervised, imitation, MAPPO, self-play, then optional joint encoder fine-tuning. Later stages load the preceding checkpoint unless random initialization is explicitly allowed for smoke tests.
-- `OpponentPopulation` executes current, random, and frozen checkpoint policies with independent seat memory. Heuristic agents remain unimplemented.
-- `CurriculumScheduler` advances only after the configured evaluation match count is recorded.
-- Training checkpoints are written atomically and include model, optimizer, schema, reward, curriculum, population, and RNG state. Resume restores a completed epoch or minibatch for supervised and imitation training, and a clean rollout boundary for MAPPO and self-play.
-- Evaluation lives in `literature_ai.training.evaluation_runner` and `evals/ai/`.
+- `OpponentPopulation` executes current, random, and frozen checkpoint policies with independent seat memory. The heuristic policies in `packages/simulator` are not connected to the Python package, so a heuristic opponent is refused.
+- `CurriculumScheduler` advances only after the configured evaluation match count is recorded. The runner does not record evaluations yet, so a run stays in its first curriculum stage.
+- Training checkpoints are written atomically and include model, optimizer, schema, reward, curriculum, population, and RNG state. Supervised and imitation runs are saved only when they finish, so they can be extended but not recovered after an interruption. MAPPO and self-play resume from a clean rollout boundary.
+- Evaluation lives in `literature_ai.training.evaluation_runner`. Its profiles are in `ml/configs/evaluation/`, then `evals/ai/configurations/`. No shipped profile sets a mode, so all of them run `vs_random`.
 
 ## Correctness contracts
 
@@ -78,7 +79,7 @@ Each demonstration is an independent decision-time snapshot. `reconstruct_from_r
 
 - Mode `vs_random`: Team A is three copies of the evaluated policy and Team B is three independent random legal agents. Team assignments are swapped on the paired deal.
 - Mode `vs_historical`: Team B uses a frozen historical checkpoint.
-- Mode `vs_heuristic`: unavailable until a heuristic controller exists in this repository.
+- Mode `vs_heuristic`: unavailable until a heuristic controller exists in `ml/`.
 - Mode `mixed`: mixed policy assignments. Mixed-team results are not reported as standalone model-versus-opponent win rates.
 
 Winners and scores come from the engine status payload. Truncated or failed matches are excluded from completed-game win rates. If no games complete, win rate is unavailable rather than `0`. Request, declaration, timeout, and illegal-action metrics are measured from public transitions and stored actions. Metrics that cannot be measured are returned as `null` with an unavailable status.
@@ -89,7 +90,7 @@ Evaluation loads the architecture stored in the checkpoint and does not update m
 
 ### Checkpoint resumption
 
-Fresh training, stage initialization, interrupted-stage resumption, evaluation loading, and historical-opponent loading are separate modes. Stage initialization restores weights only. Interrupted supervised and imitation runs restore optimizer state, epoch or minibatch progress, and sample-order RNG. MAPPO and self-play resume from the next unused rollout seed and the saved update index. Self-play also restores actor and critic optimizers, population, curriculum, snapshot counters, seat RNG streams, opponent sampling, and difficulty sampling. Mid-game and mid-minibatch restoration are not claimed.
+Fresh training, stage initialization, interrupted-stage resumption, evaluation loading, and historical-opponent loading are separate modes. Stage initialization restores weights only. A supervised or imitation checkpoint holds optimizer state, epoch or minibatch progress, and sample-order RNG, but it is written only at the end of the stage. MAPPO and self-play resume from the next unused rollout seed and the saved update index. Self-play also restores actor and critic optimizers, population, curriculum, snapshot counters, seat RNG streams, opponent sampling, and difficulty sampling. Mid-game and mid-minibatch restoration are not claimed.
 
 Checkpoint loading validates architecture, ruleset, feature schema, memory schema, and required fields. The checkpoint `trusted` field is not treated as proof that deserialization is safe. Only local checkpoint files are loaded.
 
@@ -109,14 +110,37 @@ Difficulty is an external-memory rating from 0 to 100. It is not a measured skil
 
 Distribution weights must be finite, nonnegative, and sum to 1. Invalid distributions are rejected rather than normalized. Sampling uses a dedicated RNG stream and is stored in rollout, evaluation, and checkpoint metadata. Rating 100 retains the complete authorized history and still cannot observe hidden opponent cards.
 
+The bridge gives every seat a TypeScript memory at rating 100. In rollouts and evaluation a lower rating therefore changes only the difficulty value the model reads. It does not forget anything.
+
 ## Documentation conflicts
 
 These conflicts are reported rather than silently resolved:
 
 - Split grouping: training intake isolates splits by `dealGroupId`. The same `gameId` also cannot cross splits.
 - Unknown ownership: dataset training uses `unknownMask` from the training view. Live-observation smoke fixtures still carry the older `unknownOwnerMask` field.
-- Memory ownership: dataset training and live actor selection consume TypeScript-reconstructed actor inputs. Python does not rebuild `/2` memory. Strategic features on the actor-input path remain zeros.
+- Memory ownership: dataset training and live actor selection consume TypeScript-reconstructed actor inputs. Python does not rebuild `/2` memory. Strategic features on the actor-input path remain zeros. A separate Python `SeatMemory` still exists behind `LiteratureAgent.observe`, although [TRAINING.md](TRAINING.md) Part 1 says not to reimplement memory in Python.
 - Paired deals: the current bridge deals from a seed tape, so the same evaluation seed produces the same deal. [DATA_GENERATOR.md](DATA_GENERATOR.md) documents that tape as biased, and approved generator streams are not yet the deal source.
+
+## Training bridge findings
+
+**Status:** Open unless marked fixed. These affect games collected through `ml/bridge`. They do not affect the game engine or `packages/simulator`. Fixes are for the owner of `ml/` to decide.
+
+Measured on 2026-12-26 at commit `50a639f`. Seats chose uniformly among legal actions.
+
+| Issue                                      | Measured                                                                                   | Effect                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| Biased shuffle                             | 6,000 deals: mean chi-squared 226.0 per card (about 5 expected), 38 of 54 cards over 24.36 | Training sees a skewed set of deals            |
+| Seed visible to seats                      | The default game ID was `train-<seed>`, part of every observation                          | **Fixed.** Default IDs are now a counter       |
+| Stalled and failed games                   | Of 60 games: 30 finished, 15 raised an error, 15 hit a 5,000-transition cap                | Half of random-play games never reach a result |
+| Clock does not move                        | Logical time stayed 0 except when a timer fired. Remaining time read 59.8 s against 32.9 s | Remaining time is always the full phase        |
+| Repeated identical request is not recorded | 11 of 13,063 requests, in 11 of 60 games, even at difficulty 100                           | Full Python memory is not complete             |
+
+- **Biased shuffle.** `tapeFromSeed` in `ml/bridge/engine_server.ts` is the generator described in [DATA_GENERATOR.md](DATA_GENERATOR.md) section 4.1, with the same cause and possible fix.
+- **Stalled games.** `eligibleSeats` counts a seat whenever its legal-actions kind is not `none`, so a seat that has already voted, or cannot add anything, still counts. The environment always picks the first such seat, and `step(None)` makes no progress while any seat counts. 13 games stalled this way in `endgame_vote` and 2 in `endgame_idle`.
+- **Failed games.** All 15 errors were `assignment ownerOptions cannot be empty`. The position is legal: a missing card has no possible teammate when both teammates have no cards, and the phase ends at its deadline.
+- **Repeated requests.** The Python `SeatMemory` recognises a new request by a change in `latestRequest`, which the same request made twice in a row leaves unchanged. Rollouts now use the TypeScript actor input, which does record repeats, so this affects only `LiteratureAgent.observe`. In the engine's public view, a `turn_started` or `endgame_started` event at a revision above 0 marks a resolved request, repeated or not.
+
+The other MAPPO blockers are in the [benchmark history](../benchmark/README.md#23-mappo-blockers).
 
 ## Tensor dimensions
 
@@ -159,17 +183,17 @@ Behavior-policy log probabilities are recomputed from the stored observation, re
 
 ## Remaining limits
 
-- Production dataset generation and validation are pending the separate dataset pipeline.
+- No training has run on a production dataset.
 - No production inference worker or Convex integration.
-- Resume restores a completed supervised epoch, a completed imitation minibatch, or a clean rollout boundary. It does not restore an in-progress engine match.
+- Resume does not restore an in-progress engine match, or a supervised or imitation run that stopped before it finished.
 - Cross-device bitwise reproducibility is not claimed.
 - PettingZoo observation and action spaces are placeholders; callers use authorized engine dictionaries and legal candidate lists.
-- Heuristic demonstration agents are not implemented. Evaluation mode `vs_heuristic` is unavailable.
+- Heuristic opponents are not available in `ml/`, and evaluation mode `vs_heuristic` is refused. Heuristic demonstrations come from exported views.
 - R2 reward shaping remains disabled.
 - Curriculum fixtures describe scenarios and do not prescribe preferred actions. Custom 4-3 tactical starts are not available through the current bridge. Curriculum stages do not currently supply difficulty overrides.
 - Evaluation smoke matches are decision-capped and therefore usually truncated; incomplete matches are reported rather than hidden.
 - Vote tallies are reported only when public `vote_result` events are observed.
-- Production dataset generation remains owned by the separate dataset pipeline. Dataset training consumes `literature-training-view/3` records. Live inference uses the TypeScript actor input from the same memory implementation.
+- Production dataset generation belongs to `packages/simulator`. Dataset training consumes `literature-training-view/3` records. Live inference uses the TypeScript actor input from the same memory implementation.
 - Joint set estimates use logical proof plus bounded capacity-aware sampling, not a calibrated posterior.
 - Possession and near-completion features use Poisson-binomial estimates from card marginals.
 - Declaration assignments are scored as joint legal mappings; the untrained actor has not learned which mapping is correct.
@@ -177,4 +201,4 @@ Behavior-policy log probabilities are recomputed from the stored observation, re
 
 ## Setup and tests
 
-See [ml/README.md](../ml/README.md) and [DATASET_CONTRACT.md](DATASET_CONTRACT.md).
+See [ml/README.md](../ml/README.md) and the training contract in [DATASET.md](DATASET.md) section 13.

@@ -2,7 +2,12 @@
 
 Offline, deterministic Literature games for the synthetic dataset. The game engine is the only authority on rules. Design: [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md).
 
-Phases 1 to 5 cover random and heuristic agents, simulated thinking times, adaptive memory, all seven dataset tables, the actor loader, scenario mining, information-set sampling and restricted tactical evaluation. The tables are defined in [DATASET.md](../../docs/DATASET.md). Default generation stays at memory rating 100. The generator version is `0.6.0`. Policies receive a sanitized observation without game identifiers, revision or absolute deadlines. Tactical estimates use `clustered-paired/1` and stay in the restricted `literature-tactical/1` sidecar. `loadTrainingViews` reconstructs `literature-training-view/3` from `literature-dataset/2` and refuses a silent conversion to Python schema version 1 or view `/2`. `export-views` writes that training view as JSONL or gzip parts for Python intake. `corpus` writes independent verified blocks and can resume. Resume checks the full restricted generation configuration. Merge and export write portable relative paths and refuse a completed manifest until validation succeeds.
+Phases 1 to 6 are implemented: random and heuristic agents, simulated thinking times, adaptive memory, the seven dataset tables, the actor loader, scenario mining and restricted tactical evaluation, training-view export, and resumable corpora that can be merged. The generator version is `0.6.0`. Memory rating 100 is the default.
+
+- Tables and the training view are defined in [DATASET.md](../../docs/DATASET.md).
+- Policies receive an observation without game identifiers, revision or absolute deadlines.
+- Tactical estimates stay in the restricted `literature-tactical/1` sidecar.
+- `export-views` writes `literature-training-view/3`. Python schema version 1 and view `/2` are refused.
 
 ## Commands
 
@@ -55,7 +60,12 @@ npm run eval:dataset -- --profile standard
 
 Resume requires the same commit that generated the corpus. Verify, merge and export may also read the documented compatible generator hashes. [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md#use-one-commit-from-generation-to-export) explains this, the allowed merge layout and how to export the older pilot.
 
-Settings can also come from a JSON file with `--config`; unknown settings are rejected. Paths are relative to where the command is run.
+- `--resume` needs the seed the corpus was started with. It is in the corpus's `restricted-corpus.json`.
+- `corpus` ignores `--policy`, `--difficulty`, `--wait-per-mille`, `--shards` and `--transition-limit`. Set them in its `--config` file.
+- `--config` is a JSON file, and unknown settings are rejected. [DATA_GENERATOR.md](../../docs/DATA_GENERATOR.md#10-configuration-and-commands) lists the settings, defaults and exit codes.
+- Paths are relative to where the command is run.
+
+The `benchmark-*.ts` files in this folder are standalone measurement scripts for the sampler, counterfactual estimates, tactical evaluation and statistics coverage. No npm script runs them.
 
 ## Output
 
@@ -72,7 +82,16 @@ Settings can also come from a JSON file with `--config`; unknown settings are re
   restricted/games/           split, roster, score events, outcome
 ```
 
-Keep `restricted/` private: replays contain every deal. Files under `actor/` still hold every seat's private events, so give a model only what the loader returns. The same versions, settings and seed give the same bytes for any worker count. `manifest.json` is written last, so a directory without it is incomplete.
+`corpus` writes many such datasets, each with its own manifests:
+
+```text
+<corpus>/
+  manifest.json               counts, versions, block checksums; written last
+  restricted-corpus.json      master seed and full configuration
+  blocks/block-00000/ ...     one complete dataset per block
+```
+
+Keep `restricted/` and `restricted-corpus.json` private: replays contain every deal. Files under `actor/` still hold every seat's private events, so give a model only what the loader returns. The same versions, settings and seed give the same bytes for any worker count. `manifest.json` is written last, so a directory without it is incomplete.
 
 ## Loading
 
@@ -99,12 +118,14 @@ for await (const { input, targets } of loadTrainingExamples(directory, {
 
 ## Folders
 
-| Folder       | Content                                 | May import                                                               |
-| ------------ | --------------------------------------- | ------------------------------------------------------------------------ |
-| `src/agents` | Policies                                | Siblings and `@literature/game-engine/client` only                       |
-| `src/runner` | Game loop, clock, worker pool           | Engine, streams, agents                                                  |
-| `src/record` | Schemas, tables, splits, check, writers | Engine, streams, loader, legal-action helper                             |
-| `src/loader` | Actor inputs, training join             | Row schemas; `actor.ts` and `ego.ts` also the client entry, nothing else |
-| `src/rng`    | Named random streams                    | Node                                                                     |
+| Folder          | Content                                                    | May import                                                                                                     |
+| --------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `src/agents`    | Policies and beliefs                                       | Siblings and `@literature/game-engine/client` only                                                             |
+| `src/memory`    | Evidence store and forgetting                              | Siblings and `@literature/game-engine/client` only                                                             |
+| `src/runner`    | Game loop, clock, worker pool, corpora, live actor session | Engine and every other folder except `src/scenarios`                                                           |
+| `src/scenarios` | Mining, authored deals, branches, estimates                | Engine and the other folders                                                                                   |
+| `src/record`    | Schemas, tables, splits, check, writers                    | Engine, `src/loader`, `src/runner`, legal-action helper                                                        |
+| `src/loader`    | Actor inputs, training join                                | `src/record` and `src/runner`; `actor.ts` and `ego.ts` only row schemas, the client entry and `memory/view.ts` |
+| `src/rng`       | Named random streams                                       | Node                                                                                                           |
 
-The `agents` and actor loader rules are enforced by lint. They guard against mistakes; they are not a sandbox for untrusted code.
+The `agents`, `memory` and actor loader rules are enforced by lint. They guard against mistakes; they are not a sandbox for untrusted code.
