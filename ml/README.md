@@ -173,7 +173,7 @@ Each run writes live metrics to its own folder, `<logDir>/<runId>/`. Weights & B
 - `literature_ai/environments/` Node engine bridge and PettingZoo adapter
 - `literature_ai/data/` dataset contracts, loaders, and collation
 - `literature_ai/training/` configs, supervised learning, rewards, rollouts, MAPPO, self-play, and the runner
-- `bridge/engine_server.ts` persistent TypeScript engine process
+- `bridge/engine_server.ts` persistent TypeScript engine process. Deals, thinking times and seat order come from the dataset generator's own code
 - `configs/` experimental starting configurations
 - `notebooks/` Kaggle training notebook
 

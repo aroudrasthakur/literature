@@ -167,4 +167,6 @@ python -m literature_ai.training.heldout \
 
 ## MAPPO and self-play
 
-The reinforcement learning stages start the TypeScript engine bridge, so they also need Node 24 or later on `PATH`. Install the repository's Node dependencies with `npm ci` from the repository root if the bridge reports missing modules. These stages use `checkpointFrequency` (MAPPO) and `checkpointEverySteps` (self-play) for periodic saves, and both accept `production.checkpointEverySeconds`. They have not been run on Kaggle.
+The reinforcement learning stages start the TypeScript engine bridge, so they also need Node 24 or later on `PATH`. Install the repository's Node dependencies with `npm ci` from the repository root if the bridge reports missing modules. These stages use `checkpointFrequency` (MAPPO) and `checkpointEverySteps` (self-play) for periodic saves, and both accept `production.checkpointEverySeconds`. They run on CPU and CUDA, but have not been run on Kaggle. See [TRAINING_PIPELINE.md](TRAINING_PIPELINE.md#reinforcement-learning) for stopping and resuming, and the [measurements](../benchmark/mappo-training/README.md) for speed.
+
+`configs/training/mappo.json` and `self_play.json` are small test settings. They stop each game after 32 transitions, while complete games between random players take about 100 to 400, so the reward for winning is never reached. Raise `maxTransitionsPerGame` and `maxDecisions` for real training.

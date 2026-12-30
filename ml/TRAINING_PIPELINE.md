@@ -6,28 +6,28 @@ On the command line, change one setting with `--set production.KEY=VALUE`.
 
 ## Settings
 
-| Setting                                         | Default    | Meaning                                                    |
-| ----------------------------------------------- | ---------- | ---------------------------------------------------------- |
-| `validationCacheDir`                            | null       | Folder that keeps the result of validating a dataset       |
-| `subsetMode`                                    | `random`   | `random` samples records; `games` takes whole games        |
-| `precision`                                     | `fp32`     | `fp32`, `fp16`, `bf16` or `auto`                           |
-| `gradientAccumulation`                          | 1          | Batches per optimizer update                               |
-| `maxBatchEvents`                                | null       | Limit on records times tokens in one forward pass          |
-| `lengthBucketing`                               | false      | Group the records of one update by history length          |
-| `lrSchedule`, `warmupSteps`, `minLrRatio`       | `constant` | `constant`, `cosine` or `linear`                           |
-| `maxOptimizerSteps`                             | null       | Stop at this global step                                   |
-| `timeBudgetSeconds`, `stopMarginSeconds`        | null, 0    | Stop this long before the budget ends                      |
-| `checkpointEverySeconds`                        | null       | Save when this much time has passed since the last save    |
-| `recoveryCheckpoints`                           | 0          | Number of earlier checkpoints kept in `recovery/`          |
-| `emergencyCheckpoint`                           | false      | Save when interrupted between updates                      |
-| `remoteBackupBackend`, `remoteBackupTarget`     | `none`     | `none`, `filesystem` or `kaggle`, and where backups go     |
-| `remoteBackupEverySeconds`                      | 3600       | Shortest time between backups                              |
-| `validateImitation`                             | false      | Validate imitation during training and keep the best actor |
-| `validationEveryEpochs`, `validationEverySteps` | 1, null    | Validation cadence                                         |
-| `validationBatchSize`                           | null       | Batch size for validation                                  |
-| `selectionMetric`                               | `nll`      | Imitation selection by `nll` or `accuracy`                 |
-| `earlyStoppingMinDelta`                         | 0          | Smallest improvement that counts                           |
-| `detailedMetrics`                               | false      | Log padding, history length, progress and checkpoint age   |
+| Setting                                         | Default    | Meaning                                                              |
+| ----------------------------------------------- | ---------- | -------------------------------------------------------------------- |
+| `validationCacheDir`                            | null       | Folder that keeps the result of validating a dataset                 |
+| `subsetMode`                                    | `random`   | `random` samples records; `games` takes whole games                  |
+| `precision`                                     | `fp32`     | `fp32`, `fp16`, `bf16` or `auto`                                     |
+| `gradientAccumulation`                          | 1          | Batches per optimizer update                                         |
+| `maxBatchEvents`                                | null       | Limit on records times tokens in one forward pass                    |
+| `lengthBucketing`                               | false      | Group the records of one update by history length                    |
+| `lrSchedule`, `warmupSteps`, `minLrRatio`       | `constant` | `constant`, `cosine` or `linear`                                     |
+| `maxOptimizerSteps`                             | null       | Stop at this global step                                             |
+| `timeBudgetSeconds`, `stopMarginSeconds`        | null, 0    | Stop this long before the budget ends                                |
+| `checkpointEverySeconds`                        | null       | Save when this much time has passed since the last save              |
+| `recoveryCheckpoints`                           | 0          | Number of earlier checkpoints kept in `recovery/`                    |
+| `emergencyCheckpoint`                           | false      | Save when interrupted between updates. MAPPO and self-play always do |
+| `remoteBackupBackend`, `remoteBackupTarget`     | `none`     | `none`, `filesystem` or `kaggle`, and where backups go               |
+| `remoteBackupEverySeconds`                      | 3600       | Shortest time between backups                                        |
+| `validateImitation`                             | false      | Validate imitation during training and keep the best actor           |
+| `validationEveryEpochs`, `validationEverySteps` | 1, null    | Validation cadence                                                   |
+| `validationBatchSize`                           | null       | Batch size for validation                                            |
+| `selectionMetric`                               | `nll`      | Imitation selection by `nll` or `accuracy`                           |
+| `earlyStoppingMinDelta`                         | 0          | Smallest improvement that counts                                     |
+| `detailedMetrics`                               | false      | Log padding, history length, progress and checkpoint age             |
 
 The top-level `memoryLimitMb` also stops supervised and imitation training when the process tree uses more memory. It needs `psutil`.
 
@@ -75,6 +75,27 @@ python -m literature_ai.training.runner --stage supervised --resume <checkpoint-
 This picks the newest checkpoint that loads and holds finite weights. If the validation path was the same as the training path, moving the training path moves both.
 
 Budgets, checkpoint timing, backup settings, precision and the cache folder may change on resume. Settings that define an update or model selection must stay the same.
+
+### Reinforcement learning
+
+A checkpoint always lies between two updates. It holds the weights, both optimizers, the random generators, the opponent pool, the curriculum and the progress, so a resumed run ends with exactly the weights of a run that was never stopped. A game in progress is never saved: a resumed run plays it again from the start.
+
+- **Interrupts:** Ctrl+C or a termination signal lets the running update finish, saves `mappo-latest.pt` or `self_play-latest.pt`, and stops. A second one stops at once and saves nothing, so the last saved update counts.
+- **Time limits:** a game that is cut off by `wallClockSeconds` or `timeBudgetSeconds` is dropped, not trained on. The run ends with status `time_budget`, or `game_budget` when `maxGames` is used up.
+- **Budgets:** a stopped run continues to its original `maxUpdates`. Resuming a finished run, or setting another `maxUpdates`, adds that many updates.
+- **Fixed settings:** a resume refuses other values for the PPO, reward, difficulty and game length settings.
+- **Not supported:** learning rate schedules, warmup, mixed precision and gradient accumulation. A configuration that asks for them is refused.
+
+#### Seeds and evaluation baselines
+
+Since 2026-12-30, MAPPO, self-play and evaluation games take their deals, thinking times and seat order from the dataset generator's code. Before that, the bridge used its own shuffle, which was biased, and its clock moved only when a stage expired.
+
+- **A seed now plays another game.** The same seed still gives the same game every time, also in a new engine process. It does not give the game that it gave before the change, and seed 0 is no longer the same as seed 1.
+- **Old results cannot be compared.** Win rates and other results from games played before the change need a new baseline: evaluate the reference policies again with the current code, and compare new policies only with that.
+- **Old MAPPO and self-play checkpoints** still load, but a resumed run continues with the new games. Start such runs again. Ownership and imitation checkpoints are not affected, because those stages do not use the bridge.
+- **One difference from the dataset remains.** The generator lets a seat run past its deadline on purpose about 1% of the time. In the bridge, a seat that can act always acts in time.
+
+The rules and rewards did not change.
 
 MAPPO saves `mappo-<update>.pt` every `checkpointFrequency` updates or `checkpointEverySeconds`, and prunes only those files. Self-play saves `self_play-latest.pt` every `checkpointEverySteps` updates or `checkpointEverySeconds`. Policy snapshots (`*.snapshot.pt`) cannot resume training, and a moved self-play checkpoint finds its snapshots beside it.
 

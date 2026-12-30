@@ -1,6 +1,6 @@
 # Training follow-ups
 
-Open issues, updated on 2026-12-28 after the training speed work on `feat/ml-training-optimization`. Priority 1 items block full-pilot or production training.
+Open issues, updated on 2026-12-30 after the MAPPO work on `perf/mappo-training`. Priority 1 items block full-pilot or production training.
 
 ## Priority 1
 
@@ -17,12 +17,35 @@ Open issues, updated on 2026-12-28 after the training speed work on `feat/ml-tra
 8. **Offline value labels are unused.** The critic needs full hands, which training views do not contain.
 9. **Approved imitation policies are listed twice.** Python holds fixed policy IDs that include a settings hash. After a change to a heuristic's settings, update `APPROVED_IMITATION_POLICIES` and `contracts/imitation-eligibility.json`, or its records are refused.
 
-The blockers for MAPPO are listed in [readiness.md](../benchmark/phase-6/final-cleanup/readiness.md).
+### Before a real MAPPO run
+
+Planned for the next phase, in addition to playing several games side by side with batched bridge requests and batched GPU inference:
+
+- **Games per update:** each update uses one game, which makes the gradients noisy. Use several.
+- **Game length:** the MAPPO and self-play configurations stop games long before anyone wins. See [KAGGLE.md](KAGGLE.md#mappo-and-self-play).
+- **Value scale:** winning is worth 100 and a set 5, and the critic learns these numbers directly. Its loss starts above 1,000 while its gradient is clipped at 0.5, so it probably learns slowly. Investigate normalizing the returns, which would not change the rewards.
+- **Declaration accuracy:** `declaration_accuracy` in the evaluation counts every declaration that awards a set as correct, but a wrong one awards the set to the other team.
+- **Memory size:** `retained_memory_sizes` in the evaluation is always 0, because the memory lives in the bridge.
+- **Evaluation baseline:** results from before 2026-12-30 [cannot be compared](TRAINING_PIPELINE.md#seeds-and-evaluation-baselines) with new ones. Measure the reference policies again, after the two metrics above are corrected.
+
+Deferred:
+
+- **What the critic sees:** it is not told whose turn it is outside the acting seat, the time left or the set being declared. Adding this changes the critic's shape and its checkpoints.
+- **A Rust engine:** the bridge takes too little of the time to justify it. See the [measurements](../benchmark/mappo-training/README.md#where-the-time-goes-now).
+- **Auxiliary ownership loss:** it still runs one record at a time. With a frozen encoder it changes nothing, so leave `auxBeliefCoef` at 0 there.
+
+Not verified:
+
+- **The real imitation checkpoint:** MAPPO was started only from an imitation checkpoint made by a test, with random weights. Try the real one first.
+- **Kaggle:** neither the speed nor stopping and resuming was tried there. The measurements are from one laptop with Windows.
+- **Learning:** the tests show that updates are calculated correctly, not that a policy gets stronger. No long run was made.
+- **GPU memory:** the peak of 301 MB is from three games between untrained policies. Longer games need more.
+- **Termination signals:** the tests raise the interrupt inside the process. A real stop by Kaggle was not tried.
 
 ## Priority 3
 
 10. `wallClockSeconds` and `maxUpdates` have no effect on supervised training. Use `production.timeBudgetSeconds` and `production.maxOptimizerSteps`.
-11. CI does not run `ruff`, which now passes.
+11. CI does not run `ruff`. On `main` at `4a35e1b` it reports two long lines in `persistence.py` and `supervised.py` and one import order in `test_ownership_projection.py`.
 12. The run log keeps all its rows in memory until the run ends. At one row per 10 steps this is small, but it grows with the run.
 13. The runner cannot validate on its own training records. For an overfitting test, read `train/epoch_loss`.
 14. W&B sweeps, alerts and a weights-only artifact export are not implemented.
@@ -41,6 +64,13 @@ With the generator and its configuration, the pilot seed reproduces every deal, 
 - Do not use the pilot's test split for a published or competitive result.
 - Draw a new, private seed for the production dataset, and do not write it in reports.
 - The all-zero and counting seeds in `benchmark/phase-5-stage-5.5-pilot.json` and `evals/dataset/fixtures` are test values and harmless.
+
+## Fixed on 2026-12-30
+
+- **Games:** endgame votes that never ended; a crash when a declarer's teammates hold no cards; a crash after every finished game; rewards shifted by one step for each expired stage; a biased shuffle; a clock that stood still; difficulty ratings that did not reach the memory; seed 0 playing the same game as seed 1.
+- **MAPPO:** CUDA runs failing at the first decision; the same minibatch order in every update; the encoder's learning rate being ignored in joint fine-tuning, which also trained on outdated ownership.
+- **Recovery:** interrupts saving half an update; resumed runs repeating their whole budget; settings not compared on resume; a resumed opponent pool losing its size and snapshot settings; ignored settings accepted silently.
+- **Speed:** [benchmark/mappo-training](../benchmark/mappo-training/README.md) has the measurements.
 
 ## Fixed on 2026-12-28
 
