@@ -78,15 +78,23 @@ class DataPlan:
     def open(self) -> Iterator[TrainingData]:
         """Validate every record once, then select. Test records are never selected."""
         config = self.config
-        with ShardReader(config.data_workers, config.prefetch_chunks) as reader:
+        # A persistent DataLoader resets its iterator on each call to iter().
+        # Step-based validation can run while the training iterator is suspended,
+        # so each split needs its own reader, even when both share one ViewIndex.
+        with (
+            ShardReader(config.data_workers, config.prefetch_chunks) as reader,
+            ShardReader(config.data_workers, config.prefetch_chunks) as validation_reader,
+        ):
             index = self._index(self.train_path, reader)
             keep = config.shuffle_buffer
             train = StreamedRecords(index, reader, "train", self.objective, keep)
             validation = None
             if self.validation_path is not None:
                 if self.validation_path != self.train_path:
-                    index = self._index(self.validation_path, reader)
-                validation = StreamedRecords(index, reader, "validation", self.objective, keep)
+                    index = self._index(self.validation_path, validation_reader)
+                validation = StreamedRecords(
+                    index, validation_reader, "validation", self.objective, keep
+                )
                 # Checked before the limits, which could hide an overlap.
                 self._check_isolation(train, validation)
             eligible = {"train": train, "validation": validation}

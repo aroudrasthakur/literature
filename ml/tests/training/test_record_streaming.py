@@ -194,6 +194,50 @@ def test_limits_select_after_split_and_eligibility(dataset, capsys) -> None:
     assert games(max_train_records=10**9)[0][0] == train
 
 
+@pytest.mark.parametrize("objective", ["ownership", "imitation"])
+def test_mid_epoch_validation_does_not_reset_training_reader(dataset, objective) -> None:
+    def selected(workers: int) -> DataPlan:
+        config = TrainingConfig(
+            dataset_path=str(dataset),
+            demonstration_path=str(dataset),
+            validation_demonstration_path=str(dataset),
+            stage="imitation" if objective == "imitation" else "supervised",
+            data_workers=workers,
+            prefetch_chunks=1,
+            shuffle_buffer=16,
+        )
+        if objective == "imitation":
+            return DataPlan.for_imitation(config)
+        return DataPlan.for_supervised(config)
+
+    order = EpochOrder(5, 0, 16)
+    with selected(0).open() as serial:
+        assert serial.validation is not None
+        expected_train = [
+            key(record) for batch in serial.train.batches(16, order) for record in batch
+        ]
+        expected_validation = [
+            key(record) for batch in serial.validation.batches(16) for record in batch
+        ]
+
+    with selected(2).open() as data:
+        assert data.validation is not None
+        # Neither split fits in the retained-record cache: exercise the live loaders.
+        assert len(data.train) > data.train.keep
+        assert len(data.validation) > data.validation.keep
+        assert data.train.index is data.validation.index
+        training = data.train.batches(16, order)
+        actual = [key(record) for record in next(training)]
+        for _ in range(2):
+            measured = [
+                key(record) for batch in data.validation.batches(16) for record in batch
+            ]
+            assert measured == expected_validation
+            actual.extend(key(record) for record in next(training))
+        actual.extend(key(record) for batch in training for record in batch)
+        assert actual == expected_train
+
+
 def test_limits_do_not_hide_shared_games(tmp_path) -> None:
     train = make_rows("same", 2)
     shared = [json.loads(json.dumps(row)) for row in train[:PER_GAME]]
