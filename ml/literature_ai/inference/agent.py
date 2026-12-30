@@ -55,6 +55,12 @@ class Reconstruction:
     diagnostics: dict[str, np.ndarray]
 
 
+def visible_constraints(eligible: np.ndarray) -> np.ndarray:
+    constraints = np.where(eligible, POSSIBLE, IMPOSSIBLE).astype(np.int8)
+    constraints[eligible & (eligible.sum(axis=-1, keepdims=True) == 1)] = CONFIRMED
+    return constraints
+
+
 class LiteratureAgent:
     def __init__(
         self,
@@ -142,12 +148,10 @@ class LiteratureAgent:
             eligible, device=encoded["ownership_logits"].device
         ).unsqueeze(0)
         ownership = project_ownership(encoded["ownership_logits"], eligibility)[0].cpu().numpy()
-        constraints = np.where(eligible, POSSIBLE, IMPOSSIBLE).astype(np.int8)
-        constraints[eligible & (eligible.sum(axis=-1, keepdims=True) == 1)] = CONFIRMED
         reconstruction = Reconstruction(
             beliefs=BeliefOutput(
                 ownership=ownership,
-                constraints=constraints,
+                constraints=visible_constraints(eligible),
                 set_beliefs=np.zeros((9, 3), dtype=np.float32),
                 set_available=np.zeros(9, dtype=np.float32),
                 resolved_mask=~eligible.any(axis=-1),

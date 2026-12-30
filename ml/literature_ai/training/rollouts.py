@@ -8,22 +8,36 @@ import numpy as np
 import torch
 
 from literature_ai.contracts.actions import ActionCandidate
+from literature_ai.contracts.catalog import SET_COUNT
 from literature_ai.contracts.critic import CriticInput
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.events import event_from_mapping
 from literature_ai.contracts.observation import parse_observation
-from literature_ai.contracts.seats import SEAT_IDS, team_of
+from literature_ai.contracts.outputs import FEATURE_COUNT
+from literature_ai.contracts.seats import PLAYER_COUNT, SEAT_IDS, team_of
 from literature_ai.data.training_view import (
     ego_action_to_engine,
     enumerate_ego_candidates,
     parse_actor_input,
 )
 from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
-from literature_ai.inference.agent import LiteratureAgent
+from literature_ai.inference.agent import LiteratureAgent, visible_constraints
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig
+from literature_ai.training.policy_batch import encode_decision, score_views
 from literature_ai.training.rewards import RewardTracker
 from literature_ai.training.rollout_buffer import DecisionRecord, RolloutBuffer
+
+
+def _constant(array: np.ndarray) -> np.ndarray:
+    array.setflags(write=False)
+    return array
+
+
+# The actor input carries no strategic features or set beliefs, so records share these.
+_NO_SET_BELIEFS = _constant(np.zeros((SET_COUNT, 3), dtype=np.float32))
+_NO_SETS_AVAILABLE = _constant(np.zeros(SET_COUNT, dtype=np.float32))
+_NO_FEATURES = _constant(np.zeros((PLAYER_COUNT, SET_COUNT, FEATURE_COUNT), dtype=np.float32))
 
 
 class LegacySeatController(Protocol):
@@ -175,21 +189,23 @@ def _boundary_values(
     policy: TrainablePolicy,
     device: torch.device,
 ) -> tuple[dict[str, float], dict[str, dict[str, Any]]]:
-    values: dict[str, float] = {}
-    inputs: dict[str, dict[str, Any]] = {}
-    for seat in SEAT_IDS:
-        payload = env.critic_state(seat)
-        inputs[seat] = payload
-        with torch.no_grad():
-            values[seat] = float(
-                policy.value(
-                    critic_from_bridge(payload, agents[seat].difficulty.normalized),
-                    device,
-                )
-                .detach()
-                .item()
-            )
-    return values, inputs
+    inputs = {seat: env.critic_state(seat) for seat in SEAT_IDS}
+    values = _values(
+        policy,
+        [
+            critic_from_bridge(payload, agents[seat].difficulty.normalized)
+            for seat, payload in inputs.items()
+        ],
+        device,
+    )
+    return dict(zip(inputs, values, strict=True)), inputs
+
+
+def _values(
+    policy: TrainablePolicy, critic_inputs: list[CriticInput], device: torch.device
+) -> list[float]:
+    with torch.no_grad():
+        return policy.value_batch(critic_inputs, device).squeeze(-1).cpu().tolist()
 
 
 def collect_policy_rollout(
@@ -242,53 +258,19 @@ def collect_policy_rollout(
         observation_payload = env.actor_input(seat)
         actor_input = parse_actor_input(observation_payload)
         agent = agents[seat]
-        reconstruction = agent.observe_actor_input(actor_input)
         candidates = enumerate_ego_candidates(actor_input["legalActions"])
         if not candidates:
             raise ContractError(f"seat {seat} was selected without a legal action")
-        acting_policy = policy if not seat_policies else seat_policies.get(seat, policy)
-        pending = DecisionRecord(
-            game_id=str(env._status.get("gameId", "")),
-            seat_id=seat,
-            team_id=team_of(seat),
-            policy_version="pending",
-            decision_index=decisions,
-            transition_index=int(env._status.get("transitions", 0)),
-            observation=observation_payload,
-            memory_event_ids=(),
-            retained_events=(),
-            forgotten_request=False,
-            constraints=reconstruction.beliefs.constraints.copy(),
-            ownership=reconstruction.beliefs.ownership.copy(),
-            set_beliefs=reconstruction.beliefs.set_beliefs.copy(),
-            set_available=reconstruction.beliefs.set_available.copy(),
-            features=reconstruction.features.values.copy(),
-            candidates=[candidate.payload for candidate in candidates],
-            action_mask=np.ones(len(candidates), dtype=bool),
-            selected_index=0,
-            old_log_prob=0.0,
-            old_value=0.0,
-            critic_input={},
-            difficulty=agent.difficulty.rating,
-            current_policy=True,
-            sample_seed=agent.seed,
-            now_ms=now_ms,
-            behavior_log_prob=0.0,
-            controller_type="pending",
-            policy_id="pending",
-            log_prob_available=True,
-        )
-        with torch.no_grad():
-            logits, mask = _score_actor_record(acting_policy, pending, candidates, device)
-            log_probs = acting_policy.action_log_probs(logits, mask)[0]
-        if (~mask[0, : len(candidates)]).any():
-            raise ContractError("legal candidate mask unexpectedly hid a legal action")
-        seat_rng = resolved_rngs[seat]
         controller = None if controllers is None else controllers.get(seat)
-        if controller is not None and hasattr(controller, "select"):
-            action = controller.select(
-                observation_payload, candidates, seat_rng, reconstruction, device
-            )
+        if hasattr(controller, "select"):
+            acting_policy = getattr(controller, "policy", None)
+        else:
+            acting_policy = (seat_policies or {}).get(seat, policy)
+        view = encode_decision(actor_input, candidates)
+        scores = None if acting_policy is None else score_views(acting_policy, [view], device)[0]
+        seat_rng = resolved_rngs[seat]
+        if hasattr(controller, "select"):
+            action = controller.select(observation_payload, candidates, seat_rng, scores, device)
             selected = action.selected_index
             behavior_log_prob = action.log_prob
             controller_type = action.controller_type
@@ -296,15 +278,15 @@ def collect_policy_rollout(
             current_flag = action.current_policy
             if current_flag != (seat in controlled):
                 raise ContractError("controller current-policy flag does not match seat assignment")
-        elif controller is not None and hasattr(controller, "select_index"):
+        elif hasattr(controller, "select_index"):
             selected = controller.select_index(observation_payload, candidates, seat_rng)
-            behavior_log_prob = float(log_probs[selected])
+            behavior_log_prob = float(scores.log_probs[selected])
             controller_type = "legacy"
             policy_id = "legacy"
             current_flag = seat in controlled
         else:
-            selected = _sample_index(log_probs[: len(candidates)], seat_rng)
-            behavior_log_prob = float(log_probs[selected])
+            selected = _sample_index(scores.log_probs, seat_rng)
+            behavior_log_prob = float(scores.log_probs[selected])
             controller_type = "current" if seat in controlled else "historical"
             policy_id = "current" if seat in controlled else "historical"
             current_flag = seat in controlled
@@ -312,17 +294,8 @@ def collect_policy_rollout(
             raise ContractError("controller selected an out-of-range candidate")
         if current_flag and behavior_log_prob is None:
             raise ContractError("current-policy decisions require a behavior log probability")
-        critic_payload = env.critic_state(seat)
-        with torch.no_grad():
-            value = float(
-                acting_policy.value(
-                    critic_from_bridge(critic_payload, agent.difficulty.normalized),
-                    device,
-                )
-                .detach()
-                .item()
-            )
-        stored_log_prob = 0.0 if behavior_log_prob is None else float(behavior_log_prob)
+        # Only these decisions are trained on, so only they need a value.
+        critic_payload = env.critic_state(seat) if current_flag else {}
         record = DecisionRecord(
             game_id=str(env._status.get("gameId", "")),
             seat_id=seat,
@@ -336,16 +309,16 @@ def collect_policy_rollout(
             forgotten_request=any(
                 entry.get("missingLater", 0) > 0 for entry in actor_input["history"]
             ),
-            constraints=reconstruction.beliefs.constraints.copy(),
-            ownership=reconstruction.beliefs.ownership.copy(),
-            set_beliefs=reconstruction.beliefs.set_beliefs.copy(),
-            set_available=reconstruction.beliefs.set_available.copy(),
-            features=reconstruction.features.values.copy(),
+            constraints=visible_constraints(view.eligible),
+            ownership=None if scores is None else scores.ownership,
+            set_beliefs=_NO_SET_BELIEFS,
+            set_available=_NO_SETS_AVAILABLE,
+            features=_NO_FEATURES,
             candidates=[candidate.payload for candidate in candidates],
             action_mask=np.ones(len(candidates), dtype=bool),
             selected_index=selected,
-            old_log_prob=stored_log_prob,
-            old_value=value,
+            old_log_prob=0.0 if behavior_log_prob is None else float(behavior_log_prob),
+            old_value=0.0,
             critic_input=critic_payload,
             difficulty=agent.difficulty.rating,
             current_policy=current_flag,
@@ -355,6 +328,7 @@ def collect_policy_rollout(
             controller_type=controller_type,
             policy_id=policy_id,
             log_prob_available=behavior_log_prob is not None,
+            view=view,
         )
         try:
             env.step(ego_action_to_engine(seat, candidates[selected].payload))
@@ -366,9 +340,6 @@ def collect_policy_rollout(
         record.truncated = env.truncations[seat]
         buffer.add(record)
         decisions += 1
-        if env.agents:
-            for other in SEAT_IDS:
-                agents[other].observe_actor_input(env.actor_input(other))
     if not env.agents:
         buffer.terminated = env.terminations["A1"]
         buffer.truncated = env.truncations["A1"]
@@ -383,6 +354,14 @@ def collect_policy_rollout(
         values, inputs = _boundary_values(env, agents, policy, device)
         buffer.bootstrap_values = values
         buffer.bootstrap_critic_inputs = inputs
+    # The weights stay the same during a rollout, so all values can be computed at once.
+    current = buffer.current_policy_records()
+    if current:
+        inputs = [
+            critic_from_bridge(item.critic_input, item.difficulty / 100.0) for item in current
+        ]
+        for item, value in zip(current, _values(policy, inputs, device), strict=True):
+            item.old_value = value
     buffer.match_difficulties = {
         seat: agents[seat].difficulty.rating for seat in SEAT_IDS if seat in agents
     }

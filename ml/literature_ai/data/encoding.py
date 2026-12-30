@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from literature_ai.contracts.actions import ActionCandidate
 from literature_ai.contracts.catalog import CARD_COUNT
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.outputs import FEATURE_COUNT
@@ -115,10 +116,29 @@ def _encode(
     )
 
 
+def encode_decision_view(
+    actor_input: dict[str, Any],
+    candidates: list[ActionCandidate],
+    owners: np.ndarray,
+    unknown_mask: np.ndarray,
+) -> EncodedView:
+    """Encode an accepted actor input and its legal actions. Nothing is selected yet."""
+    history = merged_actor_history(actor_input)
+    decision = _encode_candidates(actor_input, candidates, 0)
+    return _encode("", "", actor_input, history, owners, unknown_mask, decision)
+
+
 def encode_demonstration(
     actor_input: dict[str, Any], targets: dict[str, Any]
 ) -> EncodedDemonstration:
     candidates = enumerate_ego_candidates(actor_input["legalActions"])
+    selected = selected_candidate_index(candidates, targets.get("action"))
+    return _encode_candidates(actor_input, candidates, selected)
+
+
+def _encode_candidates(
+    actor_input: dict[str, Any], candidates: list[ActionCandidate], selected: int
+) -> EncodedDemonstration:
     scores = actor_input["table"]["scores"]
     pair = (scores["own"] / 5.0, scores["opponent"] / 5.0)
     # Training views carry no strategic features, so the actor sees zeros.
@@ -128,16 +148,19 @@ def encode_demonstration(
             [candidate_values(candidate) + shared for candidate in candidates], dtype=np.float32
         ),
         kinds=tuple(candidate.kind for candidate in candidates),
-        selected=selected_candidate_index(candidates, targets.get("action")),
+        selected=selected,
         phase=PHASE_INDEX[actor_input["table"]["phase"]["kind"]],
         scores=pair,
     )
 
 
 def collate_demonstrations(
-    views: list[EncodedView], device: torch.device, pin_memory: bool = True
+    views: list[EncodedView], device: torch.device, pin_memory: bool = True, history: bool = True
 ) -> dict[str, Any]:
-    """The actor's inputs for a batch of decisions. Owner labels are left out."""
+    """The actor's inputs for a batch of decisions. Owner labels are left out.
+
+    Without `history` it leaves out what only the Transformer reads.
+    """
     decisions = [view.demonstration for view in views if view.demonstration is not None]
     if len(decisions) != len(views):
         raise ContractError("imitation requires records that were encoded with their actions")
@@ -154,7 +177,6 @@ def collate_demonstrations(
         mask[row, :count] = True
         phase[row, decision.phase] = 1.0
     host = {
-        "observation_vectors": torch.from_numpy(np.stack([view.observation for view in views])),
         "candidates": torch.from_numpy(candidates),
         "candidate_mask": torch.from_numpy(mask),
         "phase": torch.from_numpy(phase),
@@ -164,15 +186,18 @@ def collate_demonstrations(
         ),
         "selected": torch.tensor([decision.selected for decision in decisions]),
         "eligible_owners": torch.from_numpy(np.stack([view.eligible for view in views])),
-        **pad_events([(view.events, view.extras) for view in views]),
     }
+    if history:
+        host["observation_vectors"] = torch.from_numpy(np.stack([v.observation for v in views]))
+        host.update(pad_events([(view.events, view.extras) for view in views]))
     if pin_memory and device.type == "cuda":
         host = {name: value.pin_memory() for name, value in host.items()}
     batch = {name: value.to(device, non_blocking=True) for name, value in host.items()}
-    events = {name: batch.pop(name) for name in ("columns", "extras", "padding")}
+    if history:
+        events = {name: batch.pop(name) for name in ("columns", "extras", "padding")}
+        batch["event_batch"] = event_batch_from(events)
     return {
         **batch,
-        "event_batch": event_batch_from(events),
         "lengths": [view.history_length for view in views],
         "kinds": [decision.kinds[decision.selected] for decision in decisions],
     }

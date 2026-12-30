@@ -247,5 +247,5 @@ class TrainablePolicy(nn.Module):
         return self.critic(vector)
 
     def value_batch(self, critic_inputs: list[CriticInput], device: torch.device) -> torch.Tensor:
-        vectors = torch.stack([encode_critic_input(item).to(device) for item in critic_inputs])
+        vectors = torch.stack([encode_critic_input(item) for item in critic_inputs]).to(device)
         return self.critic(vectors)

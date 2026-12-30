@@ -55,7 +55,7 @@ from literature_ai.training.imitation import (
     load_policy_state,
     train_behavior_cloning,
 )
-from literature_ai.training.mappo import mappo_optimize, recompute_record_outputs
+from literature_ai.training.mappo import mappo_optimize, recompute_record_outputs, rollout_batch
 from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.observability import (
     WANDB_MODES,
@@ -63,6 +63,7 @@ from literature_ai.training.observability import (
     training_metadata,
 )
 from literature_ai.training.persistence import RemoteBackup
+from literature_ai.training.policy_batch import RolloutBatch
 from literature_ai.training.population import (
     OpponentPopulation,
     OpponentSpec,
@@ -578,10 +579,16 @@ def _train_imitation(
     return result
 
 
-def _verify_behavior_probabilities(policy: TrainablePolicy, records, device: torch.device) -> None:
+def _verify_behavior_probabilities(
+    policy: TrainablePolicy, records, device: torch.device, batch: RolloutBatch | None = None
+) -> None:
     policy.set_eval_mode()
     with torch.no_grad():
-        recomputed, _entropy, _values = recompute_record_outputs(policy, records, device)
+        recomputed, _entropy, _values = (
+            recompute_record_outputs(policy, records, device)
+            if batch is None
+            else batch.evaluate(list(range(len(records))))
+        )
     stored = torch.tensor([record.old_log_prob for record in records], dtype=torch.float32)
     if torch.max(torch.abs(recomputed.cpu() - stored)) > LOG_PROB_TOLERANCE:
         raise ContractError(
@@ -622,7 +629,10 @@ def _optimize_buffer(
     if not current:
         raise ContractError("MAPPO collected no current-policy decisions")
     current_records = [item[0] for item in current]
-    _verify_behavior_probabilities(policy, current_records, device)
+    # The check encodes every decision anew, and the epochs reuse that if the encoder is frozen.
+    policy.set_train_mode(config.freeze_belief_encoder)
+    batch = rollout_batch(policy, current_records, device)
+    _verify_behavior_probabilities(policy, current_records, device, batch)
     if not np.isfinite(advantages).all() or not np.isfinite(returns).all():
         raise ContractError("nonfinite advantages or returns")
     return mappo_optimize(
@@ -640,6 +650,7 @@ def _optimize_buffer(
         device,
         observer,
         update,
+        batch,
     )
 
 
