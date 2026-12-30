@@ -11,7 +11,7 @@ from literature_ai.contracts.seats import PLAYER_COUNT, seat_index
 from literature_ai.data.training_view import merged_actor_history, parse_actor_input
 from literature_ai.models.embeddings import batch_event_tensors, encode_actor_input_vector
 from literature_ai.models.trainable import TrainablePolicy
-from literature_ai.reasoning.constraints import IMPOSSIBLE
+from literature_ai.reasoning.constraints import IMPOSSIBLE, POSSIBLE
 from literature_ai.training.config import TrainingConfig
 from literature_ai.training.ownership import check_ownership_labels, ownership_loss
 from literature_ai.training.profiling import StepObserver
@@ -85,6 +85,10 @@ def auxiliary_ownership_loss(
         check_ownership_labels(
             unknown.sum(), (constraints[cards, owners[cards]] == IMPOSSIBLE).sum()
         )
+        # Keep the ActorInput training objective identical to supervised learning.
+        # The observation-derived constraints above still validate the labels.
+        if "playerId" not in record.observation:
+            constraints = np.full_like(constraints, POSSIBLE)
         loss, _checks = ownership_loss(
             logits,
             torch.tensor(owners, dtype=torch.long, device=device).unsqueeze(0),
