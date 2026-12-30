@@ -1,0 +1,134 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "python": "3.12.6",
+    "torch": "2.11.0+cu128",
+    "device": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+    "cpu_threads": 4
+  },
+  "settings": {
+    "games": 3,
+    "ppo_epochs": 4,
+    "batch_size": 64,
+    "model": {
+      "schemaVersion": 1,
+      "cardEmbeddingDim": 32,
+      "seatEmbeddingDim": 16,
+      "eventEmbeddingDim": 64,
+      "modelDim": 128,
+      "transformerLayers": 2,
+      "attentionHeads": 4,
+      "feedforwardDim": 256,
+      "actorHiddenDim": 128,
+      "criticHiddenDim": 128,
+      "dropout": 0.0
+    }
+  },
+  "games": [
+    {
+      "decisions": 264,
+      "transitions": 265,
+      "finished": 1,
+      "rollout_seconds": 4.497717200021725,
+      "ppo_seconds": 0.638295000011567,
+      "loss": 406.6866760253906
+    },
+    {
+      "decisions": 230,
+      "transitions": 231,
+      "finished": 1,
+      "rollout_seconds": 3.78984829998808,
+      "ppo_seconds": 0.5852327999891713,
+      "loss": 834.296875
+    },
+    {
+      "decisions": 261,
+      "transitions": 262,
+      "finished": 1,
+      "rollout_seconds": 4.621836000005715,
+      "ppo_seconds": 0.8367130999686196,
+      "loss": 729.4013671875
+    }
+  ],
+  "throughput": {
+    "decisions_per_second": 50.43540652652883,
+    "transitions_per_second": 50.63581211537596,
+    "games_per_minute": 12.024335330828066,
+    "rollout_decisions_per_second": 58.48450836385346,
+    "ppo_samples_per_second": 1465.8479986708917,
+    "rollout_seconds_per_game": 4.3031338333385065,
+    "ppo_seconds_per_game": 0.6867469666564526
+  },
+  "usage": {
+    "process_cpu_percent_mean": 148.4,
+    "process_cpu_percent_peak": 387.7,
+    "process_ram_mb_mean": 1635.0,
+    "process_ram_mb_peak": 1646.5,
+    "gpu_percent_mean": 12.0,
+    "gpu_percent_peak": 63.0,
+    "peak_vram_mb": 300.67919921875
+  },
+  "inference_decisions_per_second": {
+    "1": 116.41388483271287,
+    "6": 592.9421355992531,
+    "32": 3100.8402955459774,
+    "64": 3884.485119542785
+  },
+  "profile": {
+    "game": {
+      "decisions": 264,
+      "transitions": 265,
+      "finished": 1,
+      "rollout_seconds": 4.683774300036021,
+      "ppo_seconds": 0.8922217999934219,
+      "loss": 406.6866760253906
+    },
+    "parts": {
+      "ppo/actor": {
+        "seconds": 0.0625,
+        "calls": 21,
+        "rows": 1320
+      },
+      "ppo/critic": {
+        "seconds": 0.0099,
+        "calls": 21,
+        "rows": 1320
+      },
+      "ppo/transformer": {
+        "seconds": 0.3268,
+        "calls": 7,
+        "rows": 264
+      },
+      "rollout/actor": {
+        "seconds": 0.6575,
+        "calls": 264,
+        "rows": 264
+      },
+      "rollout/bridge": {
+        "seconds": 1.0311,
+        "calls": 795,
+        "rows": 795
+      },
+      "rollout/critic": {
+        "seconds": 0.0008,
+        "calls": 1,
+        "rows": 264
+      },
+      "rollout/json": {
+        "seconds": 0.2592,
+        "calls": 1590,
+        "rows": 1590
+      },
+      "rollout/transformer": {
+        "seconds": 1.5209,
+        "calls": 264,
+        "rows": 264
+      }
+    }
+  },
+  "checkpoint": {
+    "save_seconds": 0.12666840001475066,
+    "megabytes": 3.97360897064209
+  }
+}
