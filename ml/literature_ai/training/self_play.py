@@ -14,7 +14,10 @@ from literature_ai.inference.agent import LiteratureAgent
 from literature_ai.memory.store import SeatMemory
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
-from literature_ai.training.checkpoints import load_training_checkpoint
+from literature_ai.training.checkpoints import (
+    check_actor_ownership_semantics,
+    load_training_checkpoint,
+)
 from literature_ai.training.config import TrainingConfig
 from literature_ai.training.controllers import (
     NeuralPolicyController,
@@ -111,6 +114,7 @@ def mixed_difficulty_assignment(base: int, offsets: dict[str, int]) -> dict[str,
 
 def load_frozen_policy(checkpoint: str, device: torch.device) -> TrainablePolicy:
     payload = load_training_checkpoint(checkpoint)
+    check_actor_ownership_semantics(payload)
     model_config = ModelConfig.from_dict(payload["modelConfig"])
     agents = build_seat_agents(0, 100, model_config)
     policy = TrainablePolicy(agents["A1"].transformer, agents["A1"].actor, agents["A1"].critic)

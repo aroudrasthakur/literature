@@ -22,6 +22,7 @@ from literature_ai.contracts.version import (
     RULESET_ID,
     RULESET_VERSION,
 )
+from literature_ai.models.actor import ACTOR_SCORING_VERSION
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.reasoning.ownership_projection import ACTOR_OWNERSHIP_PROJECTION
@@ -179,6 +180,7 @@ def save_training_checkpoint(
         "epoch": extras.get("epoch", step),
         "stage": config.stage,
         "actorOwnershipProjection": ACTOR_OWNERSHIP_PROJECTION,
+        "actorScoringVersion": ACTOR_SCORING_VERSION,
         "policyVersion": policy_version,
         "transformer": policy.transformer.state_dict(),
         "actor": policy.actor.state_dict(),
@@ -271,6 +273,11 @@ def check_actor_ownership_semantics(payload: dict[str, Any]) -> None:
         if payload.get("actorOwnershipProjection") != ACTOR_OWNERSHIP_PROJECTION:
             raise ContractError(
                 "actor ownership projection differs from checkpoint; "
+                "initialize imitation from a supervised checkpoint"
+            )
+        if payload.get("actorScoringVersion") != ACTOR_SCORING_VERSION:
+            raise ContractError(
+                "actor scoring version differs from checkpoint; "
                 "initialize imitation from a supervised checkpoint"
             )
 

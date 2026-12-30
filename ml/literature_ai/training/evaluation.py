@@ -16,7 +16,10 @@ from literature_ai.data.dataset import InMemorySupervisedDataset
 from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
-from literature_ai.training.checkpoints import load_training_checkpoint
+from literature_ai.training.checkpoints import (
+    check_actor_ownership_semantics,
+    load_training_checkpoint,
+)
 from literature_ai.training.config import TrainingConfig
 from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.population import OpponentSpec
@@ -113,6 +116,7 @@ def load_evaluation_policy(
 ) -> tuple[TrainablePolicy, dict, ModelConfig]:
     if checkpoint:
         payload = load_training_checkpoint(checkpoint)
+        check_actor_ownership_semantics(payload)
         model_config = ModelConfig.from_dict(payload["modelConfig"])
         agents = build_seat_agents(seed, 100, model_config)
         policy = TrainablePolicy(agents["A1"].transformer, agents["A1"].actor, agents["A1"].critic)

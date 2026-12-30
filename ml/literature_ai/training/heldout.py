@@ -45,6 +45,7 @@ LIMITATIONS = (
 
 def load_policy(checkpoint: str | Path) -> tuple[TrainablePolicy, dict[str, Any]]:
     payload = load_training_checkpoint(checkpoint)
+    check_actor_ownership_semantics(payload)
     model = ModelConfig.from_dict(payload["modelConfig"])
     agent = build_seat_agents(0, 100, model)["A1"]
     policy = TrainablePolicy(agent.transformer, agent.actor, agent.critic, model)
@@ -76,8 +77,6 @@ def evaluate_heldout(
     objective = objective or ("imitation" if payload.get("stage") == "imitation" else "ownership")
     if objective not in ("ownership", "imitation"):
         raise ContractError("objective must be ownership or imitation")
-    if objective == "imitation":
-        check_actor_ownership_semantics(payload)
     settings = ProductionConfig(precision=precision, validation_batch_size=batch_size)
     settings.validate()
     config = TrainingConfig(device=device, batch_size=batch_size, production=settings)

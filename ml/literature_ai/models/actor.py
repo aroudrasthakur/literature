@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import math
+
 import torch
 from torch import nn
 
 from literature_ai.contracts.actions import ActionCandidate
-from literature_ai.contracts.catalog import card_index, set_id_of
+from literature_ai.contracts.catalog import CARD_COUNT, card_index, set_id_of
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import PHASES
 from literature_ai.contracts.outputs import FEATURE_COUNT
@@ -22,6 +24,11 @@ ACTION_KIND_INDEX = {
     "CAST_VOTE": 7,
 }
 CANDIDATE_DIM = 8 + 9 + FEATURE_COUNT + 2
+ACTOR_SCORING_VERSION = "candidate-request/1"
+_CARD_SLOT = 8
+_TARGET_SLOT = 9
+_ASSIGNMENT_START = 11
+_ASSIGNMENT_END = 17
 
 
 def encode_candidate(
@@ -71,6 +78,70 @@ def candidate_values(candidate: ActionCandidate) -> list[float]:
     return [*kind, card, target, set_value, *assignment]
 
 
+def request_candidate_context(
+    card_repr: torch.Tensor,
+    ownership: torch.Tensor,
+    candidate_repr: torch.Tensor,
+    candidate_mask: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Select the requested card embedding and observation-only ownership features.
+
+    The existing candidate encoding carries normalized card and seat indices.
+    Request actions never use declaration assignment slots, so six request
+    features can occupy those slots without changing model parameter shapes.
+    Non-request candidates retain their original encoding and pooled card context.
+    Both absolute-seat legacy observations and ego-relative views keep their
+    existing seat order; the candidate and ownership tensor use the same order.
+    """
+    request = (candidate_repr[..., ACTION_KIND_INDEX["REQUEST_CARD"]] > 0.5) & candidate_mask
+    card = (candidate_repr[..., _CARD_SLOT].float() * (CARD_COUNT - 1)).round().long()
+    seat = (candidate_repr[..., _TARGET_SLOT].float() * (PLAYER_COUNT - 1)).round().long()
+    # Non-request and padded rows have no meaningful card / seat indices.
+    card = torch.where(request, card, 0)
+    seat = torch.where(request, seat, 0)
+    card_index_tensor = card.unsqueeze(-1)
+    selected_card = card_repr.gather(1, card_index_tensor.expand(-1, -1, card_repr.shape[-1]))
+    card_context = torch.where(
+        request.unsqueeze(-1), selected_card, card_repr.mean(dim=1, keepdim=True)
+    )
+
+    # Precision-sensitive log and entropy calculations stay in float32.
+    distribution = ownership.float().gather(
+        1, card_index_tensor.expand(-1, -1, PLAYER_COUNT)
+    )
+    target = distribution.gather(-1, seat.unsqueeze(-1)).squeeze(-1)
+    target_mask = torch.nn.functional.one_hot(seat, PLAYER_COUNT).bool()
+    alternative = distribution.masked_fill(target_mask, 0.0).amax(dim=-1)
+    entropy = -(distribution * distribution.clamp_min(1e-8).log()).sum(-1)
+    request_features = torch.stack(
+        [
+            target,
+            alternative,
+            entropy / math.log(PLAYER_COUNT),
+            target - alternative,
+            distribution.square().sum(-1),
+            target.clamp_min(1e-8).log() / -math.log(1e-8),
+        ],
+        dim=-1,
+    )
+    # Preserve all action identity, score, and strategic-feature slots.
+    # Declaration assignments remain exactly as encoded for non-requests.
+    assignment = torch.where(
+        request.unsqueeze(-1),
+        request_features.to(candidate_repr.dtype),
+        candidate_repr[..., _ASSIGNMENT_START:_ASSIGNMENT_END],
+    )
+    enriched = torch.cat(
+        [
+            candidate_repr[..., :_ASSIGNMENT_START],
+            assignment,
+            candidate_repr[..., _ASSIGNMENT_END:],
+        ],
+        dim=-1,
+    )
+    return card_context, enriched
+
+
 class ActorNetwork(nn.Module):
     def __init__(self, config: ModelConfig | None = None) -> None:
         super().__init__()
@@ -106,10 +177,11 @@ class ActorNetwork(nn.Module):
         candidate_mask: torch.Tensor,
     ) -> torch.Tensor:
         batch, candidates, _ = candidate_repr.shape
+        card_context, enriched = request_candidate_context(
+            card_repr, ownership, candidate_repr, candidate_mask
+        )
         context = torch.cat(
             [
-                observation_repr,
-                card_repr.mean(dim=1),
                 ownership.reshape(batch, -1),
                 set_beliefs.reshape(batch, -1),
                 features.reshape(batch, -1),
@@ -120,7 +192,10 @@ class ActorNetwork(nn.Module):
             dim=-1,
         )
         context = context.unsqueeze(1).expand(batch, candidates, context.shape[-1])
-        logits = self.scorer(torch.cat([context, candidate_repr], dim=-1)).squeeze(-1)
+        observation = observation_repr.unsqueeze(1).expand(-1, candidates, -1)
+        logits = self.scorer(
+            torch.cat([observation, card_context, context, enriched], dim=-1)
+        ).squeeze(-1)
         if logits.dtype in (torch.float16, torch.bfloat16):
             logits = logits.float()
         logits = logits.masked_fill(~candidate_mask, -1e9)

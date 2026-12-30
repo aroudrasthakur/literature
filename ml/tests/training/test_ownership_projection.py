@@ -10,6 +10,7 @@ from literature_ai.contracts.errors import ContractError
 from literature_ai.data.encoding import collate_demonstrations, encode_view
 from literature_ai.data.training_view import parse_training_view
 from literature_ai.inference.agent import LiteratureAgent
+from literature_ai.models.actor import ACTOR_SCORING_VERSION
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.reasoning.ownership_projection import (
     ACTOR_OWNERSHIP_PROJECTION,
@@ -112,6 +113,7 @@ def test_checkpoint_projection_compatibility() -> None:
     for stage in ("imitation", "mappo", "self_play", "joint_finetuning"):
         with pytest.raises(ContractError, match="initialize imitation"):
             check_actor_ownership_semantics({"stage": stage})
-        check_actor_ownership_semantics(
-            {"stage": stage, "actorOwnershipProjection": ACTOR_OWNERSHIP_PROJECTION}
-        )
+        payload = {"stage": stage, "actorOwnershipProjection": ACTOR_OWNERSHIP_PROJECTION}
+        with pytest.raises(ContractError, match="actor scoring version"):
+            check_actor_ownership_semantics(payload)
+        check_actor_ownership_semantics({**payload, "actorScoringVersion": ACTOR_SCORING_VERSION})
