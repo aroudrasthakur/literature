@@ -3,8 +3,13 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import signal
 import sys
+import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -604,6 +609,7 @@ def _optimize_buffer(
     critic_optimizer,
     device: torch.device,
     observer: StepObserver | None = None,
+    update: int = 0,
 ) -> dict[str, float]:
     records, advantages, returns = compute_rollout_advantages(
         buffer, config.gamma, config.gae_lambda
@@ -633,6 +639,7 @@ def _optimize_buffer(
         critic_optimizer,
         device,
         observer,
+        update,
     )
 
 
@@ -716,6 +723,92 @@ def _rl_deadline(config: TrainingConfig, started: float) -> float:
     return deadline
 
 
+@dataclass
+class _Progress:
+    """How far the update budget of a reinforcement learning run has been used."""
+
+    start: int
+    target: int
+    games: int = 0
+    completed: int = 0
+    truncated: int = 0
+
+    @classmethod
+    def plan(cls, config: TrainingConfig, payload: dict[str, Any] | None) -> _Progress:
+        """A stopped run continues to its own target. A finished one gets a new budget."""
+        if payload is None or config.initialization_mode != "resume":
+            return cls(0, config.max_updates)
+        start = int(payload["step"])
+        saved = (payload.get("extras") or {}).get("progress") or {}
+        unfinished = start < saved.get("target", 0) and saved["games"] < config.max_games
+        if unfinished and payload["trainingConfig"]["maxUpdates"] == config.max_updates:
+            counts = {name: saved[name] for name in ("games", "completed", "truncated")}
+            return cls(start, saved["target"], **counts)
+        return cls(start, start + config.max_updates)
+
+    def count(self, buffer: RolloutBuffer) -> None:
+        self.games += 1
+        self.completed += int(buffer.terminated)
+        self.truncated += int(buffer.truncated)
+
+    def state(self) -> dict[str, int]:
+        return {name: value for name, value in vars(self).items() if name != "start"}
+
+
+def _check_rl_settings(config: TrainingConfig, payload: dict[str, Any] | None) -> None:
+    """Refuse settings that these stages would ignore, and a resume that changes the run."""
+    settings = config.production
+    if (
+        settings.lr_schedule != "constant"
+        or settings.warmup_steps
+        or settings.precision != "fp32"
+        or settings.accumulates
+    ):
+        raise ContractError(
+            f"{config.stage} supports only fp32, a constant learning rate and no accumulation"
+        )
+    if payload is not None and config.initialization_mode == "resume":
+        check_resume(payload, config, {})
+
+
+def _rl_optimizers(
+    policy: TrainablePolicy, config: TrainingConfig
+) -> tuple[torch.optim.Optimizer, torch.optim.Optimizer]:
+    groups: list[Any] = list(policy.actor.parameters())
+    if not config.freeze_belief_encoder:
+        groups = [
+            {"params": groups},
+            {"params": list(policy.transformer.parameters()), "lr": config.encoder_lr()},
+        ]
+    return (
+        build_optimizer(groups, config, learning_rate=config.actor_lr()),
+        build_optimizer(policy.critic.parameters(), config, learning_rate=config.critic_lr()),
+    )
+
+
+@contextmanager
+def _stop_between_updates() -> Iterator[Callable[[], bool]]:
+    """Hold back an interrupt until the update is complete. A second one stops at once."""
+    asked = False
+
+    def interrupt(_number: int, _frame: Any) -> None:
+        nonlocal asked
+        if asked:
+            raise KeyboardInterrupt
+        asked = True
+        print("stopping after this update; interrupt again to stop at once", file=sys.stderr)
+
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGINT, signal.SIGTERM):
+            previous[number] = signal.signal(number, interrupt)
+    try:
+        yield lambda: asked
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
 def _timed_save(config: TrainingConfig, last: float) -> bool:
     every = config.production.checkpoint_every_seconds
     return every is not None and time.monotonic() - last >= every
@@ -733,17 +826,9 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
     configure_runtime(config)
     device = resolve_device(config)
     policy, agents, payload = _load_stage_policy(config)
+    _check_rl_settings(config, payload)
     policy.to(device)
-    env = LiteratureAECEnv(max_transitions=config.max_transitions_per_game)
-    tracker = RewardTracker(RewardConfig.load(config.reward_config))
-    actor_params = list(policy.actor.parameters())
-    if not config.freeze_belief_encoder:
-        actor_params.extend(policy.transformer.parameters())
-    actor_optimizer = build_optimizer(actor_params, config, learning_rate=config.actor_lr())
-    critic_optimizer = build_optimizer(
-        policy.critic.parameters(), config, learning_rate=config.critic_lr()
-    )
-    start_step = 0
+    actor_optimizer, critic_optimizer = _rl_optimizers(policy, config)
     difficulty_sampler = DifficultySampler(random.Random(config.seed + 50_000))
     if payload is not None and config.initialization_mode == "resume":
         restore_training_checkpoint(
@@ -753,19 +838,25 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
             critic_optimizer,
             expected_stage=config.stage,
         )
-        start_step = int(payload["step"])
         extras = payload.get("extras") or {}
         if extras.get("difficultySampler"):
             difficulty_sampler.restore(extras["difficultySampler"])
+    progress = _Progress.plan(config, payload)
     started = time.time()
     deadline = _rl_deadline(config, started)
     frequency = config.checkpoint_frequency
-    planned = range(start_step + 1, start_step + config.max_updates + 1)
-    check_outputs(config, ["mappo.pt", *(f"mappo-{n}.pt" for n in planned if n % frequency == 0)])
-    updates = []
-    completed = 0
-    truncated = 0
-    games = 0
+    planned = range(progress.start + 1, progress.target + 1)
+    check_outputs(
+        config,
+        [
+            "mappo.pt",
+            "mappo-latest.pt",
+            *(f"mappo-{n}.pt" for n in planned if n % frequency == 0),
+        ],
+    )
+    tracker = RewardTracker(RewardConfig.load(config.reward_config))
+    updates: list[dict[str, float]] = []
+    stop_reason: str | None = None
     logger = _open_logger(config, policy, payload, device)
     observer = StepObserver(
         logger,
@@ -775,141 +866,145 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
         else 0,
         automatic=False,
     )
-    backups = _Backups(config, "mappo", logger)
-    last_save = time.monotonic()
-    try:
-        for update in range(start_step, start_step + config.max_updates):
-            if time.time() > deadline or games >= config.max_games:
-                break
-            difficulties = assign_match_difficulties(config, {}, difficulty_sampler)
-            for seat, agent in agents.items():
-                _apply_difficulty(agent, difficulties[seat])
-            update_started = time.perf_counter()
-            buffer = collect_policy_rollout(
-                env,
-                agents,
-                policy,
-                tracker,
-                config,
-                policy_version=f"mappo-{update}",
-                rng=random.Random(config.seed + update),
-                device=device,
-                seed=config.seed + update,
-                deadline=deadline,
-            )
-            games += 1
-            if buffer.terminated:
-                completed += 1
-            if buffer.truncated:
-                truncated += 1
-            rolled_out = time.perf_counter()
-            observer.restart_clock()
-            stats = _optimize_buffer(
-                policy, buffer, config, actor_optimizer, critic_optimizer, device, observer
-            )
-            updates.append(stats)
-            timings = (update_started, rolled_out, time.perf_counter())
-            logger.emit(
-                "update",
-                _update_metrics(config, buffer, observer, update, completed, truncated, timings),
-                step=observer.step,
-                record={
-                    "update": update,
-                    **stats,
-                    "decisions": len(buffer.current_policy_records()),
-                    "completed_matches": completed,
-                    "truncated_matches": truncated,
-                    "boundary_reason": buffer.boundary_reason,
-                    "throughput_decisions_per_second": len(buffer.records)
-                    / max(time.time() - started, 1e-6),
-                },
-            )
-            if (update + 1) % config.checkpoint_frequency == 0 or _timed_save(config, last_save):
-                last_save = time.monotonic()
-                save_started = time.perf_counter()
-                periodic_path = Path(config.checkpoint_dir) / f"mappo-{update + 1}.pt"
-                save_training_checkpoint(
-                    periodic_path,
-                    policy,
-                    config,
-                    policy.config,
-                    step=update + 1,
-                    policy_version=f"mappo-{update + 1}",
-                    actor_optimizer=actor_optimizer,
-                    critic_optimizer=critic_optimizer,
-                    rng_state=capture_rng_state(),
-                    extras={
-                        "difficultySampler": difficulty_sampler.state(),
-                        "observability": logger.checkpoint_state(observer.step),
-                    },
-                )
-                logger.checkpoint(
-                    periodic_path,
-                    "periodic",
-                    step=observer.step,
-                    save_seconds=time.perf_counter() - save_started,
-                )
-                backups.saved(periodic_path, update + 1)
-                prune_checkpoints(
-                    config.checkpoint_dir, config.max_retained_checkpoints, pattern="mappo-*.pt"
-                )
+    # What the next update starts from. A checkpoint stores this, not what a
+    # discarded rollout has drawn since.
+    boundary = difficulty_sampler.state()
+
+    def save(path: Path, kind: str, version: str, replace_own: bool = False) -> None:
         save_started = time.perf_counter()
-        final_path = Path(config.checkpoint_dir) / "mappo.pt"
         save_training_checkpoint(
-            final_path,
+            path,
             policy,
             config,
             policy.config,
-            step=start_step + len(updates),
-            policy_version="mappo",
+            step=progress.start + len(updates),
+            policy_version=version,
             actor_optimizer=actor_optimizer,
             critic_optimizer=critic_optimizer,
             rng_state=capture_rng_state(),
             extras={
-                "difficultySampler": difficulty_sampler.state(),
+                "difficultySampler": boundary,
+                "progress": progress.state(),
                 "observability": logger.checkpoint_state(observer.step),
             },
+            replace_own=replace_own,
         )
         logger.checkpoint(
-            final_path,
-            "latest",
-            step=observer.step,
-            save_seconds=time.perf_counter() - save_started,
+            path, kind, step=observer.step, save_seconds=time.perf_counter() - save_started
         )
-        backups.latest = (final_path, start_step + len(updates))
+
+    directory = Path(config.checkpoint_dir)
+    env = LiteratureAECEnv(max_transitions=config.max_transitions_per_game)
+    try:
+        backups = _Backups(config, "mappo", logger)
+        last_save = time.monotonic()
+        with _stop_between_updates() as interrupted:
+            for update in range(progress.start, progress.target):
+                if progress.games >= config.max_games:
+                    stop_reason = "game_budget"
+                    break
+                if time.time() > deadline:
+                    stop_reason = "time_budget"
+                    break
+                difficulties = assign_match_difficulties(config, {}, difficulty_sampler)
+                for seat, agent in agents.items():
+                    _apply_difficulty(agent, difficulties[seat])
+                update_started = time.perf_counter()
+                buffer = collect_policy_rollout(
+                    env,
+                    agents,
+                    policy,
+                    tracker,
+                    config,
+                    policy_version=f"mappo-{update}",
+                    rng=random.Random(config.seed + update),
+                    device=device,
+                    seed=config.seed + update,
+                    deadline=deadline,
+                )
+                if buffer.boundary_reason == "wall_clock":
+                    # A resumed run plays this game again from the start.
+                    stop_reason = "time_budget"
+                    break
+                rolled_out = time.perf_counter()
+                observer.restart_clock()
+                stats = _optimize_buffer(
+                    policy,
+                    buffer,
+                    config,
+                    actor_optimizer,
+                    critic_optimizer,
+                    device,
+                    observer,
+                    update,
+                )
+                updates.append(stats)
+                progress.count(buffer)
+                boundary = difficulty_sampler.state()
+                timings = (update_started, rolled_out, time.perf_counter())
+                logger.emit(
+                    "update",
+                    _update_metrics(
+                        config,
+                        buffer,
+                        observer,
+                        update,
+                        progress.completed,
+                        progress.truncated,
+                        timings,
+                    ),
+                    step=observer.step,
+                    record={
+                        "update": update,
+                        **stats,
+                        "decisions": len(buffer.current_policy_records()),
+                        "completed_matches": progress.completed,
+                        "truncated_matches": progress.truncated,
+                        "boundary_reason": buffer.boundary_reason,
+                        "throughput_decisions_per_second": len(buffer.records)
+                        / max(time.time() - started, 1e-6),
+                    },
+                )
+                if (update + 1) % frequency == 0 or _timed_save(config, last_save):
+                    last_save = time.monotonic()
+                    periodic_path = directory / f"mappo-{update + 1}.pt"
+                    save(periodic_path, "periodic", f"mappo-{update + 1}")
+                    backups.saved(periodic_path, update + 1)
+                    prune_checkpoints(
+                        config.checkpoint_dir,
+                        config.max_retained_checkpoints,
+                        pattern="mappo-[0-9]*.pt",
+                    )
+                if interrupted():
+                    latest_path = directory / "mappo-latest.pt"
+                    save(latest_path, "interrupted", "mappo-interrupted", replace_own=True)
+                    backups.saved(latest_path, update + 1)
+                    raise KeyboardInterrupt
+        final_path = directory / "mappo.pt"
+        save(final_path, "latest", "mappo")
+        backups.latest = (final_path, progress.start + len(updates))
         logger.close(
             {
                 "updates": len(updates),
-                "completed": completed,
-                "truncated": truncated,
+                "completed": progress.completed,
+                "truncated": progress.truncated,
                 **backups.close(),
-            }
+            },
+            status=stop_reason or "finished",
         )
     except KeyboardInterrupt:
-        interrupted_path = Path(config.checkpoint_dir) / "interrupted.pt"
-        save_training_checkpoint(
-            interrupted_path,
-            policy,
-            config,
-            policy.config,
-            step=start_step + len(updates),
-            policy_version="mappo-interrupted",
-            actor_optimizer=actor_optimizer,
-            critic_optimizer=critic_optimizer,
-            rng_state=capture_rng_state(),
-            extras={
-                "difficultySampler": difficulty_sampler.state(),
-                "observability": logger.checkpoint_state(observer.step),
-            },
-        )
-        logger.checkpoint(interrupted_path, "interrupted", step=observer.step)
-        backups.latest = (interrupted_path, start_step + len(updates))
+        # Nothing is saved here: the weights can be in the middle of an update.
         backups.close()
         raise
     finally:
         logger.__exit__(*sys.exc_info())
         env.close()
-    return {"updates": updates, "completed": completed, "truncated": truncated}
+    result = {
+        "updates": updates,
+        "completed": progress.completed,
+        "truncated": progress.truncated,
+    }
+    return result if stop_reason is None else {**result, "stop_reason": stop_reason}
 
 
 def _relocate_snapshots(population: OpponentPopulation, beside: Path) -> None:
@@ -927,11 +1022,11 @@ def _relocate_snapshots(population: OpponentPopulation, beside: Path) -> None:
 
 def run_self_play(config: TrainingConfig) -> dict:
     configure_runtime(config)
-    check_outputs(config, ("self_play.pt",))
+    check_outputs(config, ("self_play.pt", "self_play-latest.pt"))
     device = resolve_device(config)
     policy, agents, payload = _load_stage_policy(config)
+    _check_rl_settings(config, payload)
     policy.to(device)
-    env = LiteratureAECEnv(max_transitions=config.max_transitions_per_game)
     tracker = RewardTracker(RewardConfig.load(config.reward_config))
     curriculum = CurriculumScheduler(CurriculumConfig.load(config.curriculum_config))
     population = (
@@ -940,26 +1035,20 @@ def run_self_play(config: TrainingConfig) -> dict:
         else default_self_play_population()
     )
     extras = (payload or {}).get("extras") or {}
-    if payload and payload.get("population"):
+    if extras.get("populationState"):
+        population = OpponentPopulation.from_state(extras["populationState"])
+    elif payload and payload.get("population"):
         stored = payload["population"]
         if isinstance(stored, dict):
             population = OpponentPopulation.from_state(stored)
         else:
             population = OpponentPopulation.from_state({"members": stored})
-    elif extras.get("populationState"):
-        population = OpponentPopulation.from_state(extras["populationState"])
     if payload is not None and config.initialization_mode == "resume":
         _relocate_snapshots(population, Path(str(config.resume_checkpoint)).parent)
     if payload and payload.get("curriculumState"):
         curriculum.restore(payload["curriculumState"])
-    actor_params = list(policy.actor.parameters())
-    if not config.freeze_belief_encoder:
-        actor_params.extend(policy.transformer.parameters())
-    actor_optimizer = build_optimizer(actor_params, config, learning_rate=config.actor_lr())
-    critic_optimizer = build_optimizer(
-        policy.critic.parameters(), config, learning_rate=config.critic_lr()
-    )
-    start_step = 0
+    actor_optimizer, critic_optimizer = _rl_optimizers(policy, config)
+    progress = _Progress.plan(config, payload)
     snapshot_counter = int(extras.get("snapshotCounter", 0))
     difficulty_sampler = DifficultySampler(random.Random(config.seed + 50_000))
     opponent_rng = random.Random(config.seed + 70_000)
@@ -971,14 +1060,14 @@ def run_self_play(config: TrainingConfig) -> dict:
             critic_optimizer,
             expected_stage=config.stage,
         )
-        start_step = int(payload["step"])
         if extras.get("difficultySampler"):
             difficulty_sampler.restore(extras["difficultySampler"])
         if extras.get("opponentRng"):
             opponent_rng.setstate(extras["opponentRng"])
     started = time.time()
     deadline = _rl_deadline(config, started)
-    updates = []
+    updates: list[dict[str, Any]] = []
+    stop_reason: str | None = None
     frozen_cache = PolicyCache(config.policy_cache_capacity)
     streams = seat_rng_streams(config.seed)
     if payload is not None and config.initialization_mode == "resume" and payload.get("rng"):
@@ -988,8 +1077,9 @@ def run_self_play(config: TrainingConfig) -> dict:
                 if seat in streams:
                     streams[seat].restore(state)
     seat_rngs = {seat: stream.python for seat, stream in streams.items()}
-    games = 0
     tally = _SelfPlayTally()
+    if progress.games:
+        vars(tally).update(extras.get("tally") or {})
     logger = _open_logger(config, policy, payload, device)
     observer = StepObserver(
         logger,
@@ -1000,33 +1090,46 @@ def run_self_play(config: TrainingConfig) -> dict:
         automatic=False,
     )
 
-    def write_state(path: Path, version: str, replace_own: bool = False) -> None:
-        save_training_checkpoint(
-            path,
-            policy,
-            config,
-            policy.config,
-            step=start_step + len(updates),
-            policy_version=version,
-            actor_optimizer=actor_optimizer,
-            critic_optimizer=critic_optimizer,
-            extras={
+    def current_state() -> dict[str, Any]:
+        return {
+            "extras": {
                 "population": population.state()["members"],
                 "populationState": population.state(),
                 "curriculumState": curriculum.state(),
                 "snapshotCounter": snapshot_counter,
                 "difficultySampler": difficulty_sampler.state(),
                 "opponentRng": opponent_rng.getstate(),
+                "progress": progress.state(),
+                "tally": {**vars(tally), "opponents": dict(tally.opponents)},
+            },
+            "rng": capture_rng_state(streams),
+        }
+
+    # What the next update starts from. A checkpoint stores this, not what a
+    # discarded rollout has drawn since.
+    boundary = current_state()
+
+    def write_state(path: Path, version: str, replace_own: bool = False) -> None:
+        save_training_checkpoint(
+            path,
+            policy,
+            config,
+            policy.config,
+            step=progress.start + len(updates),
+            policy_version=version,
+            actor_optimizer=actor_optimizer,
+            critic_optimizer=critic_optimizer,
+            extras={
+                **boundary["extras"],
                 "observability": logger.checkpoint_state(observer.step),
             },
-            rng_state=capture_rng_state(streams),
+            rng_state=boundary["rng"],
             replace_own=replace_own,
         )
 
     backups = _Backups(config, "self_play", logger)
     last_save = time.monotonic()
     latest_path = Path(config.checkpoint_dir) / "self_play-latest.pt"
-    safe = True
 
     def save_latest() -> None:
         nonlocal last_save
@@ -1038,127 +1141,153 @@ def run_self_play(config: TrainingConfig) -> dict:
             step=observer.step,
             save_seconds=time.perf_counter() - save_started,
         )
-        backups.saved(latest_path, start_step + len(updates))
+        backups.saved(latest_path, progress.start + len(updates))
         last_save = time.monotonic()
 
+    env = LiteratureAECEnv(max_transitions=config.max_transitions_per_game)
+    saved_update = -1
     try:
-        for update in range(start_step, start_step + config.max_updates):
-            if time.time() > deadline or games >= config.max_games:
-                break
-            safe = False
-            mode = curriculum.next_mode(random.Random(config.seed + update).random())
-            buffer = None
-            difficulties = {}
-            controlled = set()
-            assignment = {}
-            update_started = time.perf_counter()
-            for attempt in range(16):
-                assignment = assign_match_controllers(
-                    population,
-                    update + attempt,
-                    rotation=update,
-                    rng=opponent_rng,
-                )
-                if not any(spec.kind == "current" for spec in assignment.values()):
-                    continue
-                difficulties = assign_match_difficulties(config, assignment, difficulty_sampler)
-                match_agents, controllers, controlled = build_match_runtime(
-                    assignment,
-                    policy,
-                    agents,
-                    config,
-                    device,
-                    frozen_cache,
-                    seat_rngs,
-                    difficulties=difficulties,
-                )
-                candidate = collect_policy_rollout(
-                    env,
-                    match_agents,
-                    policy,
-                    tracker,
-                    config,
-                    policy_version=f"self-play-{update}",
-                    rng=random.Random(config.seed + update + attempt),
-                    device=device,
-                    current_policy_seats=controlled,
-                    seed=config.seed + update,
-                    controllers=controllers or None,
-                    seat_rngs=seat_rngs,
-                    deadline=deadline,
-                )
-                if candidate.current_policy_records():
-                    buffer = candidate
+        with _stop_between_updates() as interrupted:
+            for update in range(progress.start, progress.target):
+                if progress.games >= config.max_games:
+                    stop_reason = "game_budget"
                     break
-            if buffer is None:
-                raise ContractError("self-play collected no current-policy decisions")
-            games += 1
-            rolled_out = time.perf_counter()
-            observer.restart_clock()
-            stats = _optimize_buffer(
-                policy, buffer, config, actor_optimizer, critic_optimizer, device, observer
-            )
-            updates.append(
-                {
-                    **stats,
-                    "mode": mode,
-                    "current_seats": sorted(controlled),
-                    "difficulties": dict(difficulties),
-                }
-            )
-            tally.add(buffer, assignment)
-            timings = (update_started, rolled_out, time.perf_counter())
-            logger.emit(
-                "update",
-                {
-                    **_update_metrics(
+                if time.time() > deadline:
+                    stop_reason = "time_budget"
+                    break
+                mode = curriculum.next_mode(random.Random(config.seed + update).random())
+                buffer = None
+                difficulties = {}
+                controlled = set()
+                assignment = {}
+                update_started = time.perf_counter()
+                for attempt in range(16):
+                    assignment = assign_match_controllers(
+                        population,
+                        update + attempt,
+                        rotation=update,
+                        rng=opponent_rng,
+                    )
+                    if not any(spec.kind == "current" for spec in assignment.values()):
+                        continue
+                    difficulties = assign_match_difficulties(config, assignment, difficulty_sampler)
+                    match_agents, controllers, controlled = build_match_runtime(
+                        assignment,
+                        policy,
+                        agents,
                         config,
-                        buffer,
-                        observer,
-                        update,
-                        tally.completed,
-                        tally.truncated,
-                        timings,
-                    ),
-                    **tally.metrics(population),
-                    "self_play/policy_version": update,
-                    "self_play/current_seats": len(controlled),
-                    "self_play/snapshots": snapshot_counter,
-                },
-                step=observer.step,
-                record={"update": update, "mode": mode, **stats},
-            )
-            frozen_cache.unpin_all()
-            if (update + 1) % population.snapshot_frequency == 0:
-                snapshot_counter += 1
-                snapshot_path = (
-                    Path(config.checkpoint_dir) / f"snapshot-{snapshot_counter}.snapshot.pt"
+                        device,
+                        frozen_cache,
+                        seat_rngs,
+                        difficulties=difficulties,
+                    )
+                    candidate = collect_policy_rollout(
+                        env,
+                        match_agents,
+                        policy,
+                        tracker,
+                        config,
+                        policy_version=f"self-play-{update}",
+                        rng=random.Random(config.seed + update + attempt),
+                        device=device,
+                        current_policy_seats=controlled,
+                        seed=config.seed + update,
+                        controllers=controllers or None,
+                        seat_rngs=seat_rngs,
+                        deadline=deadline,
+                    )
+                    if candidate.boundary_reason == "wall_clock":
+                        # A resumed run plays this game again from the start.
+                        stop_reason = "time_budget"
+                        break
+                    if candidate.current_policy_records():
+                        buffer = candidate
+                        break
+                if stop_reason is not None:
+                    break
+                if buffer is None:
+                    raise ContractError("self-play collected no current-policy decisions")
+                rolled_out = time.perf_counter()
+                observer.restart_clock()
+                stats = _optimize_buffer(
+                    policy,
+                    buffer,
+                    config,
+                    actor_optimizer,
+                    critic_optimizer,
+                    device,
+                    observer,
+                    update,
                 )
-                while snapshot_path.exists():
+                updates.append(
+                    {
+                        **stats,
+                        "mode": mode,
+                        "current_seats": sorted(controlled),
+                        "difficulties": dict(difficulties),
+                    }
+                )
+                progress.count(buffer)
+                tally.add(buffer, assignment)
+                timings = (update_started, rolled_out, time.perf_counter())
+                logger.emit(
+                    "update",
+                    {
+                        **_update_metrics(
+                            config,
+                            buffer,
+                            observer,
+                            update,
+                            tally.completed,
+                            tally.truncated,
+                            timings,
+                        ),
+                        **tally.metrics(population),
+                        "self_play/policy_version": update,
+                        "self_play/current_seats": len(controlled),
+                        "self_play/snapshots": snapshot_counter,
+                    },
+                    step=observer.step,
+                    record={"update": update, "mode": mode, **stats},
+                )
+                frozen_cache.unpin_all()
+                if (update + 1) % population.snapshot_frequency == 0:
                     snapshot_counter += 1
                     snapshot_path = (
                         Path(config.checkpoint_dir) / f"snapshot-{snapshot_counter}.snapshot.pt"
                     )
-                save_training_checkpoint(
-                    snapshot_path,
-                    policy,
-                    TrainingConfig.from_dict({**config.to_dict(), "allowOverwrite": False}),
-                    policy.config,
-                    step=update + 1,
-                    policy_version=f"snapshot-{snapshot_counter}",
-                    resume_boundary="historical_snapshot",
-                )
-                snapshot_policy_checkpoint(snapshot_path, snapshot_path)
-                logger.checkpoint(snapshot_path, "snapshot", step=observer.step)
-                population.register_snapshot(
-                    f"snapshot-{snapshot_counter}",
-                    str(snapshot_path),
-                    f"snapshot-{snapshot_counter}",
-                )
-            safe = True
-            every = config.checkpoint_every_steps
-            if (every is not None and (update + 1) % every == 0) or _timed_save(config, last_save):
-                save_latest()
+                    while snapshot_path.exists():
+                        snapshot_counter += 1
+                        snapshot_path = (
+                            Path(config.checkpoint_dir) / f"snapshot-{snapshot_counter}.snapshot.pt"
+                        )
+                    save_training_checkpoint(
+                        snapshot_path,
+                        policy,
+                        TrainingConfig.from_dict({**config.to_dict(), "allowOverwrite": False}),
+                        policy.config,
+                        step=update + 1,
+                        policy_version=f"snapshot-{snapshot_counter}",
+                        resume_boundary="historical_snapshot",
+                    )
+                    snapshot_policy_checkpoint(snapshot_path, snapshot_path)
+                    logger.checkpoint(snapshot_path, "snapshot", step=observer.step)
+                    population.register_snapshot(
+                        f"snapshot-{snapshot_counter}",
+                        str(snapshot_path),
+                        f"snapshot-{snapshot_counter}",
+                    )
+                boundary = current_state()
+                every = config.checkpoint_every_steps
+                if (every is not None and (update + 1) % every == 0) or _timed_save(
+                    config, last_save
+                ):
+                    save_latest()
+                    saved_update = update
+                if interrupted():
+                    if saved_update != update:
+                        save_latest()
+                    raise KeyboardInterrupt
         save_started = time.perf_counter()
         final_path = Path(config.checkpoint_dir) / "self_play.pt"
         write_state(final_path, "self-play")
@@ -1169,17 +1298,17 @@ def run_self_play(config: TrainingConfig) -> dict:
             save_seconds=time.perf_counter() - save_started,
         )
         population.save(Path(config.checkpoint_dir) / "population.json")
-        backups.latest = (final_path, start_step + len(updates))
-        logger.close({"updates": len(updates), **backups.close()})
+        backups.latest = (final_path, progress.start + len(updates))
+        logger.close({"updates": len(updates), **backups.close()}, status=stop_reason or "finished")
     except KeyboardInterrupt:
-        if config.production.emergency_checkpoint and safe:
-            save_latest()
+        # Nothing is saved here: the weights can be in the middle of an update.
         backups.close()
         raise
     finally:
         logger.__exit__(*sys.exc_info())
         env.close()
-    return {"updates": updates, "population": population.state()}
+    result = {"updates": updates, "population": population.state()}
+    return result if stop_reason is None else {**result, "stop_reason": stop_reason}
 
 
 def run_joint_finetuning(config: TrainingConfig) -> dict:
@@ -1255,6 +1384,7 @@ def resume(
             "policyVersion": payload["policyVersion"],
             "resumeBoundary": payload["resumeBoundary"],
             "updates": len(result["updates"]),
+            **_stop_status(result),
         }
     if config.stage == "self_play":
         result = run_self_play(config)
@@ -1263,6 +1393,7 @@ def resume(
             "policyVersion": payload["policyVersion"],
             "resumeBoundary": payload["resumeBoundary"],
             "updates": len(result["updates"]),
+            **_stop_status(result),
         }
     if config.stage == "supervised":
         result = run_supervised(config)

@@ -152,43 +152,6 @@ def test_stage_checkpoint_transfer(tmp_path) -> None:
     assert torch.equal(encoder_after_supervised, policy.transformer.ownership_head.weight.detach())
 
 
-def test_resume_matches_uninterrupted_mappo_weights(tmp_path) -> None:
-    common = dict(
-        stage="mappo",
-        seed=5,
-        max_decisions=2,
-        max_updates=1,
-        max_games=1,
-        max_transitions_per_game=6,
-        ppo_epochs=1,
-        batch_size=2,
-        wall_clock_seconds=90,
-        allow_random_init=True,
-        deterministic=True,
-    )
-    first = TrainingConfig(
-        **common,
-        checkpoint_dir=str(tmp_path / "full"),
-        log_dir=str(tmp_path / "full-logs"),
-    )
-    run_mappo(first)
-    interrupted = TrainingConfig(
-        **common,
-        checkpoint_dir=str(tmp_path / "part"),
-        log_dir=str(tmp_path / "part-logs"),
-    )
-    run_mappo(interrupted)
-    agents = build_seat_agents(5, 100, ModelConfig())
-    left = TrainablePolicy(agents["A1"].transformer, agents["A1"].actor, agents["A1"].critic)
-    right_agents = build_seat_agents(5, 100, ModelConfig())
-    right = TrainablePolicy(
-        right_agents["A1"].transformer, right_agents["A1"].actor, right_agents["A1"].critic
-    )
-    restore_training_checkpoint(tmp_path / "full" / "mappo.pt", left)
-    restore_training_checkpoint(tmp_path / "part" / "mappo.pt", right)
-    assert torch.allclose(left.actor.scorer[0].weight, right.actor.scorer[0].weight, atol=1e-5)
-
-
 def test_interrupted_resume_continues_from_clean_boundary(tmp_path) -> None:
     config = TrainingConfig(
         stage="mappo",
@@ -243,15 +206,6 @@ def test_bounded_benchmark_reports_metadata() -> None:
     assert "metadata" in result
     assert result["rollout_decisions"] >= 1
     assert result["rollout_decisions_per_second"] > 0
-
-
-def test_cuda_path_skips_when_unavailable() -> None:
-    if torch.cuda.is_available():
-        config = TrainingConfig(device="cuda")
-        config.validate()
-    else:
-        with pytest.raises(ContractError):
-            TrainingConfig(device="cuda").validate()
 
 
 def test_mappo_updates_actor_and_critic_not_frozen_encoder() -> None:

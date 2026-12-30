@@ -20,6 +20,7 @@ from literature_ai.models.embeddings import (
     PHASE_INDEX,
     batch_event_tensors,
     encode_observation_vector,
+    events_to,
 )
 from literature_ai.models.transformer import OwnershipTransformer
 from literature_ai.reasoning.constraints import CONFIRMED, IMPOSSIBLE, ConstraintState
@@ -83,10 +84,7 @@ class TrainablePolicy(nn.Module):
             device=device,
         )
         event_batch = batch_event_tensors(histories, [len(history) for history in histories])
-        event_batch = {
-            key: value.to(device) if torch.is_tensor(value) else value
-            for key, value in event_batch.items()
-        }
+        event_batch = events_to(event_batch, device)
         difficulty = torch.tensor(difficulties, dtype=torch.float32, device=device).unsqueeze(-1)
         return vectors, event_batch, difficulty
 

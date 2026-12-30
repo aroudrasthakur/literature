@@ -119,6 +119,25 @@ FIXED_ON_RESUME = (
     "gradClip",
     "freezeBeliefEncoder",
 )
+# The same for the reinforcement learning stages, on top of the settings above.
+RL_STAGES = ("mappo", "self_play", "joint_finetuning")
+RL_FIXED_ON_RESUME = (
+    "criticLearningRate",
+    "gamma",
+    "gaeLambda",
+    "ppoClip",
+    "entropyCoef",
+    "valueCoef",
+    "ppoEpochs",
+    "auxBeliefCoef",
+    "rewardConfig",
+    "curriculumConfig",
+    "maxDecisions",
+    "maxTransitionsPerGame",
+    "difficulty",
+    "difficultyBySeat",
+    "difficultyDistribution",
+)
 
 
 def check_resume(
@@ -126,7 +145,8 @@ def check_resume(
 ) -> None:
     """Refuse to resume with other data or other settings than the checkpoint had."""
     saved, current = payload["trainingConfig"], config.to_dict()
-    changed = [name for name in FIXED_ON_RESUME if name in saved and saved[name] != current[name]]
+    fixed = FIXED_ON_RESUME + (RL_FIXED_ON_RESUME if config.stage in RL_STAGES else ())
+    changed = [name for name in fixed if name in saved and saved[name] != current[name]]
     before = ProductionConfig.from_dict(saved.get("production")).to_dict()
     after = current["production"]
     changed += [f"production.{name}" for name in FIXED_PRODUCTION if before[name] != after[name]]
@@ -423,21 +443,23 @@ def keep_recovery_checkpoint(source: Path, stage: str, step: int, keep: int) -> 
 def latest_recovery_checkpoint(directory: str | Path, stage: str) -> Path:
     """The newest checkpoint of a stage that loads and holds finite weights."""
     root = Path(directory)
-    candidates = [root / f"{stage}-latest.pt", *recovery_checkpoints(root, stage)]
-    if stage == "mappo":
+    # Joint fine-tuning runs the MAPPO loop and shares its file names.
+    prefix = "mappo" if stage == "joint_finetuning" else stage
+    candidates = [root / f"{prefix}-latest.pt", *recovery_checkpoints(root, prefix)]
+    if prefix == "mappo":
         numbered = [
             path for path in root.glob("mappo-*.pt") if path.stem.removeprefix("mappo-").isdigit()
         ]
         candidates += sorted(
             numbered, key=lambda path: int(path.stem.removeprefix("mappo-")), reverse=True
         )
-    candidates.append(root / f"{stage}.pt")
+    candidates.append(root / f"{prefix}.pt")
     loaded: list[tuple[int, Path]] = []
     for path in candidates:
         if not path.is_file():
             continue
         try:
-            payload = load_training_checkpoint(path)
+            payload = load_training_checkpoint(path, expected_stage=stage)
             require_finite_state(payload)
         except ContractError:
             continue

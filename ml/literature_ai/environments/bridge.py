@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ class EngineBridge:
     """Persistent Node process that owns authoritative engine state."""
 
     def __init__(self) -> None:
+        # A file cannot fill up and block the process, as an unread pipe would.
+        self._errors = tempfile.TemporaryFile()  # noqa: SIM115
         self._process = subprocess.Popen(
             [
                 "node",
@@ -24,26 +27,37 @@ class EngineBridge:
             cwd=str(REPO_ROOT),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=self._errors,
             text=True,
         )
 
     def request(self, payload: dict[str, Any]) -> dict[str, Any]:
         if self._process.stdin is None or self._process.stdout is None:
             raise ContractError("engine bridge is closed")
-        self._process.stdin.write(json.dumps(payload) + "\n")
-        self._process.stdin.flush()
-        line = self._process.stdout.readline()
+        try:
+            self._process.stdin.write(json.dumps(payload) + "\n")
+            self._process.stdin.flush()
+            line = self._process.stdout.readline()
+        except (OSError, ValueError):
+            line = ""
         if not line:
-            stderr = self._process.stderr.read() if self._process.stderr else ""
-            raise ContractError(f"engine bridge exited: {stderr}")
+            if self._errors.closed:
+                raise ContractError("engine bridge is closed")
+            self._errors.seek(0)
+            errors = self._errors.read().decode("utf-8", "replace")
+            raise ContractError(f"engine bridge exited: {errors}")
         response = json.loads(line)
         if not response.get("ok"):
             raise ContractError(f"engine bridge error: {response.get('error')}")
         return response
 
-    def reset(self, seed: int, game_id: str | None = None) -> dict[str, Any]:
+    def reset(
+        self, seed: int, game_id: str | None = None, ratings: list[int] | None = None
+    ) -> dict[str, Any]:
+        """`ratings` are the memory ratings of the six seats, in seat order."""
         payload: dict[str, Any] = {"op": "reset", "seed": seed}
+        if ratings is not None:
+            payload["ratings"] = ratings
         if game_id is not None:
             payload["gameId"] = game_id
         return self.request(payload)["status"]
@@ -80,3 +94,9 @@ class EngineBridge:
                 pass
             self._process.terminate()
             self._process.wait(timeout=5)
+        for stream in (self._process.stdin, self._process.stdout, self._errors):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass

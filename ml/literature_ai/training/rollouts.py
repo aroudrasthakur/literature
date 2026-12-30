@@ -106,19 +106,16 @@ def _score_actor_record(
         PHASE_INDEX,
         batch_event_tensors,
         encode_actor_input_vector,
+        events_to,
     )
 
     actor_input = parse_actor_input(record.observation)
     history = merged_actor_history(actor_input)
     vector = encode_actor_input_vector(actor_input, record.difficulty / 100.0)
     event_batch = batch_event_tensors([history], [len(history)])
-    event_batch = {
-        key: value.to(device) if torch.is_tensor(value) else value
-        for key, value in event_batch.items()
-    }
     encoded = policy.transformer(
         torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
-        event_batch,
+        events_to(event_batch, device),
     )
     features = torch.tensor(record.features, dtype=torch.float32, device=device)
     scores = torch.tensor(
@@ -213,8 +210,12 @@ def collect_policy_rollout(
     allow_zero_current: bool = False,
 ) -> RolloutBuffer:
     buffer = RolloutBuffer(policy_version)
-    env.reset(seed=config.seed if seed is None else seed)
+    env.reset(
+        seed=config.seed if seed is None else seed,
+        options={"ratings": {name: agent.difficulty.rating for name, agent in agents.items()}},
+    )
     reward_tracker.reset()
+    _record_transitions(buffer, env, reward_tracker)
     for agent in agents.values():
         agent.reset()
     decisions = 0
@@ -244,32 +245,7 @@ def collect_policy_rollout(
         reconstruction = agent.observe_actor_input(actor_input)
         candidates = enumerate_ego_candidates(actor_input["legalActions"])
         if not candidates:
-            env.step(None)
-            buffer.timeout_count += 1
-            status = env.bridge.status()
-            truncated = (not status["finished"]) and status["transitions"] >= env.max_transitions
-            rewards = reward_tracker.rewards_for_transition(
-                status["awardedSets"],
-                bool(status["finished"]),
-                status.get("winningTeamId"),
-                truncated,
-            )
-            buffer.add_transition_rewards(rewards)
-            buffer.transition_log.append(dict(status))
-            _record_engine_outcome(buffer, status)
-            _record_public_snapshot(buffer, env, status)
-            for other in SEAT_IDS:
-                agents[other].observe_actor_input(env.actor_input(other))
-            if status["finished"] or truncated:
-                buffer.terminated = bool(status["finished"])
-                buffer.truncated = truncated
-                buffer.boundary_reason = "terminated" if status["finished"] else "transition_cap"
-                if truncated:
-                    values, inputs = _boundary_values(env, agents, policy, device)
-                    buffer.bootstrap_values = values
-                    buffer.bootstrap_critic_inputs = inputs
-                break
-            continue
+            raise ContractError(f"seat {seat} was selected without a legal action")
         acting_policy = policy if not seat_policies else seat_policies.get(seat, policy)
         pending = DecisionRecord(
             game_id=str(env._status.get("gameId", "")),
@@ -385,33 +361,22 @@ def collect_policy_rollout(
         except Exception:
             buffer.illegal_action_count += 1
             raise
-        status = env.bridge.status()
-        truncated = (not status["finished"]) and status["transitions"] >= env.max_transitions
-        rewards = reward_tracker.rewards_for_transition(
-            status["awardedSets"],
-            bool(status["finished"]),
-            status.get("winningTeamId"),
-            truncated,
-        )
-        buffer.add_transition_rewards(rewards)
-        buffer.transition_log.append(dict(status))
-        _record_engine_outcome(buffer, status)
-        _record_public_snapshot(buffer, env, status)
-        record.terminated = bool(status["finished"])
-        record.truncated = truncated
+        _record_transitions(buffer, env, reward_tracker)
+        record.terminated = env.terminations[seat]
+        record.truncated = env.truncations[seat]
         buffer.add(record)
-        for other in SEAT_IDS:
-            agents[other].observe_actor_input(env.actor_input(other))
         decisions += 1
-        if status["finished"] or truncated:
-            buffer.terminated = bool(status["finished"])
-            buffer.truncated = truncated
-            buffer.boundary_reason = "terminated" if status["finished"] else "transition_cap"
-            if truncated:
-                values, inputs = _boundary_values(env, agents, policy, device)
-                buffer.bootstrap_values = values
-                buffer.bootstrap_critic_inputs = inputs
-            break
+        if env.agents:
+            for other in SEAT_IDS:
+                agents[other].observe_actor_input(env.actor_input(other))
+    if not env.agents:
+        buffer.terminated = env.terminations["A1"]
+        buffer.truncated = env.truncations["A1"]
+        buffer.boundary_reason = "terminated" if buffer.terminated else "transition_cap"
+        if buffer.truncated:
+            values, inputs = _boundary_values(env, agents, policy, device)
+            buffer.bootstrap_values = values
+            buffer.bootstrap_critic_inputs = inputs
     if env.agents and not buffer.terminated and not buffer.truncated:
         buffer.truncated = True
         buffer.boundary_reason = "decision_cap"
@@ -430,24 +395,38 @@ def collect_policy_rollout(
     return buffer
 
 
-def _record_public_snapshot(
-    buffer: RolloutBuffer,
-    env: LiteratureAECEnv,
-    status: dict[str, Any],
+def _record_transitions(
+    buffer: RolloutBuffer, env: LiteratureAECEnv, reward_tracker: RewardTracker
 ) -> None:
-    observation = env.observe("A1")
-    public = observation.get("public", {})
-    buffer.public_log.append(
-        {
-            "latestRequest": public.get("latestRequest"),
-            "awardedSets": list(status.get("awardedSets") or public.get("awardedSets") or []),
-            "currentPublicEvent": public.get("currentPublicEvent"),
-            "phaseKind": status.get("phaseKind"),
-            "finished": status.get("finished"),
-            "winningTeamId": status.get("winningTeamId"),
-            "scores": public.get("scores"),
-        }
-    )
+    """One reward row for each engine transition, so that `transition_index` counts both."""
+    for status in env.transitions:
+        finished = bool(status["finished"])
+        rewards = reward_tracker.rewards_for_transition(
+            status["awardedSets"],
+            finished,
+            status["winningTeamId"],
+            not finished and status["transitions"] >= env.max_transitions,
+        )
+        buffer.add_transition_rewards(rewards)
+        buffer.transition_log.append(dict(status))
+        _record_engine_outcome(buffer, status)
+        buffer.public_log.append(
+            {
+                key: status[key]
+                for key in (
+                    "latestRequest",
+                    "awardedSets",
+                    "currentPublicEvent",
+                    "phaseKind",
+                    "finished",
+                    "winningTeamId",
+                    "scores",
+                )
+            }
+        )
+        buffer.timeout_count = int(status["timeouts"])
+    if buffer.transition_count != env.state()["transitions"]:
+        raise ContractError("rewards and engine transitions do not line up")
 
 
 def _record_engine_outcome(buffer: RolloutBuffer, status: dict[str, Any]) -> None:

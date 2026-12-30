@@ -323,6 +323,11 @@ def event_batch_from(padded: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]
     }
 
 
+def events_to(batch: dict[str, torch.Tensor], device: torch.device) -> dict[str, torch.Tensor]:
+    """Move a batch to a device, except `max_len`, which the Transformer reads on the CPU."""
+    return {key: value if key == "max_len" else value.to(device) for key, value in batch.items()}
+
+
 def batch_event_tensors(
     histories: list[list[ObservedEvent] | list[ActorHistoryEvent]],
     current_indices: list[int],

@@ -9,7 +9,11 @@ from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import parse_observation
 from literature_ai.contracts.seats import PLAYER_COUNT, seat_index
 from literature_ai.data.training_view import merged_actor_history, parse_actor_input
-from literature_ai.models.embeddings import batch_event_tensors, encode_actor_input_vector
+from literature_ai.models.embeddings import (
+    batch_event_tensors,
+    encode_actor_input_vector,
+    events_to,
+)
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.reasoning.constraints import IMPOSSIBLE, POSSIBLE
 from literature_ai.training.config import TrainingConfig
@@ -120,7 +124,7 @@ def _ownership_prediction(
     events = batch_event_tensors([history], [len(history)])
     encoded = policy.transformer(
         torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
-        {key: value.to(device) for key, value in events.items()},
+        events_to(events, device),
     )
     # The critic numbers seats absolutely; the actor counts from its own seat.
     relative = (owners - seat_index(record.seat_id)) % PLAYER_COUNT
@@ -195,6 +199,7 @@ def mappo_optimize(
     critic_optimizer: torch.optim.Optimizer,
     device: torch.device,
     observer: StepObserver | None = None,
+    update: int = 0,
 ) -> dict[str, float]:
     observer = observer or StepObserver(None, device)
     if not records:
@@ -206,7 +211,8 @@ def mappo_optimize(
         dtype=torch.float32,
         device=device,
     )
-    rng = torch.Generator(device="cpu").manual_seed(config.seed)
+    # Each update has its own order, and a resumed run draws the same one.
+    rng = torch.Generator(device="cpu").manual_seed(config.seed + update)
     for _epoch in range(config.ppo_epochs):
         order = torch.randperm(len(records), generator=rng).tolist()
         for start in range(0, len(order), config.batch_size):
