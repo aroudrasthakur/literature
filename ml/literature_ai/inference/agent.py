@@ -8,7 +8,6 @@ import numpy as np
 import torch
 
 from literature_ai.contracts.actions import ActionCandidate, enumerate_legal_candidates
-from literature_ai.contracts.catalog import CARD_COUNT
 from literature_ai.contracts.critic import CriticInput
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.memory import DifficultyConfig, MemoryConfig
@@ -16,6 +15,7 @@ from literature_ai.contracts.observation import PHASES, AuthorizedObservation, p
 from literature_ai.contracts.outputs import FEATURE_COUNT, BeliefOutput, StrategicFeatures
 from literature_ai.contracts.seats import PLAYER_COUNT
 from literature_ai.data.training_view import (
+    eligible_owners,
     enumerate_ego_candidates,
     merged_actor_history,
     parse_actor_input,
@@ -39,8 +39,9 @@ from literature_ai.models.embeddings import (
 )
 from literature_ai.models.transformer import OwnershipTransformer
 from literature_ai.reasoning.beliefs import reconstruct_beliefs
-from literature_ai.reasoning.constraints import POSSIBLE
+from literature_ai.reasoning.constraints import CONFIRMED, IMPOSSIBLE, POSSIBLE
 from literature_ai.reasoning.deduction import deduce_constraints
+from literature_ai.reasoning.ownership_projection import project_ownership
 
 
 @dataclass
@@ -125,14 +126,20 @@ class LiteratureAgent:
         event_batch = batch_event_tensors([history], [len(history)])
         with torch.no_grad():
             encoded = self.transformer(observation_vector, event_batch)
-        ownership = torch.softmax(encoded["ownership_logits"][0], dim=-1).cpu().numpy()
+        eligible = eligible_owners(actor_input)
+        eligibility = torch.as_tensor(
+            eligible, device=encoded["ownership_logits"].device
+        ).unsqueeze(0)
+        ownership = project_ownership(encoded["ownership_logits"], eligibility)[0].cpu().numpy()
+        constraints = np.where(eligible, POSSIBLE, IMPOSSIBLE).astype(np.int8)
+        constraints[eligible & (eligible.sum(axis=-1, keepdims=True) == 1)] = CONFIRMED
         reconstruction = Reconstruction(
             beliefs=BeliefOutput(
                 ownership=ownership,
-                constraints=np.full((CARD_COUNT, PLAYER_COUNT), POSSIBLE, dtype=np.int8),
+                constraints=constraints,
                 set_beliefs=np.zeros((9, 3), dtype=np.float32),
                 set_available=np.zeros(9, dtype=np.float32),
-                resolved_mask=np.zeros(CARD_COUNT, dtype=bool),
+                resolved_mask=~eligible.any(axis=-1),
                 relational=(),
                 contradictions=(),
             ),

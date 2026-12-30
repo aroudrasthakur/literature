@@ -24,6 +24,7 @@ from literature_ai.contracts.version import (
 )
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
+from literature_ai.reasoning.ownership_projection import ACTOR_OWNERSHIP_PROJECTION
 from literature_ai.training.config import TrainingConfig, restore_rng_state
 from literature_ai.training.production import FIXED_ON_RESUME as FIXED_PRODUCTION
 from literature_ai.training.production import ProductionConfig
@@ -177,6 +178,7 @@ def save_training_checkpoint(
         "step": step,
         "epoch": extras.get("epoch", step),
         "stage": config.stage,
+        "actorOwnershipProjection": ACTOR_OWNERSHIP_PROJECTION,
         "policyVersion": policy_version,
         "transformer": policy.transformer.state_dict(),
         "actor": policy.actor.state_dict(),
@@ -263,6 +265,16 @@ def load_training_checkpoint(
     return payload
 
 
+def check_actor_ownership_semantics(payload: dict[str, Any]) -> None:
+    """Old supervised weights are reusable; old actor policies need explicit retraining."""
+    if payload.get("stage") in {"imitation", "mappo", "self_play", "joint_finetuning"}:
+        if payload.get("actorOwnershipProjection") != ACTOR_OWNERSHIP_PROJECTION:
+            raise ContractError(
+                "actor ownership projection differs from checkpoint; "
+                "initialize imitation from a supervised checkpoint"
+            )
+
+
 def restore_training_checkpoint(
     path: str | Path,
     policy: TrainablePolicy,
@@ -274,6 +286,7 @@ def restore_training_checkpoint(
     restore_optimizers: bool = True,
 ) -> dict[str, Any]:
     payload = load_training_checkpoint(path, expected_stage=expected_stage)
+    check_actor_ownership_semantics(payload)
     saved_config = payload.get("modelConfig")
     if saved_config is not None and policy.config.to_dict() != saved_config:
         raise ContractError("checkpoint architecture does not match the loaded policy")

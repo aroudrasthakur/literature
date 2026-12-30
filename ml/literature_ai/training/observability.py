@@ -130,7 +130,11 @@ UPLOADED_METRICS = frozenset(
         "ownership": (
             "nll unknown_accuracy known_accuracy brier ece unknown_cards known_cards "
             "constraint_violation_rate ineligible_probability "
-            "uniform_baseline_nll uniform_baseline_accuracy uniform_baseline_brier"
+            "uniform_baseline_nll uniform_baseline_accuracy uniform_baseline_brier "
+            "projected_nll projected_brier projected_ece projected_unknown_accuracy "
+            "projected_known_accuracy projected_constraint_violation_rate "
+            "projected_ineligible_probability projected_normalization_max_error "
+            "projected_nonfinite_count"
         ),
         "imitation": (
             "train_accuracy train_entropy action_accuracy policy_entropy legal_action_compliance"

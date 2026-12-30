@@ -20,6 +20,7 @@ from literature_ai.data.records import StreamedRecords, ViewIndex
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.checkpoints import (
+    check_actor_ownership_semantics,
     checkpoint_sha256,
     load_training_checkpoint,
     write_json_atomic,
@@ -36,6 +37,7 @@ LIMITATIONS = (
     "about lower difficulty levels with weaker memory.",
     "Imitation accuracy measures agreement with the heuristic demonstrators, not gameplay "
     "strength.",
+    "Projected known accuracy is deterministic constraint enforcement, not learned accuracy.",
     "The uniform feasible-owner baseline ignores request history; no symbolic baseline is "
     "available for training views.",
 )
@@ -74,6 +76,8 @@ def evaluate_heldout(
     objective = objective or ("imitation" if payload.get("stage") == "imitation" else "ownership")
     if objective not in ("ownership", "imitation"):
         raise ContractError("objective must be ownership or imitation")
+    if objective == "imitation":
+        check_actor_ownership_semantics(payload)
     settings = ProductionConfig(precision=precision, validation_batch_size=batch_size)
     settings.validate()
     config = TrainingConfig(device=device, batch_size=batch_size, production=settings)

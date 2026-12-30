@@ -29,6 +29,7 @@ from literature_ai.data.schema import ImitationExample
 from literature_ai.data.training_view import TrainingViewExample
 from literature_ai.inference.reconstruct import parse_retained_input, reconstruct_from_retained
 from literature_ai.models.trainable import TrainablePolicy
+from literature_ai.reasoning.ownership_projection import project_ownership
 from literature_ai.training.config import TrainingConfig, build_optimizer
 from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.precision import Precision, full_precision
@@ -149,7 +150,7 @@ def score_encoded_demonstration(
     logits = policy.actor(
         encoded["observation"],
         encoded["card_representations"],
-        torch.softmax(encoded["ownership_logits"], dim=-1),
+        project_ownership(encoded["ownership_logits"], batch["eligible_owners"]),
         # Training views carry no strategic features, so the actor sees zeros.
         torch.zeros(1, SET_COUNT, 3, device=device),
         torch.zeros(1, PLAYER_COUNT, SET_COUNT, FEATURE_COUNT, device=device),
@@ -190,7 +191,7 @@ def score_imitation_batch(policy: TrainablePolicy, batch: dict[str, Any]) -> tor
         encoded = {key: torch.cat([part[key] for part in parts])[order] for key in parts[0]}
     else:
         encoded = policy.transformer(observations, events)
-    ownership = torch.softmax(full_precision(encoded["ownership_logits"]), dim=-1)
+    ownership = project_ownership(encoded["ownership_logits"], batch["eligible_owners"])
     size, device = ownership.shape[0], ownership.device
     return policy.actor(
         encoded["observation"],

@@ -20,7 +20,8 @@ from literature_ai.data.records import StreamedRecords
 from literature_ai.data.schema import SupervisedExample
 from literature_ai.data.training_view import TrainingViewExample, eligible_owners
 from literature_ai.models.trainable import TrainablePolicy
-from literature_ai.reasoning.constraints import CONFIRMED, IMPOSSIBLE
+from literature_ai.reasoning.constraints import CONFIRMED, IMPOSSIBLE, POSSIBLE
+from literature_ai.reasoning.ownership_projection import projected_log_ownership
 from literature_ai.training.config import TrainingConfig, build_optimizer
 from literature_ai.training.metrics import ExperimentLogger
 from literature_ai.training.ownership import (
@@ -378,6 +379,19 @@ def ownership_metrics(validation: dict[str, Any]) -> dict[str, float]:
         "ownership/uniform_baseline_accuracy": validation["baseline_unknown_accuracy"],
         "ownership/uniform_baseline_brier": validation["baseline_brier"],
     }
+    for name in (
+        "projected_nll",
+        "projected_brier",
+        "projected_ece",
+        "projected_unknown_accuracy",
+        "projected_known_accuracy",
+        "projected_constraint_violation_rate",
+        "projected_ineligible_probability",
+        "projected_normalization_max_error",
+        "projected_nonfinite_count",
+    ):
+        if name in validation:
+            metrics[f"ownership/{name}"] = validation[name]
     if validation["known_count"]:
         metrics["ownership/known_accuracy"] = validation["known_accuracy"]
     for prefix, groups in (
@@ -435,6 +449,10 @@ def evaluate_supervised(
         0.0,
     )
     calibration = np.zeros((3, CALIBRATION_BINS))
+    projected_totals = dict.fromkeys(totals, 0.0)
+    projected_calibration = np.zeros_like(calibration)
+    normalization_max_error = 0.0
+    nonfinite_count = 0
     baseline = _UniformBaseline()
     games: set[str] = set()
     by_difficulty, by_history = _Groups(), _Groups()
@@ -459,6 +477,37 @@ def evaluate_supervised(
             for name in totals:
                 totals[name] += measured[name]
             calibration += measured["calibration"]
+            # The historical metrics above are unchanged. Measure the actor's
+            # observation-only projection separately, with the same owner labels
+            # and scored-card mask. Labels are not used to construct eligibility.
+            eligible = batch["eligible_owners"] & (batch["constraints"] != IMPOSSIBLE)
+            confirmed = batch["constraints"] == CONFIRMED
+            eligible = torch.where(
+                confirmed.any(dim=-1, keepdim=True), eligible & confirmed, eligible
+            )
+            projected = projected_log_ownership(encoded["ownership_logits"], eligible)
+            # Statistics uses log_softmax; already-normalized log probabilities
+            # are equivalent logits, and -inf for ineligible seats is intentional.
+            projected_measured = ownership_statistics(
+                projected,
+                batch["true_owners"],
+                batch["unresolved_mask"],
+                batch["unknown_owner_mask"],
+                torch.where(eligible, POSSIBLE, IMPOSSIBLE),
+                eligible,
+            )
+            for name in projected_totals:
+                projected_totals[name] += projected_measured[name]
+            projected_calibration += projected_measured["calibration"]
+            probabilities = projected.exp()
+            finite = torch.isfinite(probabilities)
+            nonfinite_count += int((~finite).sum().item())
+            expected = eligible.any(dim=-1).to(probabilities.dtype)
+            errors = (probabilities.sum(dim=-1) - expected).abs()
+            normalization_max_error = max(
+                normalization_max_error,
+                float(errors.nan_to_num(nan=float("inf")).max().item()),
+            )
             for record, result in zip(records, measured["per_example"], strict=True):
                 if not reuse:
                     baseline.add(record)
@@ -482,6 +531,17 @@ def evaluate_supervised(
         "evaluated_games": float(len(games)),
         "constraint_violation_rate": totals["constraint_violations"] / unknown,
         "ineligible_probability": totals["ineligible_probability_sum"] / unknown,
+        "projected_nll": projected_totals["nll_sum"] / unknown,
+        "projected_brier": projected_totals["brier_sum"] / unknown,
+        "projected_ece": calibration_error(projected_calibration),
+        "projected_unknown_accuracy": projected_totals["unknown_correct"] / unknown,
+        "projected_known_accuracy": (
+            projected_totals["known_correct"] / max(projected_totals["known_count"], 1.0)
+        ),
+        "projected_constraint_violation_rate": projected_totals["constraint_violations"] / unknown,
+        "projected_ineligible_probability": projected_totals["ineligible_probability_sum"] / unknown,
+        "projected_normalization_max_error": normalization_max_error,
+        "projected_nonfinite_count": nonfinite_count,
         "baseline_unknown_accuracy": guess["unknown_accuracy"],
         "baseline_nll": guess["nll"],
         "baseline_brier": guess["brier"],

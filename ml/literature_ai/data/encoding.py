@@ -163,6 +163,7 @@ def collate_demonstrations(
             [[view.difficulty / 100.0] for view in views], dtype=torch.float32
         ),
         "selected": torch.tensor([decision.selected for decision in decisions]),
+        "eligible_owners": torch.from_numpy(np.stack([view.eligible for view in views])),
         **pad_events([(view.events, view.extras) for view in views]),
     }
     if pin_memory and device.type == "cuda":
