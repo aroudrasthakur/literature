@@ -23,6 +23,8 @@ import type {
 import { scheduleSeats } from '../../packages/simulator/src/runner/clock.ts'
 import { DEFAULT_CONFIG } from '../../packages/simulator/src/runner/config.ts'
 import { LiveActorSession } from '../../packages/simulator/src/runner/live-actor.ts'
+import { scriptedAction, scriptedSeat } from './scripted.ts'
+import type { ScriptedSeat } from './scripted.ts'
 
 const SEATS = [
   { playerId: 'A1', teamId: 'A' as const, seatIndex: 0 as const },
@@ -41,8 +43,14 @@ type BridgeState = {
   transitions: number
   /** Stages that ended because nobody could act before the deadline. */
   timeouts: number
+  /** Who made the last transition, and how. The clock has no seat. */
+  last: { readonly seat: string | null; readonly action: string } | null
   /** Seats that can act, soonest first. */
-  eligible: string[]
+  ready: { readonly playerId: string; readonly atMs: number }[]
+  /** Seats that a generator policy plays, for `open` and `play`. */
+  scripts: (ScriptedSeat | null)[]
+  /** Accepted transitions at which `open` and `play` stop. */
+  limit: number
   fallback: RandomStream
   timing: RandomStream[]
   order: RandomStream
@@ -63,14 +71,24 @@ function masterSeedOf(seed: number): string {
     .digest('hex')
 }
 
-let current: BridgeState | null = null
+/** Independent games by environment. A single game uses environment 0. */
+const games = new Map<number, BridgeState>()
 let gamesStarted = 0
 
-function requireState(): BridgeState {
-  if (!current) {
+function environmentOf(message: Record<string, unknown>): number {
+  const env = message.env ?? 0
+  if (typeof env !== 'number' || !Number.isInteger(env) || env < 0) {
+    throw new Error('env must be a whole number')
+  }
+  return env
+}
+
+function requireState(env: number): BridgeState {
+  const bridge = games.get(env)
+  if (!bridge) {
     throw new Error('environment is not reset')
   }
-  return current
+  return bridge
 }
 
 /**
@@ -78,23 +96,23 @@ function requireState(): BridgeState {
  * times and tie-breaks that the dataset generator uses.
  */
 function scheduleNext(bridge: BridgeState): void {
-  bridge.eligible = []
+  bridge.ready = []
   const deadline = getCurrentDeadline(bridge.state)
   if (!deadline) return
-  const ready = scheduleSeats({
+  bridge.ready = scheduleSeats({
     view: getPublicState(bridge.state),
     nowMs: bridge.nowMs,
     deadlineMs: deadline.expiresAtMs,
     config: SCHEDULE,
     timing: bridge.timing,
     order: bridge.order,
-  }).filter(
-    ({ playerId, atMs }) =>
-      atMs !== null &&
-      hasLegalAction(getLegalActions(bridge.state, playerId, atMs)),
+  }).flatMap(({ playerId, atMs }) =>
+    atMs !== null &&
+    hasLegalAction(getLegalActions(bridge.state, playerId, atMs))
+      ? [{ playerId, atMs }]
+      : [],
   )
-  bridge.eligible = ready.map(({ playerId }) => playerId)
-  bridge.nowMs = ready[0]?.atMs ?? bridge.nowMs
+  bridge.nowMs = bridge.ready[0]?.atMs ?? bridge.nowMs
 }
 
 function apply(bridge: BridgeState, command: Command) {
@@ -103,15 +121,127 @@ function apply(bridge: BridgeState, command: Command) {
     randomWords: bridge.fallback.words(TRANSITION_WORDS, bridge.state.revision),
   })
   if (!result.ok) {
-    return { ok: false, error: result.error }
+    return { ok: false as const, error: result.error }
   }
   const before = bridge.state
   bridge.state = result.state
   bridge.live.record(before, bridge.state, command, bridge.nowMs)
   bridge.transitions += 1
   if (command.actor.kind === 'system') bridge.timeouts += 1
+  bridge.last = {
+    seat: command.actor.kind === 'player' ? command.actor.playerId : null,
+    action: command.action.type,
+  }
   scheduleNext(bridge)
-  return { ok: true, status: publicStatus(bridge) }
+  return { ok: true as const }
+}
+
+function withStatus(bridge: BridgeState, result: ReturnType<typeof apply>) {
+  return result.ok ? { ok: true, status: publicStatus(bridge) } : result
+}
+
+function applyTimer(bridge: BridgeState) {
+  return apply(bridge, {
+    actionId: `t${bridge.transitions}`,
+    expectedPhaseId: bridge.state.phase.phaseId,
+    actor: { kind: 'system' },
+    action: { type: 'TIMER_EXPIRED' },
+  })
+}
+
+function applyMove(bridge: BridgeState, seat: string, action: PlayerAction) {
+  return apply(bridge, {
+    actionId: `s${bridge.transitions}`,
+    expectedPhaseId: bridge.state.phase.phaseId,
+    actor: { kind: 'player', playerId: seat },
+    action,
+  })
+}
+
+/** Ends the stage of a game in which nobody acts any more. */
+function skipToDeadline(bridge: BridgeState): boolean {
+  const deadline = getCurrentDeadline(bridge.state)
+  if (!deadline) return false
+  bridge.nowMs = deadline.expiresAtMs
+  bridge.ready = []
+  return true
+}
+
+/** What each seat still remembers, as its actor input counts it. */
+function memorySizes(bridge: BridgeState) {
+  // The session keeps this private, and its file is hashed into every dataset.
+  return bridge.live['seats'].map(({ rating, memory, events }) => {
+    if (rating === 100) {
+      return { public: bridge.transitions + 1, private: events.length }
+    }
+    const kept = memory.entries.filter(({ channel }) => channel === 'public')
+    return {
+      public: kept.length,
+      private: memory.entries.length - kept.length,
+    }
+  })
+}
+
+/**
+ * Plays on until a seat without a script has to act, the game ends or the limit
+ * is reached. Returns every transition on the way, and what the next seat sees.
+ */
+function advance(bridge: BridgeState, first: unknown[]) {
+  const transitions = first
+  const accept = (result: ReturnType<typeof apply>) => {
+    if (!result.ok) {
+      throw new Error(`rejected: ${JSON.stringify(result.error)}`)
+    }
+    transitions.push(transitionStatus(bridge))
+  }
+  while (!isGameFinished(bridge.state) && bridge.transitions < bridge.limit) {
+    const next = bridge.ready[0]
+    if (!next) {
+      if (!skipToDeadline(bridge)) {
+        throw new Error('the game stalled without an actor or a deadline')
+      }
+      accept(applyTimer(bridge))
+      continue
+    }
+    const index = PLAYER_IDS.indexOf(next.playerId)
+    const script = bridge.scripts[index]
+    if (!script) {
+      return {
+        transitions,
+        next: {
+          seat: next.playerId,
+          nowMs: bridge.nowMs,
+          actorInput: bridge.live.observe(next.playerId, bridge.nowMs),
+          critic: criticPayload(bridge.state, next.playerId),
+        },
+      }
+    }
+    const action = scriptedAction(
+      script,
+      bridge.state,
+      next.playerId,
+      bridge.nowMs,
+      bridge.live['seats'][index].memory,
+    )
+    if (action === null) {
+      // This seat waits, so the turn goes to whoever is ready after it.
+      bridge.ready.shift()
+      bridge.nowMs = bridge.ready[0]?.atMs ?? bridge.nowMs
+      continue
+    }
+    accept(applyMove(bridge, next.playerId, action))
+  }
+  return { transitions, next: null, ...boundary(bridge) }
+}
+
+/** What the trainer needs where a game stops. */
+function boundary(bridge: BridgeState) {
+  return {
+    memory: memorySizes(bridge),
+    critics: isGameFinished(bridge.state)
+      ? []
+      : PLAYER_IDS.map((seat) => criticPayload(bridge.state, seat)),
+  }
 }
 
 function ratingsOf(value: unknown): number[] | undefined {
@@ -151,13 +281,10 @@ function criticPayload(state: GameState, seat: string) {
   }
 }
 
-function publicStatus(bridge: BridgeState) {
+function transitionStatus(bridge: BridgeState) {
   const view = getPublicState(bridge.state)
-  const deadline = getCurrentDeadline(bridge.state)
   return {
     gameId: bridge.state.gameId,
-    revision: bridge.state.revision,
-    phaseId: bridge.state.phase.phaseId,
     phaseKind: bridge.state.phase.kind,
     nowMs: bridge.nowMs,
     transitions: bridge.transitions,
@@ -171,19 +298,52 @@ function publicStatus(bridge: BridgeState) {
       winningTeamId: award.winningTeamId,
     })),
     timeouts: bridge.timeouts,
+    last: bridge.last,
     latestRequest: view.latestRequest,
     currentPublicEvent: view.currentPublicEvent,
     scores: view.scores,
-    eligibleSeats: bridge.eligible,
-    deadline,
+  }
+}
+
+function publicStatus(bridge: BridgeState) {
+  return {
+    ...transitionStatus(bridge),
+    revision: bridge.state.revision,
+    phaseId: bridge.state.phase.phaseId,
+    eligibleSeats: bridge.ready.map(({ playerId }) => playerId),
+    deadline: getCurrentDeadline(bridge.state),
     rulesetId: RULESET.id,
     rulesetVersion: RULESET.version,
   }
 }
 
-function handle(message: Record<string, unknown>) {
+type Message = Record<string, unknown>
+
+/** One failing request does not stop the others, and each answer names its game. */
+function handleBatch(message: Message) {
+  if (!Array.isArray(message.requests)) {
+    throw new Error('a batch needs a list of requests')
+  }
+  const responses = (message.requests as Message[]).map((request) => {
+    try {
+      if (request.op === 'batch') throw new Error('batches cannot be nested')
+      return { ...handle(request), env: request.env }
+    } catch (error) {
+      return { ...failure(error), env: request.env }
+    }
+  })
+  return { ok: true, responses }
+}
+
+function failure(error: unknown) {
+  const text = error instanceof Error ? error.message : 'bridge failure'
+  return { ok: false, error: { code: 'BRIDGE', message: text } }
+}
+
+function handle(message: Message): Message {
   const op = message.op
-  if (op === 'reset') {
+  const env = environmentOf(message)
+  if (op === 'reset' || op === 'open') {
     const seed = Number(message.seed ?? 1)
     // The ID is part of every seat's observation, so it must not hold the seed.
     gamesStarted += 1
@@ -205,12 +365,22 @@ function handle(message: Record<string, unknown>) {
     if (!init.ok) {
       return { ok: false, error: init.error }
     }
-    current = {
+    const scripts = (message.scripts ?? []) as unknown[]
+    const limit = Number(message.limit ?? Infinity)
+    if (!Array.isArray(scripts) || !(limit >= 1)) {
+      throw new Error('scripts must be a list and limit a positive number')
+    }
+    const bridge: BridgeState = {
       state: init.state,
       nowMs: 0,
       transitions: 0,
       timeouts: 0,
-      eligible: [],
+      last: null,
+      ready: [],
+      scripts: SEATS.map(({ seatIndex }) =>
+        scriptedSeat(scripts[seatIndex], () => stream('policy', seatIndex)),
+      ),
+      limit,
       fallback: stream('fallback'),
       timing: SEATS.map((entry) => stream('timing', entry.seatIndex)),
       order: stream('order'),
@@ -222,10 +392,17 @@ function handle(message: Record<string, unknown>) {
         ratings: ratingsOf(message.ratings),
       }),
     }
-    scheduleNext(current)
-    return { ok: true, status: publicStatus(current) }
+    games.set(env, bridge)
+    scheduleNext(bridge)
+    return op === 'open'
+      ? { ok: true, ...advance(bridge, []) }
+      : { ok: true, status: publicStatus(bridge) }
   }
-  const bridge = requireState()
+  if (op === 'close') {
+    games.delete(env)
+    return { ok: true }
+  }
+  const bridge = requireState(env)
   if (op === 'status') {
     return { ok: true, status: publicStatus(bridge) }
   }
@@ -252,33 +429,30 @@ function handle(message: Record<string, unknown>) {
     return { ok: true, critic: criticPayload(bridge.state, seat) }
   }
   if (op === 'advance_clock') {
-    const deadline = getCurrentDeadline(bridge.state)
-    if (!deadline) {
+    if (!skipToDeadline(bridge)) {
       return { ok: false, error: { code: 'NO_DEADLINE' } }
     }
-    bridge.nowMs = deadline.expiresAtMs
-    bridge.eligible = []
     return { ok: true, status: publicStatus(bridge) }
   }
   if (op === 'timer') {
-    return apply(bridge, {
-      actionId: `t${bridge.transitions}`,
-      expectedPhaseId: bridge.state.phase.phaseId,
-      actor: { kind: 'system' },
-      action: { type: 'TIMER_EXPIRED' },
-    })
+    return withStatus(bridge, applyTimer(bridge))
   }
   if (op === 'step') {
-    return apply(bridge, {
-      actionId: `s${bridge.transitions}`,
-      expectedPhaseId: bridge.state.phase.phaseId,
-      actor: { kind: 'player', playerId: String(message.seat) },
-      action: message.action as PlayerAction,
-    })
+    const action = message.action as PlayerAction
+    return withStatus(bridge, applyMove(bridge, String(message.seat), action))
   }
-  if (op === 'close') {
-    current = null
-    return { ok: true }
+  if (op === 'play') {
+    const seat = String(message.seat)
+    // Only the seat whose decision was handed out may act.
+    if (bridge.ready[0]?.playerId !== seat) {
+      return { ok: false, error: { code: 'NOT_NEXT' } }
+    }
+    const result = applyMove(bridge, seat, message.action as PlayerAction)
+    if (!result.ok) return result
+    return { ok: true, ...advance(bridge, [transitionStatus(bridge)]) }
+  }
+  if (op === 'boundary') {
+    return { ok: true, ...boundary(bridge) }
   }
   return { ok: false, error: { code: 'UNKNOWN_OP' } }
 }
@@ -286,12 +460,11 @@ function handle(message: Record<string, unknown>) {
 const reader = readline.createInterface({ input: process.stdin })
 reader.on('line', (line) => {
   try {
-    const message = JSON.parse(line) as Record<string, unknown>
-    process.stdout.write(`${JSON.stringify(handle(message))}\n`)
+    const message = JSON.parse(line) as Message
+    const answer =
+      message.op === 'batch' ? handleBatch(message) : handle(message)
+    process.stdout.write(`${JSON.stringify(answer)}\n`)
   } catch (error) {
-    const text = error instanceof Error ? error.message : 'bridge failure'
-    process.stdout.write(
-      `${JSON.stringify({ ok: false, error: { code: 'BRIDGE', message: text } })}\n`,
-    )
+    process.stdout.write(`${JSON.stringify(failure(error))}\n`)
   }
 })
