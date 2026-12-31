@@ -1,6 +1,6 @@
 # Training follow-ups
 
-Open issues, updated on 2026-12-30 after the MAPPO work on `perf/mappo-training`. Priority 1 items block full-pilot or production training.
+Open issues, updated on 2026-12-30 after the MAPPO work on `perf/mappo-parallel`. Priority 1 items block full-pilot or production training.
 
 ## Priority 1
 
@@ -19,28 +19,23 @@ Open issues, updated on 2026-12-30 after the MAPPO work on `perf/mappo-training`
 
 ### Before a real MAPPO run
 
-Planned for the next phase, in addition to playing several games side by side with batched bridge requests and batched GPU inference:
+[KAGGLE_MAPPO.md](KAGGLE_MAPPO.md) has the steps. Not verified yet:
 
-- **Games per update:** each update uses one game, which makes the gradients noisy. Use several.
-- **Game length:** the MAPPO and self-play configurations stop games long before anyone wins. See [KAGGLE.md](KAGGLE.md#mappo-and-self-play).
-- **Value scale:** winning is worth 100 and a set 5, and the critic learns these numbers directly. Its loss starts above 1,000 while its gradient is clipped at 0.5, so it probably learns slowly. Investigate normalizing the returns, which would not change the rewards.
-- **Declaration accuracy:** `declaration_accuracy` in the evaluation counts every declaration that awards a set as correct, but a wrong one awards the set to the other team.
-- **Memory size:** `retained_memory_sizes` in the evaluation is always 0, because the memory lives in the bridge.
-- **Evaluation baseline:** results from before 2026-12-30 [cannot be compared](TRAINING_PIPELINE.md#seeds-and-evaluation-baselines) with new ones. Measure the reference policies again, after the two metrics above are corrected.
+- **The real imitation checkpoint.** MAPPO was started only from an imitation checkpoint made by a test, with random weights. Run `checkpoint_check` on the real one first.
+- **Kaggle.** Neither the speed, the best number of environments, stopping and resuming, nor the backups were tried there. The measurements are from one laptop with Windows.
+- **Learning.** The tests show that updates are calculated correctly, not that a policy gets stronger. The longest run here had eight updates.
+- **Termination signals.** The tests raise the interrupt inside the process. A real stop by Kaggle was not tried.
 
-Deferred:
+Open:
 
-- **What the critic sees:** it is not told whose turn it is outside the acting seat, the time left or the set being declared. Adding this changes the critic's shape and its checkpoints.
-- **A Rust engine:** the bridge takes too little of the time to justify it. See the [measurements](../benchmark/mappo-training/README.md#where-the-time-goes-now).
-- **Auxiliary ownership loss:** it still runs one record at a time. With a frozen encoder it changes nothing, so leave `auxBeliefCoef` at 0 there.
-
-Not verified:
-
-- **The real imitation checkpoint:** MAPPO was started only from an imitation checkpoint made by a test, with random weights. Try the real one first.
-- **Kaggle:** neither the speed nor stopping and resuming was tried there. The measurements are from one laptop with Windows.
-- **Learning:** the tests show that updates are calculated correctly, not that a policy gets stronger. No long run was made.
-- **GPU memory:** the peak of 301 MB is from three games between untrained policies. Longer games need more.
-- **Termination signals:** the tests raise the interrupt inside the process. A real stop by Kaggle was not tried.
+- **The critic starts untrained.** Imitation does not train it, so the first updates move a trained actor with poor advantages. The low actor learning rate limits the damage. Training only the critic for the first updates would avoid it, but no setting for that exists.
+- **No early stop on KL.** An update always runs all its epochs. Watch `mappo/approx_kl`.
+- **Growing games.** Games got longer in every test run. If `mappo/truncation_rate` rises above a few percent in the pilot, raise the limits before the long run.
+- **Low ratings.** Heuristics that forget a lot can play without end, so games at low ratings are often truncated. See [game length](TRAINING_PIPELINE.md#game-length-and-truncation).
+- **Python limits the speed.** Reading and encoding each decision costs more than the engine or the GPU. See the [measurements](../benchmark/mappo-parallel/README.md). Encoding in the engine processes, or sending only new events, would be the next step.
+- **What the critic sees.** It is not told whose turn it is outside the acting seat, the time left or the set being declared. Adding this changes the critic's shape and its checkpoints.
+- **A Rust engine** is still not worthwhile, for the same reason.
+- **Auxiliary ownership loss:** it still runs one record at a time and keeps raw observations in memory. With a frozen encoder it changes nothing, so leave `auxBeliefCoef` at 0 there.
 
 ## Priority 3
 
@@ -70,6 +65,10 @@ With the generator and its configuration, the pilot seed reproduces every deal, 
 - **Games:** endgame votes that never ended; a crash when a declarer's teammates hold no cards; a crash after every finished game; rewards shifted by one step for each expired stage; a biased shuffle; a clock that stood still; difficulty ratings that did not reach the memory; seed 0 playing the same game as seed 1.
 - **MAPPO:** CUDA runs failing at the first decision; the same minibatch order in every update; the encoder's learning rate being ignored in joint fine-tuning, which also trained on outdated ownership.
 - **Recovery:** interrupts saving half an update; resumed runs repeating their whole budget; settings not compared on resume; a resumed opponent pool losing its size and snapshot settings; ignored settings accepted silently.
+- **Training scale:** one game for each update; game limits that cut every game before anyone won; a critic that could learn only the raw size of the rewards.
+- **Evaluation:** wrong declarations counted as correct, and the last one of a game missed; repeated requests counted once; both teams mixed in one figure; memory sizes always 0; no heuristic opponents; games cut after 12 to 24 transitions.
+- **Engine processes:** no time limit for an answer; Ctrl+C stopping the engine while the last update still needed it.
+- **CUDA resume:** the encoder was frozen only in the first update, so the first games after a resume were rounded differently.
 - **Speed:** [benchmark/mappo-training](../benchmark/mappo-training/README.md) has the measurements.
 
 ## Fixed on 2026-12-28

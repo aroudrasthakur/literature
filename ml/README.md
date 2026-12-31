@@ -66,7 +66,9 @@ uv run python -m literature_ai.training.runner --stage supervised --config confi
 uv run python -m literature_ai.training.runner --stage mappo --config configs/training/smoke.json
 uv run python -m literature_ai.training.runner --stage self_play --config configs/training/smoke.json
 uv run python -m literature_ai.training.runner --resume runs/smoke/mappo.pt
-uv run python -m literature_ai.training.evaluation_runner --profile smoke
+uv run python -m literature_ai.training.runner --stage mappo --config configs/training/mappo_cpu_smoke.json
+uv run python -m literature_ai.training.evaluation_runner --profile smoke --opponents random-legal heuristic-balanced
+uv run python -m literature_ai.training.parallel_benchmark --environments 1 8 16
 uv run python -m literature_ai.training.benchmark
 ```
 

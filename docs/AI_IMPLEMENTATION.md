@@ -51,7 +51,8 @@ Actor inference never reads `CriticInput`. Privileged keys such as `hands` and `
 
 - `TrainingConfig` validates typed experiment settings, CPU defaults, resource limits, stage dependencies, and ruleset versions. Unknown fields are rejected.
 - `ExperimentLogger` writes live metrics to one folder per run, and optionally to Weights & Biases. It is off by default; see [OBSERVABILITY.md](../ml/OBSERVABILITY.md).
-- `EngineBridge` keeps a persistent Node process around `@literature/game-engine`.
+- `EngineBridge` keeps a persistent Node process around `@literature/game-engine`. One process can hold many games, which are addressed by environment number and played in batches.
+- `ParallelCollector` plays many games at once and scores their decisions together. [TRAINING_PIPELINE.md](../ml/TRAINING_PIPELINE.md#reinforcement-learning) describes its settings.
 - `LiteratureAECEnv` exposes a PettingZoo AEC loop with logical clocks and explicit termination or truncation.
 - `InMemorySupervisedDataset` and JSONL loaders validate future supervised examples without creating them.
 - Supervised and imitation training follow the stored split: `train` records are optimized, `validation` records select the model, and `test` records are read only by the held-out evaluation command. Only version 1 fixtures, which store no split, are divided by deal group. A validation game that the starting checkpoint was trained on is refused. Training data is never reused as validation.
@@ -78,10 +79,10 @@ Each demonstration is an independent decision-time snapshot. `reconstruct_from_r
 
 - Mode `vs_random`: Team A is three copies of the evaluated policy and Team B is three independent random legal agents. Team assignments are swapped on the paired deal.
 - Mode `vs_historical`: Team B uses a frozen historical checkpoint.
-- Mode `vs_heuristic`: unavailable until a heuristic controller exists in this repository.
+- Mode `vs_heuristic`: the other team is one of the dataset generator's heuristics, `heuristic-basic`, `heuristic-balanced`, `heuristic-bold` or `heuristic-cautious`. It runs in the engine process and sees only its own seat's memory and observation.
 - Mode `mixed`: mixed policy assignments. Mixed-team results are not reported as standalone model-versus-opponent win rates.
 
-Winners and scores come from the engine status payload. Truncated or failed matches are excluded from completed-game win rates. If no games complete, win rate is unavailable rather than `0`. Request, declaration, timeout, and illegal-action metrics are measured from public transitions and stored actions. Metrics that cannot be measured are returned as `null` with an unavailable status.
+Winners and scores come from the engine status payload. Truncated or failed matches are excluded from completed-game win rates. If no games complete, win rate is unavailable rather than `0`. Request, declaration, timeout, and illegal-action metrics are measured from the engine's transitions, for each team. [TRAINING_PIPELINE.md](../ml/TRAINING_PIPELINE.md#gameplay-evaluation) defines them. Rates without any event are `null`.
 
 Belief evaluation aggregates card-level unknown-owner statistics across the full evaluated population. Calibration is computed from the pooled predictions. The uniform-owner baseline gives the same probability to every eligible owner: for training views, the other seats that still hold cards. Constraint violations are measured on the raw prediction, before masking. Definitions are in [OBSERVABILITY.md](../ml/OBSERVABILITY.md).
 
@@ -116,7 +117,7 @@ These conflicts are reported rather than silently resolved:
 - Split grouping: training intake isolates splits by `dealGroupId`. The same `gameId` also cannot cross splits.
 - Unknown ownership: dataset training uses `unknownMask` from the training view. Live-observation smoke fixtures still carry the older `unknownOwnerMask` field.
 - Memory ownership: dataset training and live actor selection consume TypeScript-reconstructed actor inputs. Python does not rebuild `/2` memory. Strategic features on the actor-input path remain zeros.
-- Paired deals: the current bridge deals from a seed tape, so the same evaluation seed produces the same deal. [DATA_GENERATOR.md](DATA_GENERATOR.md) documents that tape as biased, and approved generator streams are not yet the deal source.
+- Paired deals: the bridge deals with the generator's streams, so the same evaluation seed produces the same deal for both sides.
 
 ## Tensor dimensions
 
@@ -164,10 +165,9 @@ Behavior-policy log probabilities are recomputed from the stored observation, re
 - Resume restores a completed supervised epoch, a completed imitation minibatch, or a clean rollout boundary. It does not restore an in-progress engine match.
 - Cross-device bitwise reproducibility is not claimed.
 - PettingZoo observation and action spaces are placeholders; callers use authorized engine dictionaries and legal candidate lists.
-- Heuristic demonstration agents are not implemented. Evaluation mode `vs_heuristic` is unavailable.
 - R2 reward shaping remains disabled.
 - Curriculum fixtures describe scenarios and do not prescribe preferred actions. Custom 4-3 tactical starts are not available through the current bridge. Curriculum stages do not currently supply difficulty overrides.
-- Evaluation smoke matches are decision-capped and therefore usually truncated; incomplete matches are reported rather than hidden.
+- Evaluation games run to their end, with a limit of 2,000 transitions. Truncated games are reported and left out of win rates.
 - Vote tallies are reported only when public `vote_result` events are observed.
 - Production dataset generation remains owned by the separate dataset pipeline. Dataset training consumes `literature-training-view/3` records. Live inference uses the TypeScript actor input from the same memory implementation.
 - Joint set estimates use logical proof plus bounded capacity-aware sampling, not a calibrated posterior.
