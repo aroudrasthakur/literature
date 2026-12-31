@@ -145,6 +145,15 @@ class Usage:
         while not self._stop.wait(0.25):
             self.samples["process_cpu_percent"].append(process.cpu_percent())
             self.samples["process_ram_mb"].append(process.memory_info().rss / MEGABYTE)
+            self.samples["machine_cpu_percent"].append(psutil.cpu_percent())
+            engines = 0
+            for child in process.children(recursive=True):
+                try:
+                    if "node" in child.name().lower():
+                        engines += child.memory_info().rss
+                except psutil.Error:
+                    continue
+            self.samples["engine_ram_mb"].append(engines / MEGABYTE)
 
     def __enter__(self) -> Usage:
         self._thread.start()

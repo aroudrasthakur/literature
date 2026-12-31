@@ -1,5 +1,7 @@
 # MAPPO training speed
 
+This page covers one game at a time. [mappo-parallel](../mappo-parallel/README.md) measures many games side by side.
+
 Measured on 2026-12-30 on one laptop: Core i7-11370H, 16 GB RAM, RTX 3050 Ti with 4 GB, Windows 11, four CPU threads. Both versions played the same three complete games (755 decisions) with the default model, random starting weights, four PPO epochs and minibatches of 64. They made the same number of decisions and reached the same losses.
 
 The baseline is the corrected training code before any speed work. The code before the corrections cannot be compared, because it could not finish a game and did not run on CUDA.

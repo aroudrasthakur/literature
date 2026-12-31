@@ -1,0 +1,78 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "python": "3.12.6",
+    "torch": "2.11.0+cu128",
+    "device": "cpu",
+    "cpu_threads": 4
+  },
+  "settings": {
+    "games": 4,
+    "ppo_epochs": 4,
+    "batch_size": 64,
+    "model": {
+      "schemaVersion": 1,
+      "cardEmbeddingDim": 32,
+      "seatEmbeddingDim": 16,
+      "eventEmbeddingDim": 64,
+      "modelDim": 128,
+      "transformerLayers": 2,
+      "attentionHeads": 4,
+      "feedforwardDim": 256,
+      "actorHiddenDim": 128,
+      "criticHiddenDim": 128,
+      "dropout": 0.0
+    }
+  },
+  "games": [
+    {
+      "decisions": 264,
+      "transitions": 265,
+      "finished": 1,
+      "rollout_seconds": 2.8718107000458986,
+      "ppo_seconds": 1.4661125999991782,
+      "loss": 406.6866760253906
+    },
+    {
+      "decisions": 230,
+      "transitions": 231,
+      "finished": 1,
+      "rollout_seconds": 2.238303799997084,
+      "ppo_seconds": 1.1081737999920733,
+      "loss": 834.2969360351562
+    },
+    {
+      "decisions": 261,
+      "transitions": 262,
+      "finished": 1,
+      "rollout_seconds": 2.738159900007304,
+      "ppo_seconds": 1.361784499953501,
+      "loss": 729.4013671875
+    },
+    {
+      "decisions": 243,
+      "transitions": 243,
+      "finished": 1,
+      "rollout_seconds": 2.2191580000217073,
+      "ppo_seconds": 1.2992031999747269,
+      "loss": 876.7847290039062
+    }
+  ],
+  "throughput": {
+    "decisions_per_second": 65.21722154185967,
+    "transitions_per_second": 65.41326529398951,
+    "games_per_minute": 15.683500170387097,
+    "rollout_decisions_per_second": 99.13153228551732,
+    "ppo_samples_per_second": 762.5197695114757,
+    "rollout_seconds_per_game": 2.5168581000179984,
+    "ppo_seconds_per_game": 1.3088185249798698
+  },
+  "usage": {
+    "process_cpu_percent_mean": 375.9,
+    "process_cpu_percent_peak": 431.2,
+    "process_ram_mb_mean": 785.6,
+    "process_ram_mb_peak": 1007.1,
+    "peak_vram_mb": null
+  }
+}
