@@ -14,12 +14,13 @@ import numpy as np
 import torch
 
 from literature_ai.contracts.actions import ActionCandidate
-from literature_ai.contracts.catalog import CARD_COUNT
+from literature_ai.contracts.catalog import CARD_COUNT, card_index, is_card_id, is_set_id
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.outputs import FEATURE_COUNT
 from literature_ai.contracts.seats import PLAYER_COUNT
 from literature_ai.data.training_view import (
     TrainingViewExample,
+    context_code,
     eligible_owners,
     enumerate_ego_candidates,
     merged_actor_history,
@@ -27,6 +28,9 @@ from literature_ai.data.training_view import (
 )
 from literature_ai.models.actor import candidate_values
 from literature_ai.models.embeddings import (
+    EVENT_COLUMNS,
+    EVENT_EXTRAS,
+    EVENT_TYPE_INDEX,
     PHASE_INDEX,
     encode_actor_input_vector,
     encode_events,
@@ -100,8 +104,21 @@ def _encode(
     unknown_mask: np.ndarray,
     demonstration: EncodedDemonstration | None,
 ) -> EncodedView:
+    arrays = encode_events(history)
+    return _encoded(game_id, split, actor_input, arrays, owners, unknown_mask, demonstration)
+
+
+def _encoded(
+    game_id: str,
+    split: str,
+    actor_input: dict[str, Any],
+    history: tuple[np.ndarray, np.ndarray],
+    owners: np.ndarray,
+    unknown_mask: np.ndarray,
+    demonstration: EncodedDemonstration | None,
+) -> EncodedView:
     difficulty = int(actor_input["difficulty"])
-    events, extras = encode_events(history)
+    events, extras = history
     return EncodedView(
         game_id=game_id,
         split=split,
@@ -123,9 +140,57 @@ def encode_decision_view(
     unknown_mask: np.ndarray,
 ) -> EncodedView:
     """Encode an accepted actor input and its legal actions. Nothing is selected yet."""
-    history = merged_actor_history(actor_input)
     decision = _encode_candidates(actor_input, candidates, 0)
-    return _encode("", "", actor_input, history, owners, unknown_mask, decision)
+    arrays = encode_actor_history(actor_input)
+    return _encoded("", "", actor_input, arrays, owners, unknown_mask, decision)
+
+
+_OUTCOMES = {"failure": 1, "success": 2}
+
+
+def encode_actor_history(actor_input: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """`encode_events(merged_actor_history(...))` in one pass, for live games.
+
+    A game encodes its whole history again at every decision, and building an object
+    for each event took most of that time. The tests compare both on real games.
+    """
+
+    def seat(value: object) -> int:
+        return value + 1 if isinstance(value, int) and 0 <= value < PLAYER_COUNT else 0
+
+    tagged = [(-int(entry["eventsAgo"]), 0, entry) for entry in actor_input["history"]]
+    tagged += [(-int(entry["eventsAgo"]), 1, entry) for entry in actor_input["privateHistory"]]
+    tagged.sort(key=lambda item: item[:2])
+    columns: list[int] = []
+    extras: list[float] = []
+    for ago, _private, entry in tagged:
+        event = entry["event"]
+        get = event.get
+        card, set_id = get("cardId"), get("setId")
+        changes, context = entry.get("cardCountChanges"), entry.get("context")
+        requests_ago = entry.get("requestsAgo")
+        columns += (
+            EVENT_TYPE_INDEX[event["kind"]],
+            card_index(card) + 1 if is_card_id(card) else 0,
+            seat(get("requester")),
+            seat(get("target", get("candidate", get("teammate")))),
+            seat(get("seat", get("declarer", get("activeSeat")))),
+            set_id if is_set_id(set_id) else 0,
+            _OUTCOMES.get(get("outcome"), 0),
+            -ago,
+        )
+        extras += (
+            min(1.0, entry.get("msAgo", 0) / 60_000.0),
+            min(1.0, entry["missingLater"] / 32.0),
+            0.0 if requests_ago is None else min(1.0, requests_ago / 32.0),
+            0.0 if requests_ago is None else 1.0,
+            sum(map(abs, changes)) / 12.0 if changes else 0.0,
+            context_code(context) if context else 0.0,
+        )
+    return (
+        np.array(columns, dtype=np.int32).reshape(-1, len(EVENT_COLUMNS)),
+        np.array(extras, dtype=np.float32).reshape(-1, EVENT_EXTRAS),
+    )
 
 
 def encode_demonstration(
