@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import signal
 import sys
@@ -586,6 +587,10 @@ def _train_imitation(
 
 # Decisions in one pass when the behavior policy is checked, which bounds its memory use.
 VERIFIED_AT_ONCE = 512
+# FP32 batched rollout and PPO inference use different padding and kernel shapes.
+# The original behavior record is still checked at LOG_PROB_TOLERANCE (1e-5).
+RECOMPUTED_LOG_PROB_TOLERANCE = 1e-4
+INITIAL_RATIO_TOLERANCE = 1e-4
 
 
 def _verify_behavior_probabilities(
@@ -604,16 +609,39 @@ def _verify_behavior_probabilities(
                 ]
             )
     stored = torch.tensor([record.old_log_prob for record in records], dtype=torch.float32)
-    if not torch.max(torch.abs(recomputed.cpu() - stored)) <= LOG_PROB_TOLERANCE:
-        raise ContractError(
-            "recomputed masked action log probabilities diverged from the behavior policy"
+    recomputed = recomputed.cpu()
+    if not torch.isfinite(recomputed).all() or not torch.isfinite(stored).all():
+        raise ContractError("nonfinite recomputed or stored behavior log probability")
+    delta = recomputed - stored
+    errors = delta.abs()
+    ratios = torch.exp(delta)
+    ratio_errors = (ratios - 1.0).abs()
+    max_error = float(errors.max())
+    max_ratio_error = float(ratio_errors.max())
+    if (
+        max_error > RECOMPUTED_LOG_PROB_TOLERANCE
+        or max_ratio_error > INITIAL_RATIO_TOLERANCE
+    ):
+        details = (
+            f"max_absolute_error={max_error:.8g}, "
+            f"mean_absolute_error={float(errors.mean()):.8g}, "
+            f"p99_absolute_error={float(torch.quantile(errors, 0.99)):.8g}, "
+            f"tolerance={RECOMPUTED_LOG_PROB_TOLERANCE:.8g}, "
+            f"affected_records={int((errors > RECOMPUTED_LOG_PROB_TOLERANCE).sum())}, "
+            f"max_ratio_error={max_ratio_error:.8g}, "
+            f"ratio_tolerance={INITIAL_RATIO_TOLERANCE:.8g}"
         )
-    ratios = torch.exp(recomputed.cpu() - stored)
-    if torch.max(torch.abs(ratios - 1.0)) > 1e-4:
-        raise ContractError("initial PPO probability ratios diverged from 1")
+        reason = (
+            "recomputed masked action log probabilities diverged from the behavior policy"
+            if max_error > RECOMPUTED_LOG_PROB_TOLERANCE
+            else "initial PPO probability ratios diverged from 1"
+        )
+        raise ContractError(f"{reason}: {details}")
     for record in records:
         if record.behavior_log_prob is None:
             raise ContractError("rollout is missing the original behavior log probability")
+        if not math.isfinite(record.behavior_log_prob):
+            raise ContractError("nonfinite original behavior log probability")
         if abs(record.behavior_log_prob - record.old_log_prob) > LOG_PROB_TOLERANCE:
             raise ContractError("stored behavior log probability was overwritten")
         if record.selected_index < 0 or record.selected_index >= len(record.candidates):
