@@ -288,7 +288,10 @@ class ParallelCollector:
                     requests.append({"op": "boundary", "env": env})
                 else:
                     pending.append((env, game, decision))
-            scores = self._score([decision for _env, _game, decision in pending], device)
+            scores = self._score(
+                [decision for _env, _game, decision in pending], device,
+                retain_policy=policy if config.freeze_belief_encoder else None,
+            )
             for (env, game, decision), score in zip(pending, scores, strict=True):
                 requests.append({**game.choose(decision, score, device), "env": env})
         return [finished[index] for index in range(len(specs))]
@@ -311,7 +314,8 @@ class ParallelCollector:
         return answers
 
     def _score(
-        self, decisions: list[PendingDecision], device: torch.device
+        self, decisions: list[PendingDecision], device: torch.device,
+        retain_policy: TrainablePolicy | None = None,
     ) -> list[ActorScores | None]:
         """Score all decisions of each policy together. Random seats need no scores."""
         before = time.perf_counter()
@@ -325,7 +329,10 @@ class ParallelCollector:
             views = [decisions[position].view for position in positions]
             if shared is None or any(view is None for view in views):
                 raise ContractError("a decision was not encoded for its policy")
-            results = score_views(shared, [view for view in views if view is not None], device)
+            results = score_views(
+                shared, [view for view in views if view is not None], device,
+                retain_encoding=shared is retain_policy,
+            )
             for position, result in zip(positions, results, strict=True):
                 scores[position] = result
             self.stats.decisions += len(positions)

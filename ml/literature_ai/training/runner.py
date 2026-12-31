@@ -631,6 +631,17 @@ def _verify_behavior_probabilities(
             f"max_ratio_error={max_ratio_error:.8g}, "
             f"ratio_tolerance={INITIAL_RATIO_TOLERANCE:.8g}"
         )
+        # Do not accept a failed PPO ratio even if the original behavior batch
+        # replays exactly. Report both paths to diagnose residual actor roundoff.
+        if isinstance(batch, RolloutBatch):
+            worst = torch.topk(
+                torch.maximum(errors, ratio_errors), min(5, len(records))
+            ).indices.tolist()
+            replay = batch.replay_behavior(worst)
+            if replay is not None:
+                details += (
+                    f", exact_replay_max_error={float((replay - stored[worst]).abs().max()):.8g}"
+                )
         reason = (
             "recomputed masked action log probabilities diverged from the behavior policy"
             if max_error > RECOMPUTED_LOG_PROB_TOLERANCE
@@ -683,24 +694,31 @@ def _optimize_buffer(
     returns = np.asarray([item[2] for item in current], dtype=np.float64)
     if not np.isfinite(advantages).all() or not np.isfinite(returns).all():
         raise ContractError("nonfinite advantages or returns")
-    # The check encodes every decision anew, and the epochs reuse that if the encoder is frozen.
+    # Verification and all PPO epochs use the exact rollout inputs when available.
     policy.set_train_mode(config.freeze_belief_encoder)
-    batch = rollout_batch(policy, current_records, device)
-    _verify_behavior_probabilities(policy, current_records, device, batch)
-    normalizer.update(returns)
-    stats = mappo_optimize(
-        policy,
-        current_records,
-        torch.tensor(normalize_advantages(advantages), dtype=torch.float32, device=device),
-        torch.tensor(normalizer.normalize(returns), dtype=torch.float32, device=device),
-        config,
-        actor_optimizer,
-        critic_optimizer,
-        device,
-        observer,
-        update,
-        batch,
-    )
+    try:
+        batch = rollout_batch(policy, current_records, device)
+        _verify_behavior_probabilities(policy, current_records, device, batch)
+        normalizer.update(returns)
+        stats = mappo_optimize(
+            policy,
+            current_records,
+            torch.tensor(normalize_advantages(advantages), dtype=torch.float32, device=device),
+            torch.tensor(normalizer.normalize(returns), dtype=torch.float32, device=device),
+            config,
+            actor_optimizer,
+            critic_optimizer,
+            device,
+            observer,
+            update,
+            batch,
+        )
+    finally:
+        # The representations are valid only for this update, and must not be
+        # retained by completed game buffers or checkpoints.
+        for record in current_records:
+            if getattr(record, "rollout_encoding", None) is not None:
+                record.rollout_encoding = None
     return {
         **stats,
         "return_mean": float(returns.mean()),

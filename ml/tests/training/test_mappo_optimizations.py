@@ -299,3 +299,127 @@ def test_the_benchmark_reports_every_part(tmp_path) -> None:
     parts = result["profile"]["parts"]
     assert parts["rollout/transformer"]["calls"] == 6
     assert {"rollout/bridge", "rollout/json", "ppo/actor", "ppo/critic"} <= set(parts)
+
+
+def exact_rollout(policy, records, device):
+    """Score in actual inference groups, then preserve each selected log probability."""
+    policy.set_eval_mode()
+    scores = []
+    for start in range(0, len(records), 4):
+        scores.extend(score_views(
+            policy, [r.view for r in records[start:start + 4]], device,
+            retain_encoding=True,
+        ))
+    return [
+        replace(
+            record,
+            rollout_encoding=score.rollout_encoding,
+            old_log_prob=float(score.log_probs[record.selected_index]),
+            behavior_log_prob=float(score.log_probs[record.selected_index]),
+        )
+        for record, score in zip(records, scores, strict=True)
+    ]
+
+
+def test_exact_rollout_encodings_reused_without_recomputing(rollout, monkeypatch):
+    from literature_ai.training.runner import _verify_behavior_probabilities
+
+    original, records, device = rollout
+    policy = fresh(original)
+    records = exact_rollout(policy, records[::7], device)
+    batch = rollout_batch(policy, records, device)
+    assert all(record.rollout_encoding is not None for record in records)
+    rows = list(range(len(records)))[::-1]
+    for row, record in enumerate(records):
+        capture = record.rollout_encoding
+        for name, tensor in batch._rollout_tensors.items():
+            assert not tensor.requires_grad and tensor.grad_fn is None
+            assert torch.equal(tensor[row].cpu(), capture.group.tensors[name][capture.row])
+    stored = torch.tensor([records[row].old_log_prob for row in rows])
+    assert torch.allclose(batch.replay_behavior(rows), stored, atol=1e-5, rtol=0)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("frozen rollout encoder was recomputed")
+
+    monkeypatch.setattr(policy_batch, "encode_imitation_batch", unexpected)
+    _verify_behavior_probabilities(policy, records, device, batch)
+    policy.set_train_mode(True)
+    for _ in range(2):
+        outputs = batch.evaluate(rows)
+        assert torch.allclose(outputs[0].detach().cpu(), stored, atol=1e-4, rtol=0)
+        found = gradients(policy, [records[row] for row in rows], outputs)
+        assert any(name.startswith("actor.") for name in found)
+        assert any(name.startswith("critic.") for name in found)
+        assert not any(name.startswith("transformer.") for name in found)
+    assert batch.encodings.encoded == 0
+
+    # Cached features remain valid after an actor step, but logits must change.
+    before = batch.evaluate(rows)[0].detach()
+    with torch.no_grad():
+        weight = next(policy.actor.parameters())
+        weight.add_(torch.randn_like(weight) * 0.01)
+    after = batch.evaluate(rows)[0].detach()
+    assert not torch.equal(before, after)
+
+
+def test_exact_rollout_rejects_foreign_stale_and_mismatched_encodings(rollout):
+    from literature_ai.contracts.errors import ContractError
+
+    original, records, device = rollout
+    policy = fresh(original)
+    records = exact_rollout(policy, records[:5], device)
+    with pytest.raises(ContractError, match="stale or foreign"):
+        rollout_batch(fresh(policy), records, device)
+    mismatched = [
+        replace(records[0], rollout_encoding=records[1].rollout_encoding),
+        *records[1:],
+    ]
+    with pytest.raises(ContractError, match="does not match its decision"):
+        rollout_batch(policy, mismatched, device)
+    partial = [replace(records[0], rollout_encoding=None), *records[1:]]
+    with pytest.raises(ContractError, match="missing an exact"):
+        rollout_batch(policy, partial, device)
+    batch = rollout_batch(policy, records, device)
+    policy.transformer.load_state_dict(policy.transformer.state_dict())
+    with pytest.raises(ContractError, match="changed during rollout"):
+        batch.evaluate([0])
+    with pytest.raises(ContractError, match="stale or foreign"):
+        rollout_batch(policy, records, device)
+
+
+def test_exact_rollout_trainable_encoder_falls_back_to_gradients(rollout):
+    original, records, device = rollout
+    policy = fresh(original)
+    records = exact_rollout(policy, records[:4], device)
+    policy.set_train_mode(False)
+    batch = rollout_batch(policy, records, device)
+    assert not batch._rollout_rows
+    log_probs, _entropy, _values = batch.evaluate([0, 1, 2, 3])
+    log_probs.sum().backward()
+    assert batch.encodings.encoded == 4
+    assert any(p.grad is not None for p in policy.transformer.parameters())
+
+
+def test_parallel_collection_retains_exact_frozen_rows(rollout):
+    from literature_ai.training.parallel import GameSpec, ParallelCollector
+    from literature_ai.training.runner import _verify_behavior_probabilities
+
+    original, _unused, device = rollout
+    policy = fresh(original)
+    config = TrainingConfig(
+        stage="mappo", device=device.type, freeze_belief_encoder=True,
+        max_decisions=24, max_transitions_per_game=1500, games_per_update=2,
+    )
+    collector = ParallelCollector(2, 1, config.max_transitions_per_game)
+    try:
+        buffers = collector.collect(
+            [GameSpec(seed, f"exact-{seed}", RATINGS) for seed in (5, 6)],
+            policy, config, "exact-test", device,
+        )
+    finally:
+        collector.close()
+    records = [record for buffer in buffers for record in buffer.current_policy_records()]
+    assert records and all(record.rollout_encoding is not None for record in records)
+    batch = rollout_batch(policy, records, device)
+    _verify_behavior_probabilities(policy, records, device, batch)
+    assert batch.encodings.encoded == 0

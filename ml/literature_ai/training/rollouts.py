@@ -328,6 +328,9 @@ def choose_action(
         policy_id=policy_id,
         log_prob_available=log_prob is not None,
         view=pending.view,
+        rollout_encoding=(
+            getattr(scores, "rollout_encoding", None) if learner else None
+        ),
     )
 
 
@@ -391,7 +394,10 @@ def collect_policy_rollout(
         )
         scores = None
         if pending.policy is not None and pending.view is not None:
-            scores = score_views(pending.policy, [pending.view], device)[0]
+            scores = score_views(
+                pending.policy, [pending.view], device,
+                retain_encoding=seat in controlled and pending.policy is policy,
+            )[0]
         record = choose_action(
             pending,
             scores,

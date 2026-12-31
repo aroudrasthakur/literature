@@ -39,6 +39,42 @@ class ActorScores:
 
     log_probs: torch.Tensor
     ownership: np.ndarray
+    rollout_encoding: RolloutEncoding | None = None
+
+
+def _tensor_state(module: torch.nn.Module) -> tuple:
+    """Parameter/buffer identity, version, device and dtype of a live module."""
+    return tuple(
+        (id(item), item._version, item.device, item.dtype)
+        for item in (*module.parameters(), *module.buffers())
+    )
+
+
+def _encoder_frozen(policy: TrainablePolicy) -> bool:
+    encoder = policy.transformer
+    return not encoder.training and not any(p.requires_grad for p in encoder.parameters())
+
+
+@dataclass(frozen=True)
+class FrozenRolloutGroup:
+    """Exact actor inputs from one inference leaf, detached on CPU.
+
+    Batch geometry affects roundoff: do not deduplicate rows by view content.
+    The original ordered views are retained for independent failure diagnostics.
+    """
+
+    policy_id: int
+    encoder_state: tuple
+    actor_state: tuple
+    views: tuple[EncodedView, ...]
+    view_keys: tuple[bytes, ...]
+    tensors: dict[str, torch.Tensor]
+
+
+@dataclass(frozen=True)
+class RolloutEncoding:
+    group: FrozenRolloutGroup
+    row: int
 
 
 def encode_decision(actor_input: dict[str, Any], candidates: list[ActionCandidate]) -> EncodedView:
@@ -47,15 +83,16 @@ def encode_decision(actor_input: dict[str, Any], candidates: list[ActionCandidat
 
 
 def score_views(
-    policy: TrainablePolicy, views: list[EncodedView], device: torch.device
+    policy: TrainablePolicy, views: list[EncodedView], device: torch.device,
+    *, retain_encoding: bool = False,
 ) -> list[ActorScores]:
     """Log-probabilities of the legal actions of each decision, in their own order."""
     width = max(view.history_length for view in views) + FIXED_TOKENS
     if len(views) > 1 and len(views) * width > ENCODING_TOKENS:
         middle = len(views) // 2
         return [
-            *score_views(policy, views[:middle], device),
-            *score_views(policy, views[middle:], device),
+            *score_views(policy, views[:middle], device, retain_encoding=retain_encoding),
+            *score_views(policy, views[middle:], device, retain_encoding=retain_encoding),
         ]
     batch = collate_demonstrations(views, device, pin_memory=False)
     with torch.no_grad():
@@ -63,8 +100,23 @@ def score_views(
         logits = score_encoded_batch(policy, encoded, batch)
         log_probs = policy.action_log_probs(logits, batch["candidate_mask"]).cpu()
     ownership = encoded["ownership"].cpu().numpy()
+    group = None
+    if retain_encoding and _encoder_frozen(policy):
+        group = FrozenRolloutGroup(
+            policy_id=id(policy),
+            encoder_state=_tensor_state(policy.transformer),
+            actor_state=_tensor_state(policy.actor),
+            views=tuple(views),
+            view_keys=tuple(_rollout_view_key(view) for view in views),
+            # Copy to CPU even on CPU: record.ownership must not alias this cache.
+            tensors={name: value.detach().to("cpu", copy=True) for name, value in encoded.items()},
+        )
     return [
-        ActorScores(log_probs[row, : len(view.demonstration.kinds)], ownership[row])
+        ActorScores(
+            log_probs[row, : len(view.demonstration.kinds)],
+            ownership[row],
+            None if group is None else RolloutEncoding(group, row),
+        )
         for row, view in enumerate(views)
         if view.demonstration is not None
     ]
@@ -76,6 +128,18 @@ def _view_key(view: EncodedView) -> bytes:
     for array in (view.observation, view.events, view.extras, view.eligible):
         digest.update(repr(array.shape).encode())
         digest.update(array.tobytes())
+    return digest.digest()
+
+
+def _rollout_view_key(view: EncodedView) -> bytes:
+    """Fingerprint the encoder AND actor inputs used during rollout."""
+    demo = view.demonstration
+    if demo is None:
+        raise ContractError("rollout encoding requires legal candidates")
+    digest = hashlib.blake2b(_view_key(view), digest_size=16)
+    digest.update(repr((view.difficulty, demo.kinds, demo.phase, demo.scores,
+                        demo.candidates.shape, demo.candidates.dtype.str)).encode())
+    digest.update(demo.candidates.tobytes())
     return digest.digest()
 
 
@@ -103,14 +167,11 @@ class FrozenEncodings:
         return len(self._rows)
 
     def active(self) -> bool:
-        encoder = self.policy.transformer
-        return not encoder.training and not any(p.requires_grad for p in encoder.parameters())
+        return _encoder_frozen(self.policy)
 
     def _encoder_state(self) -> object:
         # Every in-place change of a tensor, such as an optimizer step, raises `_version`.
-        encoder = self.policy.transformer
-        tensors = [*encoder.parameters(), *encoder.buffers()]
-        return [(id(item), item._version, item.device, item.dtype) for item in tensors]
+        return _tensor_state(self.policy.transformer)
 
     def _encode(self, views: list[EncodedView]) -> dict[str, torch.Tensor]:
         self.encoded += len(views)
@@ -164,6 +225,7 @@ class RolloutBatch:
         selected: list[int],
         critic_inputs: list[CriticInput],
         device: torch.device,
+        rollout_encodings: list[RolloutEncoding | None] | None = None,
     ) -> None:
         if not views or not len(views) == len(selected) == len(critic_inputs):
             raise ContractError("each decision needs its view, its action and its critic input")
@@ -171,6 +233,14 @@ class RolloutBatch:
         self.device = device
         self.views = views
         self.encodings = FrozenEncodings(policy, device)
+        self._rollout_rows: list[RolloutEncoding] = []
+        self._rollout_tensors: dict[str, torch.Tensor] = {}
+        self._rollout_state: tuple | None = None
+        if rollout_encodings is not None:
+            if len(rollout_encodings) != len(views):
+                raise ContractError("rollout encodings do not match decision count")
+            if self.encodings.active() and any(entry is not None for entry in rollout_encodings):
+                self._retain_rollout_encodings(rollout_encodings)
         batch = collate_demonstrations(views, device, history=False)
         kinds = [view.demonstration.kinds for view in views if view.demonstration is not None]
         self._widths = [len(kind) for kind in kinds]
@@ -183,6 +253,62 @@ class RolloutBatch:
         self._selected = torch.tensor(selected, device=device)
         self._critic = torch.stack([encode_critic_input(item) for item in critic_inputs]).to(device)
 
+    def _retain_rollout_encodings(self, entries: list[RolloutEncoding | None]) -> None:
+        encoder_state = _tensor_state(self.policy.transformer)
+        actor_state = _tensor_state(self.policy.actor)
+        for view, entry in zip(self.views, entries, strict=True):
+            if entry is None:
+                raise ContractError("frozen rollout is missing an exact encoder representation")
+            group, row = entry.group, entry.row
+            if (
+                group.policy_id != id(self.policy)
+                or group.encoder_state != encoder_state
+                or group.actor_state != actor_state
+            ):
+                raise ContractError("stale or foreign frozen rollout encoding")
+            if (
+                not 0 <= row < len(group.views)
+                or group.views[row] is not view
+                or group.view_keys[row] != _rollout_view_key(view)
+            ):
+                raise ContractError("frozen rollout encoding does not match its decision")
+            self._rollout_rows.append(entry)
+        names = ("observation", "card_representations", "ownership")
+        with torch.no_grad():
+            self._rollout_tensors = {
+                name: torch.stack([entry.group.tensors[name][entry.row]
+                                   for entry in self._rollout_rows]).to(self.device)
+                for name in names
+            }
+        self._rollout_state = encoder_state
+
+    def _exact_encodings(self, index: torch.Tensor) -> dict[str, torch.Tensor]:
+        # Actor parameters intentionally change during PPO epochs; encoder parameters must not.
+        if not self.encodings.active() or _tensor_state(self.policy.transformer) != self._rollout_state:
+            raise ContractError("frozen encoder changed during rollout optimization")
+        return {name: value[index] for name, value in self._rollout_tensors.items()}
+
+    def replay_behavior(self, rows: list[int]) -> torch.Tensor | None:
+        """Recompute original inference leaves from raw views, for failure diagnostics only."""
+        if not self._rollout_rows:
+            return None
+        if not self.encodings.active() or _tensor_state(self.policy.transformer) != self._rollout_state:
+            raise ContractError("cannot replay a changed frozen encoder")
+        groups: dict[int, list[ActorScores]] = {}
+        result = []
+        with torch.no_grad():
+            for row in rows:
+                entry = self._rollout_rows[row]
+                group = entry.group
+                key = id(group)
+                if key not in groups:
+                    if group.actor_state != _tensor_state(self.policy.actor):
+                        raise ContractError("cannot replay a changed behavior actor")
+                    groups[key] = score_views(self.policy, list(group.views), self.device)
+                selected = int(self._selected[row])
+                result.append(groups[key][entry.row].log_probs[selected])
+        return torch.stack(result)
+
     def evaluate(self, rows: list[int]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Log-probability of the chosen action, entropy and value for some of the rows."""
         index = torch.tensor(rows, device=self.device)
@@ -190,7 +316,11 @@ class RolloutBatch:
         width = max(self._widths[row] for row in rows)
         for name in ("candidates", "candidate_mask"):
             batch[name] = batch[name][:, :width]
-        encoded = self.encodings.get([self.views[row] for row in rows])
+        encoded = (
+            self._exact_encodings(index)
+            if self._rollout_rows
+            else self.encodings.get([self.views[row] for row in rows])
+        )
         logits = score_encoded_batch(self.policy, encoded, batch)
         mask = batch["candidate_mask"]
         log_probs = self.policy.action_log_probs(logits, mask)

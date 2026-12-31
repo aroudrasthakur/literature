@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -9,6 +9,9 @@ from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.events import ObservedEvent
 from literature_ai.contracts.version import FEATURE_SCHEMA_VERSION, MEMORY_SCHEMA_VERSION
 from literature_ai.data.encoding import EncodedView
+
+if TYPE_CHECKING:
+    from literature_ai.training.policy_batch import RolloutEncoding
 
 ROLLOUT_SCHEMA_VERSION = 1
 LOG_PROB_TOLERANCE = 1e-5
@@ -69,6 +72,8 @@ class DecisionRecord:
     log_prob_available: bool = True
     # The observation, history and legal actions as arrays, encoded once.
     view: EncodedView | None = None
+    # Transient actor inputs; never part of a training checkpoint.
+    rollout_encoding: RolloutEncoding | None = field(default=None, repr=False, compare=False)
 
 
 class RolloutBuffer:

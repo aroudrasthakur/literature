@@ -62,6 +62,7 @@ def rollout_batch(
         [record.selected_index for record in records],
         [critic_from_bridge(record.critic_input, record.difficulty / 100.0) for record in records],
         device,
+        rollout_encodings=[getattr(record, "rollout_encoding", None) for record in records],
     )
 
 
