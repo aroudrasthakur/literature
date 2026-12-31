@@ -1,10 +1,9 @@
 {
   "name": "smoke",
   "seed": 11,
-  "maxGames": 1,
-  "maxDecisions": 6,
-  "maxTransitionsPerGame": 12,
   "difficulty": 100,
-  "includeRandom": true,
-  "rewardConfig": "r1"
+  "rewardConfig": "r1",
+  "maxGames": 1,
+  "maxDecisions": 2000,
+  "maxTransitionsPerGame": 2000
 }

@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import random
+import statistics
 import time
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,6 @@ import torch
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.seats import SEAT_IDS, team_of
 from literature_ai.data.dataset import InMemorySupervisedDataset
-from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.checkpoints import (
@@ -21,16 +21,21 @@ from literature_ai.training.checkpoints import (
     load_training_checkpoint,
 )
 from literature_ai.training.config import TrainingConfig
+from literature_ai.training.controllers import PolicyCache
 from literature_ai.training.metrics import ExperimentLogger
-from literature_ai.training.population import OpponentSpec
-from literature_ai.training.rewards import RewardConfig, RewardTracker
+from literature_ai.training.parallel import CollectionStats, GameSpec, ParallelCollector
+from literature_ai.training.population import HEURISTIC_POLICIES, RANDOM_POLICY, OpponentSpec
 from literature_ai.training.rollout_buffer import RolloutBuffer
-from literature_ai.training.rollouts import collect_policy_rollout
-from literature_ai.training.self_play import build_match_runtime, build_seat_agents
+from literature_ai.training.self_play import build_seat_agents, match_controllers
 from literature_ai.training.supervised import evaluate_supervised
 
 EVALUATION_SEED_OFFSET = 1_000_000
 SUPPORTED_MODES = ("vs_random", "vs_historical", "vs_heuristic", "mixed")
+DECLARATION_COUNTS = {
+    "correct": "correct_declarations",
+    "incorrect": "incorrect_declarations",
+    "assignment_timeout": "timed_out_declarations",
+}
 
 
 def evaluate_ownership(
@@ -50,10 +55,6 @@ def wilson_interval(wins: int, total: int, z: float = 1.96) -> dict[str, float] 
     center = (phat + z * z / (2 * total)) / denom
     margin = z * math.sqrt((phat * (1 - phat) + z * z / (4 * total)) / total) / denom
     return {"low": max(0.0, center - margin), "high": min(1.0, center + margin)}
-
-
-def unavailable(reason: str) -> dict[str, Any]:
-    return {"value": None, "status": "unavailable", "reason": reason}
 
 
 def summarize_match_outcomes(
@@ -133,11 +134,17 @@ def load_evaluation_policy(
 
 
 def resolve_evaluation_mode(profile: dict[str, Any]) -> str:
-    if profile.get("mode"):
-        return str(profile["mode"])
-    if profile.get("includeRandom", True):
-        return "vs_random"
-    return "vs_random"
+    return str(profile.get("mode") or "vs_random")
+
+
+def opponent_policy(profile: dict[str, Any], mode: str) -> str:
+    """The generator policy that plays the other seats."""
+    if mode in ("vs_random", "mixed"):
+        return RANDOM_POLICY
+    policy = str(profile.get("opponentPolicy") or "heuristic-balanced")
+    if policy not in HEURISTIC_POLICIES:
+        raise ContractError(f"unknown heuristic opponent: {policy}")
+    return policy
 
 
 def mode_assignment(
@@ -145,112 +152,110 @@ def mode_assignment(
     swap: bool,
     historical: str | None,
     rotation: int = 0,
+    heuristic: str = "heuristic-balanced",
 ) -> dict[str, OpponentSpec]:
+    if mode not in SUPPORTED_MODES:
+        raise ContractError(f"unsupported evaluation mode: {mode}")
+    if mode == "vs_historical" and not historical:
+        raise ContractError("historical evaluation requires a historical checkpoint")
     evaluated_team = "B" if swap else "A"
-    assignment: dict[str, OpponentSpec] = {}
     rotated = SEAT_IDS[rotation % len(SEAT_IDS) :] + SEAT_IDS[: rotation % len(SEAT_IDS)]
-    mixed_current = set(rotated[:2])
-    for seat in SEAT_IDS:
-        if mode == "mixed":
-            current = seat in mixed_current
-            assignment[seat] = OpponentSpec(
-                "current" if current else "random-legal",
-                "current" if current else "random",
-            )
-            continue
-        evaluated = team_of(seat) == evaluated_team
-        if evaluated:
-            assignment[seat] = OpponentSpec("current", "current")
-        elif mode == "vs_random":
-            assignment[seat] = OpponentSpec("random-legal", "random")
-        elif mode == "vs_historical":
-            if not historical:
-                raise ContractError("historical evaluation requires a historical checkpoint")
-            assignment[seat] = OpponentSpec("historical", "checkpoint", checkpoint=historical)
-        elif mode == "vs_heuristic":
-            raise ContractError("heuristic evaluation is unavailable")
-        else:
-            raise ContractError(f"unsupported evaluation mode: {mode}")
-    return assignment
+    current = {
+        seat
+        for seat in SEAT_IDS
+        if (seat in rotated[:2] if mode == "mixed" else team_of(seat) == evaluated_team)
+    }
+
+    def spec(seat: str) -> OpponentSpec:
+        if seat in current:
+            return OpponentSpec("current", "current")
+        if mode == "vs_historical":
+            return OpponentSpec("historical", "checkpoint", checkpoint=historical)
+        if mode == "vs_heuristic":
+            return OpponentSpec(heuristic, "heuristic", policy=heuristic)
+        return OpponentSpec(RANDOM_POLICY, "random")
+
+    return {seat: spec(seat) for seat in SEAT_IDS}
 
 
-def measure_gameplay_metrics(buffer: RolloutBuffer) -> dict[str, Any]:
-    request_attempts = 0
-    declaration_attempts = 0
-    vote_attempts = 0
-    for record in buffer.records:
-        action = record.candidates[record.selected_index]
-        action_type = action.get("type")
-        if action_type == "REQUEST_CARD":
-            request_attempts += 1
-        elif action_type == "SUBMIT_DECLARATION":
-            declaration_attempts += 1
-        elif action_type == "CAST_VOTE":
-            vote_attempts += 1
-    successes = 0
-    failures = 0
-    seen_requests: set[tuple[object, ...]] = set()
-    declaration_results = 0
-    correct_declarations = 0
-    incorrect_declarations = 0
-    vote_results = 0
-    previous_awards = 0
-    for snapshot in buffer.public_log:
-        latest = snapshot.get("latestRequest")
-        if latest:
-            key = (
-                latest.get("requesterId"),
-                latest.get("targetId"),
-                latest.get("cardId"),
-                latest.get("outcome"),
-            )
-            if key not in seen_requests:
-                seen_requests.add(key)
-                if latest.get("outcome") == "success":
-                    successes += 1
-                elif latest.get("outcome") == "failure":
-                    failures += 1
-        awards = snapshot.get("awardedSets") or []
-        event = snapshot.get("currentPublicEvent") or {}
-        kind = event.get("kind")
-        if kind == "declaration_result":
-            declaration_results += 1
-            if len(awards) > previous_awards:
-                correct_declarations += 1
-            else:
-                incorrect_declarations += 1
-        if kind == "vote_result":
-            vote_results += 1
-        previous_awards = len(awards)
-    measured_requests = successes + failures
-    request_success_rate = None if measured_requests == 0 else successes / measured_requests
-    if declaration_attempts == 0 and declaration_results == 0:
-        declaration_accuracy = None
-    elif declaration_results == 0:
-        declaration_accuracy = None
-    else:
-        declaration_accuracy = correct_declarations / declaration_results
-    decisions = len(buffer.records)
+def _rate(part: int, whole: int) -> float | None:
+    return part / whole if whole else None
+
+
+COUNTS = (
+    "request_attempts",
+    "successful_requests",
+    "failed_requests",
+    "declaration_attempts",
+    "cancelled_declarations",
+    "resolved_declarations",
+    "correct_declarations",
+    "incorrect_declarations",
+    "timed_out_declarations",
+    "vote_attempts",
+)
+
+
+def _with_rates(counts: dict[str, int]) -> dict[str, Any]:
     return {
-        "request_attempts": request_attempts,
-        "successful_requests": successes if measured_requests or request_attempts == 0 else None,
-        "failed_requests": failures if measured_requests or request_attempts == 0 else None,
-        "request_success_rate": request_success_rate,
-        "declaration_attempts": declaration_attempts,
-        "correct_declarations": (
-            None if declaration_results == 0 and declaration_attempts else correct_declarations
+        **counts,
+        "request_success_rate": _rate(counts["successful_requests"], counts["request_attempts"]),
+        "declaration_accuracy": _rate(
+            counts["correct_declarations"], counts["resolved_declarations"]
         ),
-        "incorrect_declarations": None
-        if declaration_results == 0 and declaration_attempts
-        else incorrect_declarations,
-        "declaration_accuracy": declaration_accuracy,
-        "vote_attempts": vote_attempts,
-        "vote_results": vote_results if vote_attempts or vote_results else 0,
-        "voting_outcomes": None
-        if vote_attempts and vote_results == 0
-        else {"attempts": vote_attempts, "results": vote_results},
+    }
+
+
+def measure_gameplay_metrics(buffer: RolloutBuffer, team: str | None = None) -> dict[str, Any]:
+    """What the seats of one team did in a game, or all seats without a team.
+
+    - A request counts when the engine accepted it. Its success rate is the share
+      of requests that obtained the card.
+    - A declaration attempt is an accepted `START_DECLARATION`. It can be cancelled
+      by its selection timer, and then no set is at stake.
+    - A declaration is resolved when its set is awarded. In the final stage a seat
+      declares without a `START_DECLARATION`, so there can be more of these than
+      attempts. Accuracy is the share of resolved declarations with the outcome
+      `correct`. Wrong assignments and assignment timeouts both count against it.
+    """
+    counts = dict.fromkeys(COUNTS, 0)
+    vote_results = awards = 0
+
+    def counted(seat: object) -> bool:
+        return isinstance(seat, str) and (team is None or team_of(seat) == team)
+
+    for snapshot in buffer.public_log:
+        event = snapshot.get("currentPublicEvent") or {}
+        last = snapshot.get("last") or {}
+        if counted(last.get("seat")):
+            if last["action"] == "REQUEST_CARD":
+                counts["request_attempts"] += 1
+                succeeded = snapshot["latestRequest"]["outcome"] == "success"
+                counts["successful_requests" if succeeded else "failed_requests"] += 1
+            elif last["action"] == "START_DECLARATION":
+                counts["declaration_attempts"] += 1
+            elif last["action"] == "CAST_VOTE":
+                counts["vote_attempts"] += 1
+        if event.get("kind") == "selection_cancelled" and counted(event.get("declarerId")):
+            counts["cancelled_declarations"] += 1
+        vote_results += event.get("kind") == "vote_result"
+        if len(snapshot.get("awardedSets") or []) == awards:
+            continue
+        awards += 1
+        # The declaration that ends the game is reported as part of the ending.
+        final = event.get("kind") == "game_finished"
+        declaration = event.get("lastDeclaration") if final else event
+        if not declaration or "outcome" not in declaration:
+            raise ContractError("a set was awarded without a public declaration")
+        if counted(declaration["declarerId"]):
+            counts["resolved_declarations"] += 1
+            counts[DECLARATION_COUNTS[declaration["outcome"]]] += 1
+    decisions = sum(team is None or team_of(record.seat_id) == team for record in buffer.records)
+    return {
+        **_with_rates(counts),
+        "vote_results": vote_results,
         "illegal_actions": buffer.illegal_action_count,
-        "illegal_action_rate": None if decisions == 0 else buffer.illegal_action_count / decisions,
+        "illegal_action_rate": _rate(buffer.illegal_action_count, decisions),
         "timeouts": buffer.timeout_count,
         "decisions": decisions,
         "transitions": buffer.transition_count,
@@ -265,7 +270,8 @@ EVALUATION_METRICS = {
             "matches completed truncated failed completion_rate truncation_rate "
             "request_success_rate declaration_accuracy average_sets_won average_sets_lost "
             "average_set_difference average_completed_game_length average_decisions "
-            "illegal_action_rate timeout_frequency inference_latency_seconds wall_clock_seconds"
+            "average_retained_events average_memory_retention illegal_action_rate "
+            "timeout_frequency inference_latency_seconds wall_clock_seconds"
         ).split()
     },
 }
@@ -285,292 +291,248 @@ def evaluation_metrics(summary: dict[str, Any]) -> dict[str, float]:
     return metrics
 
 
+def interval_over_deals(values: dict[Any, list[float]], z: float = 1.96) -> dict[str, Any] | None:
+    """Mean and 95% interval, with a deal as the unit.
+
+    Both sides of a deal are played, and those two games are not independent.
+    """
+    means = [sum(items) / len(items) for items in values.values()]
+    if len(means) < 2:
+        return None
+    error = z * statistics.stdev(means) / math.sqrt(len(means))
+    center = statistics.fmean(means)
+    return {"mean": center, "low": center - error, "high": center + error, "deals": len(means)}
+
+
+def _mean(values: list[float]) -> float | None:
+    return statistics.fmean(values) if values else None
+
+
+def _specs(
+    profile: dict[str, Any],
+    mode: str,
+    seeds: list[int],
+    policy: TrainablePolicy,
+    cache: PolicyCache,
+    device: torch.device,
+) -> list[tuple[GameSpec, dict[str, Any]]]:
+    """Every game, with what the report says about it."""
+    reference = profile.get("evaluatedPolicy")
+    rating = int(profile.get("difficulty", 100))
+    other = int(profile.get("opponentDifficulty", rating))
+    both_sides = bool(profile.get("swapTeams", True)) and mode != "mixed"
+    both_seatings = bool(profile.get("seatRotation", True)) and mode == "mixed"
+    games = []
+    for index, match_seed in enumerate(seeds):
+        for swap in (False, True) if both_sides else (False,):
+            for rotation in (0, 1) if both_seatings else (index,):
+                assignment = mode_assignment(
+                    mode,
+                    swap,
+                    profile.get("historicalCheckpoint"),
+                    rotation,
+                    opponent_policy(profile, mode),
+                )
+                ratings = {
+                    seat: rating if spec.kind == "current" else other
+                    for seat, spec in assignment.items()
+                }
+                controllers, scripts = match_controllers(assignment, ratings, policy, cache, device)
+                for seat, spec in assignment.items():
+                    if spec.kind == "current":
+                        # The collector plays seats without a controller with the policy.
+                        del controllers[seat]
+                        if reference:
+                            scripts[seat] = str(reference)
+                deal = EVALUATION_SEED_OFFSET + match_seed
+                spec = GameSpec(
+                    seed=deal,
+                    game_id=f"evaluation-{len(games)}",
+                    ratings=ratings,
+                    controllers=controllers,
+                    scripts=scripts,
+                    # Nothing is trained, so no decision needs a value.
+                    learners=frozenset(),
+                    rngs={
+                        seat: random.Random(deal * 17 + number)
+                        for number, seat in enumerate(SEAT_IDS)
+                    },
+                )
+                evaluated = "mixed" if mode == "mixed" else ("B" if swap else "A")
+                about = {
+                    "evaluated_team": evaluated,
+                    "seed": match_seed,
+                    "evaluation_seed": deal,
+                    "swap": swap,
+                    "rotation": rotation,
+                    "mode": mode,
+                    "difficulties": ratings,
+                    "team_composition": {seat: item.kind for seat, item in assignment.items()},
+                }
+                games.append((spec, about))
+    return games
+
+
+def _match(buffer: RolloutBuffer, about: dict[str, Any]) -> dict[str, Any]:
+    team = about["evaluated_team"]
+    other = {"A": "B", "B": "A"}.get(team)
+    match = {
+        **about,
+        "status": "completed" if buffer.terminated else "truncated",
+        "winner": buffer.winning_team_id if buffer.terminated else None,
+        "scores": dict(buffer.final_scores),
+        "sets_won": buffer.final_scores.get(team),
+        "sets_lost": None if other is None else buffer.final_scores[other],
+        "boundary": buffer.boundary_reason,
+        "retained_memory_sizes": dict(buffer.retained_memory_sizes),
+        "memory_retention": dict(buffer.memory_retention),
+        **measure_gameplay_metrics(buffer, None if other is None else team),
+    }
+    if other is not None:
+        match["opponent"] = measure_gameplay_metrics(buffer, other)
+    return match
+
+
+def _totals(items: list[dict[str, Any]]) -> dict[str, Any]:
+    return _with_rates({name: sum(item[name] for item in items) for name in COUNTS})
+
+
+def _summarize(mode: str, matches: list[dict[str, Any]], stats: CollectionStats) -> dict[str, Any]:
+    if mode == "mixed":
+        summary = {
+            **summarize_match_outcomes(matches),
+            "games_won": None,
+            "games_lost": None,
+            "evaluated_win_rate": None,
+            "evaluated_win_rate_ci": None,
+            "note": "Mixed-team results are not standalone model-versus-opponent win rates.",
+        }
+    else:
+        summary = summarize_match_outcomes(matches)
+    completed = [match for match in matches if match["status"] == "completed"]
+    if mode != "mixed":
+        wins: dict[int, list[float]] = {}
+        margins: dict[int, list[float]] = {}
+        for match in completed:
+            won = float(match["winner"] == match["evaluated_team"])
+            wins.setdefault(match["seed"], []).append(won)
+            margin = match["sets_won"] - match["sets_lost"]
+            margins.setdefault(match["seed"], []).append(margin)
+        summary["win_rate_by_deal"] = interval_over_deals(wins)
+        summary["set_difference_by_deal"] = interval_over_deals(margins)
+        summary["average_sets_won"] = _mean([match["sets_won"] for match in completed])
+        summary["average_sets_lost"] = _mean([match["sets_lost"] for match in completed])
+        summary["average_set_difference"] = _mean(
+            [match["sets_won"] - match["sets_lost"] for match in completed]
+        )
+        summary["opponent"] = _totals([match["opponent"] for match in matches])
+
+    def evaluated_seats(match: dict[str, Any], values: str) -> list[float]:
+        return [
+            value
+            for seat, value in match[values].items()
+            if match["team_composition"][seat] == "current"
+        ]
+
+    decisions = sum(match["decisions"] for match in matches)
+    illegal = sum(match["illegal_actions"] for match in matches)
+    timeouts = sum(match["timeouts"] for match in matches)
+    lengths = [match["transitions"] for match in completed]
+    return {
+        **summary,
+        "mode": mode,
+        **_totals(matches),
+        "correct_declarations_per_game": _rate(
+            sum(match["correct_declarations"] for match in matches), len(matches)
+        ),
+        "vote_results": sum(match["vote_results"] for match in matches),
+        "illegal_actions": illegal,
+        "illegal_action_rate": _rate(illegal, decisions),
+        "timeouts": timeouts,
+        "timeout_frequency": _rate(timeouts, len(matches)),
+        "average_completed_game_length": _mean(lengths),
+        "longest_completed_game": max(lengths, default=None),
+        "average_decisions": _rate(decisions, len(matches)),
+        "average_retained_events": _mean(
+            [n for match in matches for n in evaluated_seats(match, "retained_memory_sizes")]
+        ),
+        "average_memory_retention": _mean(
+            [n for match in matches for n in evaluated_seats(match, "memory_retention")]
+        ),
+        "inference_latency_seconds": stats.inference_seconds / max(stats.decisions, 1),
+        "average_inference_batch": stats.mean_batch,
+    }
+
+
 def evaluate_checkpoint(
     checkpoint: str | None,
     profile: dict[str, Any],
     output_dir: str | Path,
     logger: ExperimentLogger | None = None,
 ) -> dict[str, Any]:
+    """Play the games of a profile. The policy samples its actions, as it does in training.
+
+    With `evaluatedPolicy` a generator policy takes the place of the checkpoint, to
+    give a reference on the same deals.
+    """
     started = time.time()
     mode = resolve_evaluation_mode(profile)
     if mode not in SUPPORTED_MODES:
         raise ContractError(f"unsupported evaluation mode: {mode}")
+    reference = profile.get("evaluatedPolicy")
+    if reference and (checkpoint or reference not in (RANDOM_POLICY, *HEURISTIC_POLICIES)):
+        raise ContractError("evaluatedPolicy must be a generator policy and needs no checkpoint")
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
-    if mode == "vs_heuristic":
-        payload = {
-            "profile": profile,
-            "matches": [],
-            "summary": {
-                "mode": mode,
-                "status": "unavailable",
-                "reason": "heuristic agents are not implemented in this repository",
-                "evaluated_win_rate": None,
-            },
-        }
-        (destination / "evaluation.json").write_text(
-            json.dumps(payload, indent=2), encoding="utf-8"
-        )
-        return payload
     seed = int(profile.get("seed", 11))
+    environments = int(profile.get("environments", 1))
     config = TrainingConfig.from_dict(
         {
             "stage": "mappo",
-            "device": "cpu",
+            "device": str(profile.get("device", "cpu")),
             "seed": seed,
             "maxDecisions": int(profile.get("maxDecisions", 8)),
             "maxTransitionsPerGame": int(profile.get("maxTransitionsPerGame", 16)),
             "maxGames": int(profile.get("maxGames", 1)),
-            "maxUpdates": 1,
-            "allowRandomInit": True,
-            "difficulty": int(profile.get("difficulty", 100)),
+            "rewardConfig": str(profile.get("rewardConfig", "r1")),
         }
     )
-    policy, agents, model_config = load_evaluation_policy(checkpoint, config.seed)
-    policy.set_eval_mode()
+    device = torch.device(config.device)
+    policy, _agents, model_config = load_evaluation_policy(checkpoint, seed)
+    policy.to(device).set_eval_mode()
     before = _parameter_digest(policy)
-    env = LiteratureAECEnv(max_transitions=config.max_transitions_per_game)
-    tracker = RewardTracker(RewardConfig.load(str(profile.get("rewardConfig", "r1"))))
-    matches: list[dict[str, Any]] = []
-    totals = {
-        "request_attempts": 0,
-        "successful_requests": 0,
-        "failed_requests": 0,
-        "declaration_attempts": 0,
-        "timeouts": 0,
-        "illegal_actions": 0,
-        "decisions": 0,
-        "inference_seconds": 0.0,
-    }
-    measured_request_outcomes = 0
-    swap_teams = bool(profile.get("swapTeams", True))
-    rotate_seats = bool(profile.get("seatRotation", True))
-    try:
-        seeds = list(profile.get("seeds") or [seed + index for index in range(config.max_games)])
-        for game_index, match_seed in enumerate(seeds):
-            paired_hands: list[tuple[str, ...]] = []
-            orientations = (False, True) if swap_teams and mode != "mixed" else (False,)
-            rotations = (0, 1) if rotate_seats and mode == "mixed" else (game_index,)
-            for swap in orientations:
-                for rotation in rotations:
-                    assignment = mode_assignment(
-                        mode,
-                        swap,
-                        profile.get("historicalCheckpoint"),
-                        rotation=rotation,
-                    )
-                    evaluated_team = "mixed" if mode == "mixed" else ("B" if swap else "A")
-                    evaluation_seed = EVALUATION_SEED_OFFSET + int(match_seed)
-                    seat_rngs = {
-                        seat: random.Random(evaluation_seed * 17 + index)
-                        for index, seat in enumerate(SEAT_IDS)
-                    }
-                    match_agents, controllers, controlled = build_match_runtime(
-                        assignment,
-                        policy,
-                        agents,
-                        config,
-                        torch.device("cpu"),
-                        {},
-                        seat_rngs,
-                        difficulties={
-                            seat: int(
-                                profile.get(
-                                    "opponentDifficulty"
-                                    if assignment[seat].kind != "current"
-                                    else "difficulty",
-                                    profile.get("difficulty", 100),
-                                )
-                            )
-                            for seat in SEAT_IDS
-                        },
-                        allow_zero_current=mode == "mixed",
-                    )
-                    env.reset(seed=evaluation_seed)
-                    paired_hands.append(tuple(env.observe("A1")["ownHand"]))
-                    try:
-                        infer_started = time.perf_counter()
-                        buffer = collect_policy_rollout(
-                            env,
-                            match_agents,
-                            policy,
-                            tracker,
-                            config,
-                            policy_version="evaluation",
-                            rng=random.Random(evaluation_seed),
-                            device=torch.device("cpu"),
-                            current_policy_seats=controlled,
-                            seed=evaluation_seed,
-                            controllers=controllers,
-                            seat_rngs=seat_rngs,
-                            allow_zero_current=True,
-                        )
-                        totals["inference_seconds"] += time.perf_counter() - infer_started
-                    except ContractError as error:
-                        matches.append(
-                            {
-                                "status": "failed",
-                                "error": str(error),
-                                "seed": int(match_seed),
-                                "evaluation_seed": evaluation_seed,
-                                "swap": swap,
-                                "rotation": rotation,
-                                "mode": mode,
-                            }
-                        )
-                        continue
-                    status = "completed" if buffer.terminated else "truncated"
-                    winner = buffer.winning_team_id if buffer.terminated else None
-                    metrics = measure_gameplay_metrics(buffer)
-                    totals["request_attempts"] += int(metrics["request_attempts"] or 0)
-                    if metrics["successful_requests"] is not None:
-                        totals["successful_requests"] += int(metrics["successful_requests"])
-                        measured_request_outcomes += int(metrics["successful_requests"])
-                    if metrics["failed_requests"] is not None:
-                        totals["failed_requests"] += int(metrics["failed_requests"])
-                        measured_request_outcomes += int(metrics["failed_requests"])
-                    totals["declaration_attempts"] += int(metrics["declaration_attempts"] or 0)
-                    totals["timeouts"] += int(metrics["timeouts"] or 0)
-                    totals["illegal_actions"] += int(metrics["illegal_actions"] or 0)
-                    totals["decisions"] += int(metrics["decisions"] or 0)
-                    matches.append(
-                        {
-                            "status": status,
-                            "winner": winner,
-                            "evaluated_team": evaluated_team,
-                            "scores": dict(buffer.final_scores),
-                            "sets_won": buffer.final_scores.get(evaluated_team)
-                            if evaluated_team in {"A", "B"}
-                            else None,
-                            "sets_lost": buffer.final_scores.get(
-                                "B" if evaluated_team == "A" else "A"
-                            )
-                            if evaluated_team in {"A", "B"}
-                            else None,
-                            "boundary": buffer.boundary_reason,
-                            "seed": int(match_seed),
-                            "evaluation_seed": evaluation_seed,
-                            "swap": swap,
-                            "rotation": rotation,
-                            "mode": mode,
-                            "policy": "untrained-default" if checkpoint is None else checkpoint,
-                            "opponent": mode,
-                            "checkpoint_architecture": model_config.to_dict(),
-                            "difficulties": dict(buffer.match_difficulties),
-                            "retained_memory_sizes": dict(buffer.retained_memory_sizes),
-                            "team_composition": {seat: assignment[seat].kind for seat in SEAT_IDS},
-                            **metrics,
-                        }
-                    )
-            if len(paired_hands) >= 2 and len(set(paired_hands)) != 1:
-                raise ContractError("paired evaluation deals were not equivalent")
-    finally:
-        env.close()
-    after = _parameter_digest(policy)
-    if before != after:
-        raise ContractError("evaluation updated policy parameters")
-    attributable = [item for item in matches if item.get("evaluated_team") in {"A", "B"}]
-    if mode == "mixed":
-        summary: dict[str, Any] = {
-            "matches": len(matches),
-            "completed": sum(1 for item in matches if item.get("status") == "completed"),
-            "truncated": sum(1 for item in matches if item.get("status") == "truncated"),
-            "failed": sum(1 for item in matches if item.get("status") == "failed"),
-            "evaluated_win_rate": None,
-            "note": "Mixed-team results are not standalone model-versus-opponent win rates.",
-        }
-    else:
-        summary = summarize_match_outcomes(attributable)
-    completed = [item for item in matches if item.get("status") == "completed"]
-    scored = [
-        item
-        for item in completed
-        if item.get("evaluated_team") in {"A", "B"} and item.get("sets_won") is not None
-    ]
-    summary.update(
-        {
-            "mode": mode,
-            "request_attempts": totals["request_attempts"],
-            "successful_requests": totals["successful_requests"]
-            if measured_request_outcomes or totals["request_attempts"] == 0
-            else None,
-            "failed_requests": totals["failed_requests"]
-            if measured_request_outcomes or totals["request_attempts"] == 0
-            else None,
-            "request_success_rate": None
-            if measured_request_outcomes == 0
-            else totals["successful_requests"] / measured_request_outcomes,
-            "declaration_attempts": totals["declaration_attempts"],
-            "declaration_accuracy": None,
-            "illegal_actions": totals["illegal_actions"],
-            "illegal_action_rate": None
-            if totals["decisions"] == 0
-            else totals["illegal_actions"] / totals["decisions"],
-            "timeouts": totals["timeouts"],
-            "timeout_frequency": None if not matches else totals["timeouts"] / len(matches),
-            "average_sets_won": None
-            if not scored
-            else sum(int(item["sets_won"]) for item in scored) / len(scored),
-            "average_sets_lost": None
-            if not scored
-            else sum(int(item["sets_lost"]) for item in scored) / len(scored),
-            "average_set_difference": None
-            if not scored
-            else sum(int(item["sets_won"]) - int(item["sets_lost"]) for item in scored)
-            / len(scored),
-            "average_completed_game_length": None
-            if not completed
-            else sum(item.get("transitions", 0) for item in completed) / len(completed),
-            "average_decisions": None if not matches else totals["decisions"] / len(matches),
-            "inference_latency_seconds": totals["inference_seconds"] / max(totals["decisions"], 1),
-            "match_completion_rate": len(completed) / max(len(matches), 1),
-            "wall_clock_seconds": time.time() - started,
-            "parameters_unchanged": True,
-            "paired_deals": True,
-            "paired_deal_guarantee": (
-                "The current bridge deals from the same seed tape. "
-                "Approved generator streams are not yet the deal source."
-            ),
-            "voting_outcomes": unavailable(
-                "vote tallies are recorded only when public vote_result events are observed"
-            )
-            if all(item.get("vote_attempts", 0) == 0 for item in matches)
-            else {
-                "attempts": sum(int(item.get("vote_attempts") or 0) for item in matches),
-                "results": sum(int(item.get("vote_results") or 0) for item in matches),
-            },
-            "by_difficulty": {
-                str(profile.get("difficulty", 100)): {
-                    "matches": len(matches),
-                    "completed": len(completed),
-                }
-            },
-            "by_opponent": {mode: {"matches": len(matches)}},
-        }
+    seeds = [int(item) for item in profile.get("seeds") or range(seed, seed + config.max_games)]
+    games = _specs(profile, mode, seeds, policy, PolicyCache(1), device)
+    collector = ParallelCollector(
+        environments, int(profile.get("bridgeWorkers", 1)), config.max_transitions_per_game
     )
-    if totals["declaration_attempts"] == 0:
-        summary["declaration_accuracy"] = None
-        summary["correct_declarations"] = 0
-        summary["incorrect_declarations"] = 0
-    else:
-        measured_declarations = [
-            item
-            for item in matches
-            if item.get("correct_declarations") is not None
-            and item.get("incorrect_declarations") is not None
-        ]
-        if not measured_declarations:
-            summary["declaration_accuracy"] = None
-            summary["correct_declarations"] = None
-            summary["incorrect_declarations"] = None
-        else:
-            correct = sum(int(item["correct_declarations"]) for item in measured_declarations)
-            incorrect = sum(int(item["incorrect_declarations"]) for item in measured_declarations)
-            summary["correct_declarations"] = correct
-            summary["incorrect_declarations"] = incorrect
-            summary["declaration_accuracy"] = (
-                None if correct + incorrect == 0 else correct / (correct + incorrect)
-            )
+    try:
+        buffers = collector.collect(
+            [spec for spec, _about in games], policy, config, "evaluation", device
+        )
+        stats = collector.stats
+    finally:
+        collector.close()
+    if buffers is None:
+        raise ContractError("evaluation stopped before its games were complete")
+    if before != _parameter_digest(policy):
+        raise ContractError("evaluation updated policy parameters")
+    matches = [_match(buffer, about) for buffer, (_spec, about) in zip(buffers, games, strict=True)]
+    # Both sides of a deal start from the same hands, because the seed alone decides them.
+    summary = {
+        **_summarize(mode, matches, stats),
+        "evaluated": reference or ("untrained" if checkpoint is None else Path(checkpoint).name),
+        "opponent_policy": Path(str(profile["historicalCheckpoint"])).name
+        if mode == "vs_historical"
+        else opponent_policy(profile, mode),
+        "checkpoint_sha256": None
+        if checkpoint is None
+        else hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest(),
+        "checkpoint_architecture": None if reference else model_config.to_dict(),
+        "games_per_deal": len(games) // len(seeds),
+        "parameters_unchanged": True,
+        "wall_clock_seconds": time.time() - started,
+    }
     if logger is not None:
         logger.emit("evaluation", evaluation_metrics(summary), step=0)
     payload = {"profile": profile, "matches": matches, "summary": summary}

@@ -2,9 +2,7 @@
 
 Independent evaluation and fixture checks for the training infrastructure.
 
-These profiles measure contracts, legality, and bounded match execution. They do not measure production playing strength.
-
-Supported evaluation modes are `vs_random`, `vs_historical`, and `mixed`. Mode `vs_heuristic` is unavailable until heuristic agents exist in this repository. Win rates are attributed to the evaluated policy, and truncated matches are excluded from completed-game win rates.
+Supported evaluation modes are `vs_random`, `vs_heuristic`, `vs_historical`, and `mixed`. [TRAINING_PIPELINE.md](../../ml/TRAINING_PIPELINE.md#gameplay-evaluation) explains the opponents and the figures. Win rates are attributed to the evaluated policy, and truncated matches are excluded from completed-game win rates.
 
 ## Entry point
 
@@ -16,9 +14,9 @@ uv run python -m literature_ai.training.evaluation_runner --profile smoke --outp
 
 Profiles:
 
-- `smoke`: fast correctness checks
-- `standard`: broader deterministic coverage
-- `extended`: more seeds and longer matches
+- `smoke`: one deal, played from both sides
+- `standard`: 100 deals, 200 games for each opponent
+- `extended`: 500 deals, 1,000 games for each opponent
 
 Generated results stay out of version control.
 

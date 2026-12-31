@@ -1,10 +1,11 @@
 {
   "name": "standard",
   "seed": 11,
-  "maxGames": 2,
-  "maxDecisions": 8,
-  "maxTransitionsPerGame": 16,
   "difficulty": 100,
-  "includeRandom": true,
-  "rewardConfig": "r1"
+  "rewardConfig": "r1",
+  "maxGames": 100,
+  "maxDecisions": 2000,
+  "maxTransitionsPerGame": 2000,
+  "environments": 32,
+  "bridgeWorkers": 2
 }
