@@ -171,6 +171,13 @@ def score_encoded_demonstration(
 
 def score_imitation_batch(policy: TrainablePolicy, batch: dict[str, Any]) -> torch.Tensor:
     """Score every candidate of every decision in one pass, as `score_encoded_demonstration`."""
+    return score_encoded_batch(policy, encode_imitation_batch(policy, batch), batch)
+
+
+def encode_imitation_batch(
+    policy: TrainablePolicy, batch: dict[str, Any]
+) -> dict[str, torch.Tensor]:
+    """What the actor takes from the Transformer, with the ownership already projected."""
     lengths = batch["lengths"]
     observations, events = batch["observation_vectors"], batch["event_batch"]
     empty = [row for row, length in enumerate(lengths) if length == 0]
@@ -191,7 +198,17 @@ def score_imitation_batch(policy: TrainablePolicy, batch: dict[str, Any]) -> tor
         encoded = {key: torch.cat([part[key] for part in parts])[order] for key in parts[0]}
     else:
         encoded = policy.transformer(observations, events)
-    ownership = project_ownership(encoded["ownership_logits"], batch["eligible_owners"])
+    return {
+        "observation": encoded["observation"],
+        "card_representations": encoded["card_representations"],
+        "ownership": project_ownership(encoded["ownership_logits"], batch["eligible_owners"]),
+    }
+
+
+def score_encoded_batch(
+    policy: TrainablePolicy, encoded: dict[str, torch.Tensor], batch: dict[str, Any]
+) -> torch.Tensor:
+    ownership = encoded["ownership"]
     size, device = ownership.shape[0], ownership.device
     return policy.actor(
         encoded["observation"],

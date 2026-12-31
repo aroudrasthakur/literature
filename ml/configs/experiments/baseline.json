@@ -8,6 +8,8 @@
   "entropyCoef": 0.01,
   "ppoEpochs": 4,
   "rewardConfig": "r1",
+  "maxDecisions": 2000,
+  "maxTransitionsPerGame": 2000,
   "allowRandomInit": true,
   "note": "Baseline values copied from the current approved smoke defaults. They are not claimed optimal."
 }

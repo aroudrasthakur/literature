@@ -675,12 +675,12 @@ def _history_event(entry: dict[str, Any], private: bool) -> ActorHistoryEvent:
         missing_later=int(entry["missingLater"]),
         requests_ago=int(entry["requestsAgo"]) if "requestsAgo" in entry else None,
         card_count_delta=sum(map(abs, map(int, changes))) / 12.0 if changes else 0.0,
-        context_code=_context_code(context) if context else 0.0,
+        context_code=context_code(context) if context else 0.0,
         private=private,
     )
 
 
-def _context_code(context: object) -> float:
+def context_code(context: object) -> float:
     if not isinstance(context, dict):
         return 0.0
     code = 0.0

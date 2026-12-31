@@ -5,7 +5,7 @@
   "device": "cpu",
   "seed": 7,
   "learningRate": 0.0001,
-  "encoderLearningRate": 0.00005,
+  "encoderLearningRate": 5e-5,
   "freezeBeliefEncoder": false,
   "jointEncoderTraining": true,
   "initializationMode": "stage_init",
@@ -15,6 +15,6 @@
   "logDir": "runs/joint_finetuning/logs",
   "maxUpdates": 2,
   "maxGames": 2,
-  "maxDecisions": 8,
-  "maxTransitionsPerGame": 16
+  "maxDecisions": 2000,
+  "maxTransitionsPerGame": 2000
 }

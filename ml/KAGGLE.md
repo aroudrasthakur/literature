@@ -167,4 +167,6 @@ python -m literature_ai.training.heldout \
 
 ## MAPPO and self-play
 
-The reinforcement learning stages start the TypeScript engine bridge, so they also need Node 24 or later on `PATH`. Install the repository's Node dependencies with `npm ci` from the repository root if the bridge reports missing modules. These stages use `checkpointFrequency` (MAPPO) and `checkpointEverySteps` (self-play) for periodic saves, and both accept `production.checkpointEverySeconds`. They have not been run on Kaggle.
+[KAGGLE_MAPPO.md](KAGGLE_MAPPO.md) covers MAPPO: checking the imitation checkpoint, measuring it, a pilot, resuming and backups. Self-play is the stage after it, with `configs/training/self_play.json` as a small example.
+
+These stages start the TypeScript engine, so they also need Node 24 on `PATH` and `npm ci` in the repository root. They have not been run on Kaggle.

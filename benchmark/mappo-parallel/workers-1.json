@@ -1,0 +1,133 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "logical_cpus": 8,
+    "python": "3.12.6",
+    "torch": "2.11.0+cu128",
+    "device": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+    "cpu_threads": 4
+  },
+  "settings": {
+    "smallest_number_of_games": 8,
+    "repeats": 2,
+    "ppo_epochs": 4,
+    "batch_size": 256,
+    "model": {
+      "schemaVersion": 1,
+      "cardEmbeddingDim": 32,
+      "seatEmbeddingDim": 16,
+      "eventEmbeddingDim": 64,
+      "modelDim": 128,
+      "transformerLayers": 2,
+      "attentionHeads": 4,
+      "feedforwardDim": 256,
+      "actorHiddenDim": 128,
+      "criticHiddenDim": 128,
+      "dropout": 0.0
+    }
+  },
+  "environments": {
+    "16": {
+      "workers": 1,
+      "games": 16.0,
+      "finished": 16.0,
+      "decisions": 3836.0,
+      "transitions": 3844.0,
+      "rollout_seconds": 15.618432750023203,
+      "ppo_seconds": 3.2755905000376515,
+      "rollout_decisions_per_second": 246.41711261068966,
+      "rollout_transitions_per_second": 246.93101691227605,
+      "decisions_per_second": 203.33279731494451,
+      "transitions_per_second": 203.75684902988704,
+      "games_per_minute": 50.88620579310394,
+      "ppo_samples_per_second": 4695.956359374444,
+      "mean_inference_batch": 12.701986754966887,
+      "bridge_wait_milliseconds_per_decision": 1.6552612617604843,
+      "inference_milliseconds_per_decision": 1.2248347236178097,
+      "decisions_per_second_range": [195.4495990914, 211.21599553848904],
+      "usage": {
+        "process_cpu_percent_mean": 146.0,
+        "process_cpu_percent_peak": 393.8,
+        "process_ram_mb_mean": 1641.0,
+        "process_ram_mb_peak": 1857.3,
+        "machine_cpu_percent_mean": 36.9,
+        "machine_cpu_percent_peak": 76.2,
+        "engine_ram_mb_mean": 148.6,
+        "engine_ram_mb_peak": 224.7,
+        "gpu_percent_mean": 23.1,
+        "gpu_percent_peak": 79.0,
+        "peak_vram_mb": 654.4365234375
+      }
+    },
+    "32": {
+      "workers": 1,
+      "games": 32.0,
+      "finished": 32.0,
+      "decisions": 8034.0,
+      "transitions": 8044.0,
+      "rollout_seconds": 36.58029074998922,
+      "ppo_seconds": 6.465044349984964,
+      "rollout_decisions_per_second": 219.62647436208096,
+      "rollout_transitions_per_second": 219.899845627157,
+      "decisions_per_second": 186.64489610291673,
+      "transitions_per_second": 186.87721486829253,
+      "games_per_minute": 44.60520295215336,
+      "ppo_samples_per_second": 4975.663858319103,
+      "mean_inference_batch": 15.6,
+      "bridge_wait_milliseconds_per_decision": 1.749856926808775,
+      "inference_milliseconds_per_decision": 1.5183307194043874,
+      "decisions_per_second_range": [185.73224283646383, 187.55754936936964],
+      "usage": {
+        "process_cpu_percent_mean": 128.9,
+        "process_cpu_percent_peak": 395.0,
+        "process_ram_mb_mean": 2031.7,
+        "process_ram_mb_peak": 2179.7,
+        "machine_cpu_percent_mean": 31.2,
+        "machine_cpu_percent_peak": 83.9,
+        "engine_ram_mb_mean": 189.2,
+        "engine_ram_mb_peak": 254.4,
+        "gpu_percent_mean": 30.6,
+        "gpu_percent_peak": 98.0,
+        "peak_vram_mb": 822.43603515625
+      }
+    },
+    "64": {
+      "workers": 1,
+      "games": 64.0,
+      "finished": 64.0,
+      "decisions": 15879.0,
+      "transitions": 15904.0,
+      "rollout_seconds": 73.73627324998961,
+      "ppo_seconds": 14.146915850025835,
+      "rollout_decisions_per_second": 215.36240379042977,
+      "rollout_transitions_per_second": 215.7014717477798,
+      "decisions_per_second": 180.6834632657309,
+      "transitions_per_second": 180.9679324754823,
+      "games_per_minute": 43.69447061782269,
+      "ppo_samples_per_second": 4501.693619316014,
+      "mean_inference_batch": 30.833009708737865,
+      "bridge_wait_milliseconds_per_decision": 1.7830303703088195,
+      "inference_milliseconds_per_decision": 1.4401821871515246,
+      "decisions_per_second_range": [180.4004099059496, 180.96651662551216],
+      "usage": {
+        "process_cpu_percent_mean": 142.5,
+        "process_cpu_percent_peak": 399.8,
+        "process_ram_mb_mean": 3075.9,
+        "process_ram_mb_peak": 4713.1,
+        "machine_cpu_percent_mean": 37.7,
+        "machine_cpu_percent_peak": 100.0,
+        "engine_ram_mb_mean": 213.3,
+        "engine_ram_mb_peak": 302.4,
+        "gpu_percent_mean": 32.2,
+        "gpu_percent_peak": 98.0,
+        "peak_vram_mb": 1292.08203125
+      }
+    }
+  },
+  "bridge": {},
+  "checkpoint": {
+    "save_seconds": 0.08171399997081608,
+    "megabytes": 3.97379207611084
+  }
+}

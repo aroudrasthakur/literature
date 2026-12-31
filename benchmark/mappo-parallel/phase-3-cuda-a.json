@@ -1,0 +1,80 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "python": "3.12.6",
+    "torch": "2.11.0+cu128",
+    "device": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+    "cpu_threads": 4
+  },
+  "settings": {
+    "games": 4,
+    "ppo_epochs": 4,
+    "batch_size": 64,
+    "model": {
+      "schemaVersion": 1,
+      "cardEmbeddingDim": 32,
+      "seatEmbeddingDim": 16,
+      "eventEmbeddingDim": 64,
+      "modelDim": 128,
+      "transformerLayers": 2,
+      "attentionHeads": 4,
+      "feedforwardDim": 256,
+      "actorHiddenDim": 128,
+      "criticHiddenDim": 128,
+      "dropout": 0.0
+    }
+  },
+  "games": [
+    {
+      "decisions": 264,
+      "transitions": 265,
+      "finished": 1,
+      "rollout_seconds": 3.4921372999669984,
+      "ppo_seconds": 0.4807856000261381,
+      "loss": 406.6866760253906
+    },
+    {
+      "decisions": 230,
+      "transitions": 231,
+      "finished": 1,
+      "rollout_seconds": 2.62143440003274,
+      "ppo_seconds": 0.40360239997971803,
+      "loss": 834.296875
+    },
+    {
+      "decisions": 261,
+      "transitions": 262,
+      "finished": 1,
+      "rollout_seconds": 3.1889782000216655,
+      "ppo_seconds": 0.6474367999471724,
+      "loss": 729.4013671875
+    },
+    {
+      "decisions": 243,
+      "transitions": 243,
+      "finished": 1,
+      "rollout_seconds": 2.836515600036364,
+      "ppo_seconds": 0.6295961999567226,
+      "loss": 876.784912109375
+    }
+  ],
+  "throughput": {
+    "decisions_per_second": 69.78783553987948,
+    "transitions_per_second": 69.99761861264466,
+    "games_per_minute": 16.782645821213503,
+    "rollout_decisions_per_second": 82.21390682793916,
+    "ppo_samples_per_second": 1846.9331056590472,
+    "rollout_seconds_per_game": 3.034766375014442,
+    "ppo_seconds_per_game": 0.5403552499774378
+  },
+  "usage": {
+    "process_cpu_percent_mean": 167.4,
+    "process_cpu_percent_peak": 393.8,
+    "process_ram_mb_mean": 1647.2,
+    "process_ram_mb_peak": 1657.8,
+    "gpu_percent_mean": 14.7,
+    "gpu_percent_peak": 84.0,
+    "peak_vram_mb": 300.67919921875
+  }
+}

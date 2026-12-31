@@ -9,11 +9,16 @@ from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import parse_observation
 from literature_ai.contracts.seats import PLAYER_COUNT, seat_index
 from literature_ai.data.training_view import merged_actor_history, parse_actor_input
-from literature_ai.models.embeddings import batch_event_tensors, encode_actor_input_vector
+from literature_ai.models.embeddings import (
+    batch_event_tensors,
+    encode_actor_input_vector,
+    events_to,
+)
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.reasoning.constraints import IMPOSSIBLE, POSSIBLE
 from literature_ai.training.config import TrainingConfig
 from literature_ai.training.ownership import check_ownership_labels, ownership_loss
+from literature_ai.training.policy_batch import RolloutBatch
 from literature_ai.training.profiling import StepObserver
 from literature_ai.training.rollout_buffer import DecisionRecord
 from literature_ai.training.rollouts import critic_from_bridge, restore_events, score_record
@@ -44,6 +49,22 @@ def ppo_policy_loss(
     }
 
 
+def rollout_batch(
+    policy: TrainablePolicy, records: list[DecisionRecord], device: torch.device
+) -> RolloutBatch | None:
+    """The records as one batch, or None when one of them was not encoded in a rollout."""
+    views = [record.view for record in records if record.view is not None]
+    if len(views) != len(records):
+        return None
+    return RolloutBatch(
+        policy,
+        views,
+        [record.selected_index for record in records],
+        [critic_from_bridge(record.critic_input, record.difficulty / 100.0) for record in records],
+        device,
+    )
+
+
 def recompute_record_outputs(
     policy: TrainablePolicy,
     records: list[DecisionRecord],
@@ -52,6 +73,7 @@ def recompute_record_outputs(
     log_probs = []
     entropies = []
     values = []
+    # One record at a time. Training uses `RolloutBatch.evaluate`, which must agree with this.
     for record in records:
         logits, mask = score_record(policy, record, device)
         selected_log_prob = policy.action_log_probs(logits, mask)[0, record.selected_index]
@@ -120,7 +142,7 @@ def _ownership_prediction(
     events = batch_event_tensors([history], [len(history)])
     encoded = policy.transformer(
         torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
-        {key: value.to(device) for key, value in events.items()},
+        events_to(events, device),
     )
     # The critic numbers seats absolutely; the actor counts from its own seat.
     relative = (owners - seat_index(record.seat_id)) % PLAYER_COUNT
@@ -195,18 +217,22 @@ def mappo_optimize(
     critic_optimizer: torch.optim.Optimizer,
     device: torch.device,
     observer: StepObserver | None = None,
+    update: int = 0,
+    batch: RolloutBatch | None = None,
 ) -> dict[str, float]:
     observer = observer or StepObserver(None, device)
     if not records:
         raise ContractError("MAPPO update requires current-policy records")
     policy.set_train_mode(config.freeze_belief_encoder)
+    batch = batch or rollout_batch(policy, records, device)
     last_stats: dict[str, float] = {}
     old_log_probs = torch.tensor(
         [record.old_log_prob for record in records],
         dtype=torch.float32,
         device=device,
     )
-    rng = torch.Generator(device="cpu").manual_seed(config.seed)
+    # Each update has its own order, and a resumed run draws the same one.
+    rng = torch.Generator(device="cpu").manual_seed(config.seed + update)
     for _epoch in range(config.ppo_epochs):
         order = torch.randperm(len(records), generator=rng).tolist()
         for start in range(0, len(order), config.batch_size):
@@ -216,8 +242,10 @@ def mappo_optimize(
             batch_returns = returns[batch_indices]
             batch_old = old_log_probs[batch_indices]
             with observer.phase("forward"):
-                new_log_probs, entropy, values = recompute_record_outputs(
-                    policy, batch_records, device
+                new_log_probs, entropy, values = (
+                    recompute_record_outputs(policy, batch_records, device)
+                    if batch is None
+                    else batch.evaluate(batch_indices)
                 )
             auxiliary = None
             if config.aux_belief_coef > 0:

@@ -2,28 +2,45 @@ from __future__ import annotations
 
 import random
 import time
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import numpy as np
 import torch
 
 from literature_ai.contracts.actions import ActionCandidate
+from literature_ai.contracts.catalog import SET_COUNT
 from literature_ai.contracts.critic import CriticInput
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.events import event_from_mapping
 from literature_ai.contracts.observation import parse_observation
-from literature_ai.contracts.seats import SEAT_IDS, team_of
+from literature_ai.contracts.outputs import FEATURE_COUNT
+from literature_ai.contracts.seats import PLAYER_COUNT, SEAT_IDS, team_of
+from literature_ai.data.encoding import EncodedView
 from literature_ai.data.training_view import (
     ego_action_to_engine,
+    eligible_owners,
     enumerate_ego_candidates,
     parse_actor_input,
 )
 from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
-from literature_ai.inference.agent import LiteratureAgent
+from literature_ai.inference.agent import LiteratureAgent, visible_constraints
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.config import TrainingConfig
+from literature_ai.training.policy_batch import ActorScores, encode_decision, score_views
 from literature_ai.training.rewards import RewardTracker
 from literature_ai.training.rollout_buffer import DecisionRecord, RolloutBuffer
+
+
+def _constant(array: np.ndarray) -> np.ndarray:
+    array.setflags(write=False)
+    return array
+
+
+# The actor input carries no strategic features or set beliefs, so records share these.
+_NO_SET_BELIEFS = _constant(np.zeros((SET_COUNT, 3), dtype=np.float32))
+_NO_SETS_AVAILABLE = _constant(np.zeros(SET_COUNT, dtype=np.float32))
+_NO_FEATURES = _constant(np.zeros((PLAYER_COUNT, SET_COUNT, FEATURE_COUNT), dtype=np.float32))
 
 
 class LegacySeatController(Protocol):
@@ -106,19 +123,16 @@ def _score_actor_record(
         PHASE_INDEX,
         batch_event_tensors,
         encode_actor_input_vector,
+        events_to,
     )
 
     actor_input = parse_actor_input(record.observation)
     history = merged_actor_history(actor_input)
     vector = encode_actor_input_vector(actor_input, record.difficulty / 100.0)
     event_batch = batch_event_tensors([history], [len(history)])
-    event_batch = {
-        key: value.to(device) if torch.is_tensor(value) else value
-        for key, value in event_batch.items()
-    }
     encoded = policy.transformer(
         torch.tensor(vector, dtype=torch.float32, device=device).unsqueeze(0),
-        event_batch,
+        events_to(event_batch, device),
     )
     features = torch.tensor(record.features, dtype=torch.float32, device=device)
     scores = torch.tensor(
@@ -178,21 +192,147 @@ def _boundary_values(
     policy: TrainablePolicy,
     device: torch.device,
 ) -> tuple[dict[str, float], dict[str, dict[str, Any]]]:
-    values: dict[str, float] = {}
-    inputs: dict[str, dict[str, Any]] = {}
-    for seat in SEAT_IDS:
-        payload = env.critic_state(seat)
-        inputs[seat] = payload
-        with torch.no_grad():
-            values[seat] = float(
-                policy.value(
-                    critic_from_bridge(payload, agents[seat].difficulty.normalized),
-                    device,
-                )
-                .detach()
-                .item()
-            )
-    return values, inputs
+    inputs = {seat: env.critic_state(seat) for seat in SEAT_IDS}
+    values = policy_values(
+        policy,
+        [
+            critic_from_bridge(payload, agents[seat].difficulty.normalized)
+            for seat, payload in inputs.items()
+        ],
+        device,
+    )
+    return dict(zip(inputs, values, strict=True)), inputs
+
+
+def policy_values(
+    policy: TrainablePolicy, critic_inputs: list[CriticInput], device: torch.device
+) -> list[float]:
+    with torch.no_grad():
+        return policy.value_batch(critic_inputs, device).squeeze(-1).cpu().tolist()
+
+
+@dataclass
+class PendingDecision:
+    """A seat that has to act, before anything was chosen."""
+
+    seat: str
+    now_ms: int
+    transition_index: int
+    payload: dict[str, Any]
+    candidates: list[ActionCandidate]
+    forgotten_request: bool
+    constraints: np.ndarray
+    # The policy that scores this decision, and what it reads. A random seat has neither.
+    policy: TrainablePolicy | None
+    view: EncodedView | None
+
+
+def prepare_decision(
+    seat: str,
+    now_ms: int,
+    transition_index: int,
+    payload: dict[str, Any],
+    policy: TrainablePolicy | None,
+) -> PendingDecision:
+    """Check and encode what a seat sees. It uses nothing but the seat's own actor input."""
+    actor_input = parse_actor_input(payload)
+    candidates = enumerate_ego_candidates(actor_input["legalActions"])
+    if not candidates:
+        raise ContractError(f"seat {seat} was selected without a legal action")
+    view = None if policy is None else encode_decision(actor_input, candidates)
+    return PendingDecision(
+        seat=seat,
+        now_ms=now_ms,
+        transition_index=transition_index,
+        payload=payload,
+        candidates=candidates,
+        forgotten_request=any(entry.get("missingLater", 0) > 0 for entry in actor_input["history"]),
+        constraints=visible_constraints(
+            eligible_owners(actor_input) if view is None else view.eligible
+        ),
+        policy=policy,
+        view=view,
+    )
+
+
+def acting_policy(controller: Any, seat_policy: TrainablePolicy | None) -> TrainablePolicy | None:
+    """The policy that a seat needs scores from."""
+    return getattr(controller, "policy", None) if hasattr(controller, "select") else seat_policy
+
+
+def choose_action(
+    pending: PendingDecision,
+    scores: ActorScores | None,
+    controller: Any,
+    rng: random.Random,
+    learner: bool,
+    device: torch.device,
+    *,
+    game_id: str,
+    policy_version: str,
+    decision_index: int,
+    difficulty: int,
+    sample_seed: int,
+) -> DecisionRecord:
+    """Let the seat's controller choose, and record the decision without its critic input."""
+    seat, candidates = pending.seat, pending.candidates
+    log_prob: float | None
+    if hasattr(controller, "select"):
+        action = controller.select(pending.payload, candidates, rng, scores, device)
+        selected, log_prob = action.selected_index, action.log_prob
+        controller_type, policy_id = action.controller_type, action.policy_id
+        if action.current_policy != learner:
+            raise ContractError("controller current-policy flag does not match seat assignment")
+    elif scores is None:
+        raise ContractError(f"seat {seat} has neither a policy nor a controller")
+    elif hasattr(controller, "select_index"):
+        selected = controller.select_index(pending.payload, candidates, rng)
+        log_prob = float(scores.log_probs[selected])
+        controller_type = policy_id = "legacy"
+    else:
+        selected = _sample_index(scores.log_probs, rng)
+        log_prob = float(scores.log_probs[selected])
+        controller_type = policy_id = "current" if learner else "historical"
+    if selected < 0 or selected >= len(candidates):
+        raise ContractError("controller selected an out-of-range candidate")
+    if learner and log_prob is None:
+        raise ContractError("current-policy decisions require a behavior log probability")
+    return DecisionRecord(
+        game_id=game_id,
+        seat_id=seat,
+        team_id=team_of(seat),
+        policy_version=policy_version,
+        decision_index=decision_index,
+        transition_index=pending.transition_index,
+        observation=pending.payload,
+        memory_event_ids=(),
+        retained_events=(),
+        forgotten_request=pending.forgotten_request,
+        constraints=pending.constraints,
+        ownership=None if scores is None else scores.ownership,
+        set_beliefs=_NO_SET_BELIEFS,
+        set_available=_NO_SETS_AVAILABLE,
+        features=_NO_FEATURES,
+        candidates=[candidate.payload for candidate in candidates],
+        action_mask=np.ones(len(candidates), dtype=bool),
+        selected_index=selected,
+        old_log_prob=0.0 if log_prob is None else float(log_prob),
+        old_value=0.0,
+        critic_input={},
+        difficulty=difficulty,
+        current_policy=learner,
+        sample_seed=sample_seed,
+        now_ms=pending.now_ms,
+        behavior_log_prob=log_prob,
+        controller_type=controller_type,
+        policy_id=policy_id,
+        log_prob_available=log_prob is not None,
+        view=pending.view,
+    )
+
+
+def engine_action(record: DecisionRecord) -> dict[str, Any]:
+    return ego_action_to_engine(record.seat_id, record.candidates[record.selected_index])
 
 
 def collect_policy_rollout(
@@ -213,8 +353,12 @@ def collect_policy_rollout(
     allow_zero_current: bool = False,
 ) -> RolloutBuffer:
     buffer = RolloutBuffer(policy_version)
-    env.reset(seed=config.seed if seed is None else seed)
+    env.reset(
+        seed=config.seed if seed is None else seed,
+        options={"ratings": {name: agent.difficulty.rating for name, agent in agents.items()}},
+    )
     reward_tracker.reset()
+    _record_transitions(buffer, env, reward_tracker)
     for agent in agents.values():
         agent.reset()
     decisions = 0
@@ -237,217 +381,134 @@ def collect_policy_rollout(
             buffer.bootstrap_critic_inputs = inputs
             break
         seat = env.agent_selection
-        now_ms = int(env._status.get("nowMs", 0))
-        observation_payload = env.actor_input(seat)
-        actor_input = parse_actor_input(observation_payload)
-        agent = agents[seat]
-        reconstruction = agent.observe_actor_input(actor_input)
-        candidates = enumerate_ego_candidates(actor_input["legalActions"])
-        if not candidates:
-            env.step(None)
-            buffer.timeout_count += 1
-            status = env.bridge.status()
-            truncated = (not status["finished"]) and status["transitions"] >= env.max_transitions
-            rewards = reward_tracker.rewards_for_transition(
-                status["awardedSets"],
-                bool(status["finished"]),
-                status.get("winningTeamId"),
-                truncated,
-            )
-            buffer.add_transition_rewards(rewards)
-            buffer.transition_log.append(dict(status))
-            _record_engine_outcome(buffer, status)
-            _record_public_snapshot(buffer, env, status)
-            for other in SEAT_IDS:
-                agents[other].observe_actor_input(env.actor_input(other))
-            if status["finished"] or truncated:
-                buffer.terminated = bool(status["finished"])
-                buffer.truncated = truncated
-                buffer.boundary_reason = "terminated" if status["finished"] else "transition_cap"
-                if truncated:
-                    values, inputs = _boundary_values(env, agents, policy, device)
-                    buffer.bootstrap_values = values
-                    buffer.bootstrap_critic_inputs = inputs
-                break
-            continue
-        acting_policy = policy if not seat_policies else seat_policies.get(seat, policy)
-        pending = DecisionRecord(
-            game_id=str(env._status.get("gameId", "")),
-            seat_id=seat,
-            team_id=team_of(seat),
-            policy_version="pending",
-            decision_index=decisions,
-            transition_index=int(env._status.get("transitions", 0)),
-            observation=observation_payload,
-            memory_event_ids=(),
-            retained_events=(),
-            forgotten_request=False,
-            constraints=reconstruction.beliefs.constraints.copy(),
-            ownership=reconstruction.beliefs.ownership.copy(),
-            set_beliefs=reconstruction.beliefs.set_beliefs.copy(),
-            set_available=reconstruction.beliefs.set_available.copy(),
-            features=reconstruction.features.values.copy(),
-            candidates=[candidate.payload for candidate in candidates],
-            action_mask=np.ones(len(candidates), dtype=bool),
-            selected_index=0,
-            old_log_prob=0.0,
-            old_value=0.0,
-            critic_input={},
-            difficulty=agent.difficulty.rating,
-            current_policy=True,
-            sample_seed=agent.seed,
-            now_ms=now_ms,
-            behavior_log_prob=0.0,
-            controller_type="pending",
-            policy_id="pending",
-            log_prob_available=True,
-        )
-        with torch.no_grad():
-            logits, mask = _score_actor_record(acting_policy, pending, candidates, device)
-            log_probs = acting_policy.action_log_probs(logits, mask)[0]
-        if (~mask[0, : len(candidates)]).any():
-            raise ContractError("legal candidate mask unexpectedly hid a legal action")
-        seat_rng = resolved_rngs[seat]
         controller = None if controllers is None else controllers.get(seat)
-        if controller is not None and hasattr(controller, "select"):
-            action = controller.select(
-                observation_payload, candidates, seat_rng, reconstruction, device
-            )
-            selected = action.selected_index
-            behavior_log_prob = action.log_prob
-            controller_type = action.controller_type
-            policy_id = action.policy_id
-            current_flag = action.current_policy
-            if current_flag != (seat in controlled):
-                raise ContractError("controller current-policy flag does not match seat assignment")
-        elif controller is not None and hasattr(controller, "select_index"):
-            selected = controller.select_index(observation_payload, candidates, seat_rng)
-            behavior_log_prob = float(log_probs[selected])
-            controller_type = "legacy"
-            policy_id = "legacy"
-            current_flag = seat in controlled
-        else:
-            selected = _sample_index(log_probs[: len(candidates)], seat_rng)
-            behavior_log_prob = float(log_probs[selected])
-            controller_type = "current" if seat in controlled else "historical"
-            policy_id = "current" if seat in controlled else "historical"
-            current_flag = seat in controlled
-        if selected < 0 or selected >= len(candidates):
-            raise ContractError("controller selected an out-of-range candidate")
-        if current_flag and behavior_log_prob is None:
-            raise ContractError("current-policy decisions require a behavior log probability")
-        critic_payload = env.critic_state(seat)
-        with torch.no_grad():
-            value = float(
-                acting_policy.value(
-                    critic_from_bridge(critic_payload, agent.difficulty.normalized),
-                    device,
-                )
-                .detach()
-                .item()
-            )
-        stored_log_prob = 0.0 if behavior_log_prob is None else float(behavior_log_prob)
-        record = DecisionRecord(
+        pending = prepare_decision(
+            seat,
+            int(env._status.get("nowMs", 0)),
+            int(env._status.get("transitions", 0)),
+            env.actor_input(seat),
+            acting_policy(controller, (seat_policies or {}).get(seat, policy)),
+        )
+        scores = None
+        if pending.policy is not None and pending.view is not None:
+            scores = score_views(pending.policy, [pending.view], device)[0]
+        record = choose_action(
+            pending,
+            scores,
+            controller,
+            resolved_rngs[seat],
+            seat in controlled,
+            device,
             game_id=str(env._status.get("gameId", "")),
-            seat_id=seat,
-            team_id=team_of(seat),
             policy_version=policy_version,
             decision_index=decisions,
-            transition_index=int(env._status.get("transitions", 0)),
-            observation=observation_payload,
-            memory_event_ids=(),
-            retained_events=(),
-            forgotten_request=any(
-                entry.get("missingLater", 0) > 0 for entry in actor_input["history"]
-            ),
-            constraints=reconstruction.beliefs.constraints.copy(),
-            ownership=reconstruction.beliefs.ownership.copy(),
-            set_beliefs=reconstruction.beliefs.set_beliefs.copy(),
-            set_available=reconstruction.beliefs.set_available.copy(),
-            features=reconstruction.features.values.copy(),
-            candidates=[candidate.payload for candidate in candidates],
-            action_mask=np.ones(len(candidates), dtype=bool),
-            selected_index=selected,
-            old_log_prob=stored_log_prob,
-            old_value=value,
-            critic_input=critic_payload,
-            difficulty=agent.difficulty.rating,
-            current_policy=current_flag,
-            sample_seed=agent.seed,
-            now_ms=now_ms,
-            behavior_log_prob=behavior_log_prob,
-            controller_type=controller_type,
-            policy_id=policy_id,
-            log_prob_available=behavior_log_prob is not None,
+            difficulty=agents[seat].difficulty.rating,
+            sample_seed=agents[seat].seed,
         )
+        # Only these decisions are trained on, so only they need a value.
+        if record.current_policy:
+            record.critic_input = env.critic_state(seat)
         try:
-            env.step(ego_action_to_engine(seat, candidates[selected].payload))
+            env.step(engine_action(record))
         except Exception:
             buffer.illegal_action_count += 1
             raise
-        status = env.bridge.status()
-        truncated = (not status["finished"]) and status["transitions"] >= env.max_transitions
-        rewards = reward_tracker.rewards_for_transition(
-            status["awardedSets"],
-            bool(status["finished"]),
-            status.get("winningTeamId"),
-            truncated,
-        )
-        buffer.add_transition_rewards(rewards)
-        buffer.transition_log.append(dict(status))
-        _record_engine_outcome(buffer, status)
-        _record_public_snapshot(buffer, env, status)
-        record.terminated = bool(status["finished"])
-        record.truncated = truncated
+        _record_transitions(buffer, env, reward_tracker)
+        record.terminated = env.terminations[seat]
+        record.truncated = env.truncations[seat]
         buffer.add(record)
-        for other in SEAT_IDS:
-            agents[other].observe_actor_input(env.actor_input(other))
         decisions += 1
-        if status["finished"] or truncated:
-            buffer.terminated = bool(status["finished"])
-            buffer.truncated = truncated
-            buffer.boundary_reason = "terminated" if status["finished"] else "transition_cap"
-            if truncated:
-                values, inputs = _boundary_values(env, agents, policy, device)
-                buffer.bootstrap_values = values
-                buffer.bootstrap_critic_inputs = inputs
-            break
+    if not env.agents:
+        buffer.terminated = env.terminations["A1"]
+        buffer.truncated = env.truncations["A1"]
+        buffer.boundary_reason = "terminated" if buffer.terminated else "transition_cap"
+        if buffer.truncated:
+            values, inputs = _boundary_values(env, agents, policy, device)
+            buffer.bootstrap_values = values
+            buffer.bootstrap_critic_inputs = inputs
     if env.agents and not buffer.terminated and not buffer.truncated:
         buffer.truncated = True
         buffer.boundary_reason = "decision_cap"
         values, inputs = _boundary_values(env, agents, policy, device)
         buffer.bootstrap_values = values
         buffer.bootstrap_critic_inputs = inputs
+    fill_values(policy, buffer.current_policy_records(), device)
     buffer.match_difficulties = {
         seat: agents[seat].difficulty.rating for seat in SEAT_IDS if seat in agents
     }
-    buffer.retained_memory_sizes = {
-        seat: len(agents[seat].memory.events) for seat in SEAT_IDS if seat in agents
-    }
-    buffer.forgetting_passes = {
-        seat: agents[seat].memory.forgetting_passes for seat in SEAT_IDS if seat in agents
-    }
+    record_memory(buffer, env.bridge.boundary()["memory"])
     return buffer
 
 
-def _record_public_snapshot(
-    buffer: RolloutBuffer,
-    env: LiteratureAECEnv,
-    status: dict[str, Any],
+def fill_values(
+    policy: TrainablePolicy, records: list[DecisionRecord], device: torch.device
 ) -> None:
-    observation = env.observe("A1")
-    public = observation.get("public", {})
-    buffer.public_log.append(
-        {
-            "latestRequest": public.get("latestRequest"),
-            "awardedSets": list(status.get("awardedSets") or public.get("awardedSets") or []),
-            "currentPublicEvent": public.get("currentPublicEvent"),
-            "phaseKind": status.get("phaseKind"),
-            "finished": status.get("finished"),
-            "winningTeamId": status.get("winningTeamId"),
-            "scores": public.get("scores"),
-        }
-    )
+    """The weights stay the same during a rollout, so all values can be computed at once."""
+    if records:
+        inputs = [
+            critic_from_bridge(item.critic_input, item.difficulty / 100.0) for item in records
+        ]
+        for item, value in zip(records, policy_values(policy, inputs, device), strict=True):
+            item.old_value = value
+
+
+def record_memory(buffer: RolloutBuffer, memory: list[dict[str, int]]) -> None:
+    """Events that each seat still remembers at the end, as its actor input counts them."""
+    buffer.retained_memory_sizes = {
+        seat: sizes["public"] + sizes["private"]
+        for seat, sizes in zip(SEAT_IDS, memory, strict=True)
+    }
+    # Every transition is one public event, and the opening is another.
+    events = buffer.transition_count + 1
+    buffer.memory_retention = {
+        seat: sizes["public"] / events for seat, sizes in zip(SEAT_IDS, memory, strict=True)
+    }
+
+
+def _record_transitions(
+    buffer: RolloutBuffer, env: LiteratureAECEnv, reward_tracker: RewardTracker
+) -> None:
+    record_statuses(buffer, env.transitions, reward_tracker, env.max_transitions)
+    if buffer.transition_count != env.state()["transitions"]:
+        raise ContractError("rewards and engine transitions do not line up")
+
+
+def record_statuses(
+    buffer: RolloutBuffer,
+    statuses: list[dict[str, Any]],
+    reward_tracker: RewardTracker,
+    max_transitions: int,
+) -> None:
+    """One reward row for each engine transition, so that `transition_index` counts both."""
+    for status in statuses:
+        finished = bool(status["finished"])
+        rewards = reward_tracker.rewards_for_transition(
+            status["awardedSets"],
+            finished,
+            status["winningTeamId"],
+            not finished and status["transitions"] >= max_transitions,
+        )
+        buffer.add_transition_rewards(rewards)
+        buffer.transition_log.append(dict(status))
+        _record_engine_outcome(buffer, status)
+        buffer.public_log.append(
+            {
+                key: status[key]
+                for key in (
+                    "latestRequest",
+                    "awardedSets",
+                    "currentPublicEvent",
+                    "phaseKind",
+                    "finished",
+                    "winningTeamId",
+                    "scores",
+                    "last",
+                )
+            }
+        )
+        buffer.timeout_count = int(status["timeouts"])
+        if buffer.transition_count != status["transitions"]:
+            raise ContractError("rewards and engine transitions do not line up")
 
 
 def _record_engine_outcome(buffer: RolloutBuffer, status: dict[str, Any]) -> None:

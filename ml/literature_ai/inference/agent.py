@@ -36,6 +36,7 @@ from literature_ai.models.embeddings import (
     batch_event_tensors,
     encode_actor_input_vector,
     encode_observation_vector,
+    events_to,
 )
 from literature_ai.models.transformer import OwnershipTransformer
 from literature_ai.reasoning.beliefs import reconstruct_beliefs
@@ -52,6 +53,12 @@ class Reconstruction:
     card_repr: torch.Tensor
     logits: torch.Tensor
     diagnostics: dict[str, np.ndarray]
+
+
+def visible_constraints(eligible: np.ndarray) -> np.ndarray:
+    constraints = np.where(eligible, POSSIBLE, IMPOSSIBLE).astype(np.int8)
+    constraints[eligible & (eligible.sum(axis=-1, keepdims=True) == 1)] = CONFIRMED
+    return constraints
 
 
 class LiteratureAgent:
@@ -106,6 +113,19 @@ class LiteratureAgent:
             config=model_config,
         )
 
+    @property
+    def device(self) -> torch.device:
+        """Where the shared networks are. Inputs are moved there once they are complete."""
+        return self.transformer.empty_history.device
+
+    def _encode(self, vector: np.ndarray, events: list) -> dict[str, torch.Tensor]:
+        device = self.device
+        batch = batch_event_tensors([events], [len(events)])
+        with torch.no_grad():
+            return self.transformer(
+                torch.from_numpy(vector).unsqueeze(0).to(device), events_to(batch, device)
+            )
+
     def reset(self, seed: int | None = None) -> None:
         if seed is not None:
             self.seed = seed
@@ -122,21 +142,16 @@ class LiteratureAgent:
         actor_input = parse_actor_input(payload)
         history = merged_actor_history(actor_input)
         vector = encode_actor_input_vector(actor_input, self.difficulty.normalized)
-        observation_vector = torch.tensor(vector, dtype=torch.float32).unsqueeze(0)
-        event_batch = batch_event_tensors([history], [len(history)])
-        with torch.no_grad():
-            encoded = self.transformer(observation_vector, event_batch)
+        encoded = self._encode(vector, history)
         eligible = eligible_owners(actor_input)
         eligibility = torch.as_tensor(
             eligible, device=encoded["ownership_logits"].device
         ).unsqueeze(0)
         ownership = project_ownership(encoded["ownership_logits"], eligibility)[0].cpu().numpy()
-        constraints = np.where(eligible, POSSIBLE, IMPOSSIBLE).astype(np.int8)
-        constraints[eligible & (eligible.sum(axis=-1, keepdims=True) == 1)] = CONFIRMED
         reconstruction = Reconstruction(
             beliefs=BeliefOutput(
                 ownership=ownership,
-                constraints=constraints,
+                constraints=visible_constraints(eligible),
                 set_beliefs=np.zeros((9, 3), dtype=np.float32),
                 set_available=np.zeros(9, dtype=np.float32),
                 resolved_mask=~eligible.any(axis=-1),
@@ -216,15 +231,20 @@ class LiteratureAgent:
             logits = self.actor(
                 reconstruction.observation_repr,
                 reconstruction.card_repr,
-                ownership,
-                set_beliefs,
-                features.unsqueeze(0),
-                phase,
-                scores.unsqueeze(0),
-                difficulty,
-                candidate_repr,
-                mask,
-            )
+                *(
+                    value.to(self.device)
+                    for value in (
+                        ownership,
+                        set_beliefs,
+                        features.unsqueeze(0),
+                        phase,
+                        scores.unsqueeze(0),
+                        difficulty,
+                        candidate_repr,
+                        mask,
+                    )
+                ),
+            ).cpu()
         probabilities = masked_action_distribution(logits, mask)
         index = int(select_action(probabilities, mask, deterministic).item())
         chosen = candidates[index]
@@ -264,7 +284,7 @@ class LiteratureAgent:
         }
 
     def critic_value(self, critic_input: CriticInput) -> float:
-        vector = encode_critic_input(critic_input).unsqueeze(0)
+        vector = encode_critic_input(critic_input).unsqueeze(0).to(self.device)
         with torch.no_grad():
             value = self.critic(vector)
         return float(value.item())
@@ -286,13 +306,9 @@ class LiteratureAgent:
             self.memory.forgotten_request,
         )
         events = list(self.memory.events)
-        observation_vector = torch.tensor(
-            encode_observation_vector(observation, self.difficulty.normalized),
-            dtype=torch.float32,
-        ).unsqueeze(0)
-        event_batch = batch_event_tensors([events], [len(events)])
-        with torch.no_grad():
-            encoded = self.transformer(observation_vector, event_batch)
+        encoded = self._encode(
+            encode_observation_vector(observation, self.difficulty.normalized), events
+        )
         logits = encoded["ownership_logits"][0].cpu().numpy()
         beliefs = reconstruct_beliefs(
             observation,
@@ -342,13 +358,18 @@ class LiteratureAgent:
             logits = self.actor(
                 reconstruction.observation_repr,
                 reconstruction.card_repr,
-                ownership,
-                set_beliefs,
-                features.unsqueeze(0),
-                phase,
-                scores.unsqueeze(0),
-                difficulty,
-                candidate_repr,
-                mask,
-            )
+                *(
+                    value.to(self.device)
+                    for value in (
+                        ownership,
+                        set_beliefs,
+                        features.unsqueeze(0),
+                        phase,
+                        scores.unsqueeze(0),
+                        difficulty,
+                        candidate_repr,
+                        mask,
+                    )
+                ),
+            ).cpu()
         return logits, mask

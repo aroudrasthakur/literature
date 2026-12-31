@@ -66,7 +66,9 @@ uv run python -m literature_ai.training.runner --stage supervised --config confi
 uv run python -m literature_ai.training.runner --stage mappo --config configs/training/smoke.json
 uv run python -m literature_ai.training.runner --stage self_play --config configs/training/smoke.json
 uv run python -m literature_ai.training.runner --resume runs/smoke/mappo.pt
-uv run python -m literature_ai.training.evaluation_runner --profile smoke
+uv run python -m literature_ai.training.runner --stage mappo --config configs/training/mappo_cpu_smoke.json
+uv run python -m literature_ai.training.evaluation_runner --profile smoke --opponents random-legal heuristic-balanced
+uv run python -m literature_ai.training.parallel_benchmark --environments 1 8 16
 uv run python -m literature_ai.training.benchmark
 ```
 
@@ -173,7 +175,7 @@ Each run writes live metrics to its own folder, `<logDir>/<runId>/`. Weights & B
 - `literature_ai/environments/` Node engine bridge and PettingZoo adapter
 - `literature_ai/data/` dataset contracts, loaders, and collation
 - `literature_ai/training/` configs, supervised learning, rewards, rollouts, MAPPO, self-play, and the runner
-- `bridge/engine_server.ts` persistent TypeScript engine process
+- `bridge/engine_server.ts` persistent TypeScript engine process. Deals, thinking times and seat order come from the dataset generator's own code
 - `configs/` experimental starting configurations
 - `notebooks/` Kaggle training notebook
 

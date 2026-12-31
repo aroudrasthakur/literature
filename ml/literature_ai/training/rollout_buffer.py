@@ -8,6 +8,7 @@ import numpy as np
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.events import ObservedEvent
 from literature_ai.contracts.version import FEATURE_SCHEMA_VERSION, MEMORY_SCHEMA_VERSION
+from literature_ai.data.encoding import EncodedView
 
 ROLLOUT_SCHEMA_VERSION = 1
 LOG_PROB_TOLERANCE = 1e-5
@@ -42,7 +43,8 @@ class DecisionRecord:
     retained_events: tuple[dict[str, Any], ...]
     forgotten_request: bool
     constraints: np.ndarray
-    ownership: np.ndarray
+    # None when a random seat acted, because no network looked at the decision.
+    ownership: np.ndarray | None
     set_beliefs: np.ndarray
     set_available: np.ndarray
     features: np.ndarray
@@ -65,6 +67,8 @@ class DecisionRecord:
     controller_type: str = "current"
     policy_id: str = "current"
     log_prob_available: bool = True
+    # The observation, history and legal actions as arrays, encoded once.
+    view: EncodedView | None = None
 
 
 class RolloutBuffer:
@@ -86,7 +90,8 @@ class RolloutBuffer:
         self.match_difficulties: dict[str, int] = {}
         self.public_log: list[dict[str, Any]] = []
         self.retained_memory_sizes: dict[str, int] = {}
-        self.forgetting_passes: dict[str, int] = {}
+        # Share of the public events that a seat still remembers at the end.
+        self.memory_retention: dict[str, float] = {}
 
     @property
     def transition_count(self) -> int:

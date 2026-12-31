@@ -1,10 +1,11 @@
 {
   "name": "extended",
   "seed": 11,
-  "maxGames": 4,
-  "maxDecisions": 12,
-  "maxTransitionsPerGame": 24,
   "difficulty": 100,
-  "includeRandom": true,
-  "rewardConfig": "r1"
+  "rewardConfig": "r1",
+  "maxGames": 500,
+  "maxDecisions": 2000,
+  "maxTransitionsPerGame": 2000,
+  "environments": 32,
+  "bridgeWorkers": 2
 }

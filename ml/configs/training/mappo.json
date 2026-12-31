@@ -23,7 +23,7 @@
   "logDir": "runs/mappo/logs",
   "maxUpdates": 4,
   "maxGames": 4,
-  "maxDecisions": 16,
-  "maxTransitionsPerGame": 32,
+  "maxDecisions": 2000,
+  "maxTransitionsPerGame": 2000,
   "wallClockSeconds": 300
 }

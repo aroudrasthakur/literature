@@ -589,12 +589,6 @@ def test_supervised_runner_resume_continues(tmp_path) -> None:
     assert "epoch" in resumed
 
 
-def test_heuristic_evaluation_mode_is_unavailable(tmp_path) -> None:
-    result = evaluate_checkpoint(None, {"mode": "vs_heuristic"}, tmp_path)
-    assert result["summary"]["status"] == "unavailable"
-    assert result["summary"]["evaluated_win_rate"] is None
-
-
 def test_paired_evaluation_records_engine_outcomes(tmp_path) -> None:
     result = evaluate_checkpoint(
         None,

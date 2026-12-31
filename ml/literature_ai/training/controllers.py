@@ -12,6 +12,7 @@ from literature_ai.contracts.actions import ActionCandidate
 from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.observation import AuthorizedObservation
 from literature_ai.models.trainable import TrainablePolicy
+from literature_ai.training.policy_batch import ActorScores
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,8 @@ class ActionResult:
 
 
 class SeatController(Protocol):
+    """A controller with a `policy` is given that policy's scores as `reconstruction`."""
+
     def select(
         self,
         observation: AuthorizedObservation | dict[str, Any],
@@ -95,49 +98,8 @@ class NeuralPolicyController:
         device: torch.device,
     ) -> ActionResult:
         with torch.no_grad():
-            if isinstance(observation, dict):
-                from literature_ai.contracts.observation import PHASES
-                from literature_ai.data.training_view import parse_actor_input
-                from literature_ai.models.actor import encode_candidate
-                from literature_ai.models.embeddings import PHASE_INDEX
-
-                actor_input = parse_actor_input(observation)
-                features = torch.tensor(
-                    reconstruction.features.values, dtype=torch.float32, device=device
-                )
-                scores = torch.tensor(
-                    [
-                        actor_input["table"]["scores"]["own"] / 5.0,
-                        actor_input["table"]["scores"]["opponent"] / 5.0,
-                    ],
-                    dtype=torch.float32,
-                    device=device,
-                )
-                candidate_repr = torch.stack(
-                    [
-                        encode_candidate(candidate, features.cpu(), scores.cpu()).to(device)
-                        for candidate in candidates
-                    ]
-                ).unsqueeze(0)
-                mask = torch.ones(1, len(candidates), dtype=torch.bool, device=device)
-                phase = torch.zeros(1, len(PHASES), dtype=torch.float32, device=device)
-                phase[0, PHASE_INDEX[actor_input["table"]["phase"]["kind"]]] = 1.0
-                logits = self.policy.actor(
-                    reconstruction.observation_repr.to(device),
-                    reconstruction.card_repr.to(device),
-                    torch.tensor(
-                        reconstruction.beliefs.ownership, dtype=torch.float32, device=device
-                    ).unsqueeze(0),
-                    torch.tensor(
-                        reconstruction.beliefs.set_beliefs, dtype=torch.float32, device=device
-                    ).unsqueeze(0),
-                    features.unsqueeze(0),
-                    phase,
-                    scores.unsqueeze(0),
-                    torch.tensor([[self.difficulty / 100.0]], dtype=torch.float32, device=device),
-                    candidate_repr,
-                    mask,
-                )
+            if isinstance(reconstruction, ActorScores):
+                log_probs = reconstruction.log_probs
             else:
                 logits, mask = self.policy.score_candidates(
                     observation,
@@ -156,7 +118,7 @@ class NeuralPolicyController:
                     candidates,
                     device,
                 )
-            log_probs = self.policy.action_log_probs(logits, mask)[0]
+                log_probs = self.policy.action_log_probs(logits, mask)[0]
         weights = log_probs[: len(candidates)].exp().detach().cpu().tolist()
         total = sum(weights)
         if total <= 0:

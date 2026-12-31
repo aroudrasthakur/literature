@@ -3,7 +3,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from literature_ai.contracts.catalog import CARD_COUNT
+from literature_ai.contracts.catalog import CARD_COUNT, card_index
 from literature_ai.contracts.critic import CriticInput
 from literature_ai.contracts.observation import PHASES
 from literature_ai.contracts.seats import PLAYER_COUNT, seat_index
@@ -16,25 +16,29 @@ CRITIC_DIM = (
 
 
 def encode_critic_input(critic_input: CriticInput) -> torch.Tensor:
+    """Hands, owners, card counts, scores, phase, acting seat and difficulty, in this order."""
     critic_input.validate()
-    hands = torch.zeros(PLAYER_COUNT, CARD_COUNT, dtype=torch.float32)
-    from literature_ai.contracts.catalog import card_index
-
+    # A plain list is filled much faster than single elements of a tensor.
+    hands = [0.0] * (PLAYER_COUNT * CARD_COUNT)
     for seat, hand in enumerate(critic_input.hands):
         for card_id in hand:
-            hands[seat, card_index(card_id)] = 1.0
-    owners = torch.tensor(
-        [0.0 if owner < 0 else (owner + 1) / 6.0 for owner in critic_input.true_owners],
+            hands[seat * CARD_COUNT + card_index(card_id)] = 1.0
+    phase = [0.0] * len(PHASES)
+    phase[PHASE_INDEX[critic_input.phase_kind]] = 1.0
+    actor = [0.0] * PLAYER_COUNT
+    actor[seat_index(critic_input.acting_seat)] = 1.0
+    return torch.tensor(
+        [
+            *hands,
+            *(0.0 if owner < 0 else (owner + 1) / 6.0 for owner in critic_input.true_owners),
+            *(count / 54.0 for count in critic_input.card_counts),
+            *(score / 5.0 for score in critic_input.scores),
+            *phase,
+            *actor,
+            critic_input.difficulty,
+        ],
         dtype=torch.float32,
     )
-    counts = torch.tensor(critic_input.card_counts, dtype=torch.float32) / 54.0
-    scores = torch.tensor(critic_input.scores, dtype=torch.float32) / 5.0
-    phase = torch.zeros(len(PHASES), dtype=torch.float32)
-    phase[PHASE_INDEX[critic_input.phase_kind]] = 1.0
-    actor = torch.zeros(PLAYER_COUNT, dtype=torch.float32)
-    actor[seat_index(critic_input.acting_seat)] = 1.0
-    difficulty = torch.tensor([critic_input.difficulty], dtype=torch.float32)
-    return torch.cat([hands.reshape(-1), owners, counts, scores, phase, actor, difficulty])
 
 
 class CriticNetwork(nn.Module):
