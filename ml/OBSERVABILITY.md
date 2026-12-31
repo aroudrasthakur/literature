@@ -204,9 +204,14 @@ With `production.detailedMetrics`: `records_consumed` and `epoch_completion` in 
 
 ### `mappo/` and `self_play/`
 
-Each row is one update, which is one game. Optimizer figures are averages over its minibatches; the flat fields in the local row keep the older meaning, the last minibatch only. Game counts are totals for the run.
+Each row is one update of `mappo/games` games. Optimizer figures are averages over its minibatches; the flat fields in the local row keep the older meaning, the last minibatch only. Game counts are totals for the run.
 
-- `team_reward_a` and `team_reward_b` are the total reward of one seat on each team.
+- `team_reward_a` and `team_reward_b` are the total reward of one seat on each team, averaged over the games.
+- `mean_episode_reward` is the same for the seats that learn. It stays near 0 while the current policy plays both teams, because one side's gain is the other's loss.
+- `truncation_rate`, `game_length_mean` and `game_length_max` cover the games of this update. `completed_games` and `truncated_games` are totals.
+- `return_mean`, `return_std` and `advantage_std` are in reward units, before the advantages are normalized. `value_center` and `value_spread` are the scale of the critic. `critic_loss` is measured on that scale, so it cannot be compared between values of `valueNormalization`; `explained_variance` can.
+- `inference_batch_size` is the average number of decisions scored together. It is far below `environments` when games of very different length end an update.
+- `memory_retention` is the share of public events that seats remember when a game ends.
 - `self_play/win_rate` counts finished games in which the current policy played for one team only. It is missing until there is one.
 - `self_play/opponents_*` counts seats by controller over the run.
 - `self_play/policy_version` is the update number.
@@ -215,11 +220,11 @@ Joint fine-tuning uses the `mappo/` names. The stage in the run configuration te
 
 ### `evaluation/`
 
-The measured fields of `evaluation.json`. Win rate has a Wilson 95% interval. Fields that were not measured are left out.
+The measured fields of `evaluation.json`, described in [TRAINING_PIPELINE.md](TRAINING_PIPELINE.md#gameplay-evaluation). Win rate has a Wilson 95% interval. Fields that were not measured are left out.
 
 ### `performance/`
 
-`data`, `forward`, `loss`, `backward` and `optimizer` are average seconds per step. On a GPU, forward, backward and optimizer use GPU timestamps, which are read once per row. In imitation, `forward` also covers preparing the records and the loss. Reinforcement learning measures `forward` by CPU clock. For supervised training, `loss` is part of the GPU timestamps, and the optimizer step starts after the loss was checked. `data` is the time spent waiting for records and batches. `eta_seconds` covers the remaining training steps, without validation or early stopping.
+`data`, `forward`, `loss`, `backward` and `optimizer` are average seconds per step. On a GPU, forward, backward and optimizer use GPU timestamps, which are read once per row. In imitation, `forward` also covers preparing the records and the loss. Reinforcement learning measures `forward` by CPU clock, and adds `rollout_seconds`, `update_seconds`, `games_per_minute`, and for parallel games the seconds spent waiting for the engine (`bridge_seconds`) and in inference (`inference_seconds`). For supervised training, `loss` is part of the GPU timestamps, and the optimizer step starts after the loss was checked. `data` is the time spent waiting for records and batches. `eta_seconds` covers the remaining training steps, without validation or early stopping.
 
 ### `system/`
 
@@ -245,7 +250,7 @@ W&B groups charts by the part before the slash. For each view below, add line pl
 2. **Ownership accuracy and calibration:** `ownership/unknown_accuracy` with `ownership/uniform_baseline_accuracy`; `ownership/nll` with `ownership/uniform_baseline_nll`; `ownership/ece`; `ownership/brier`; `ownership/by_history/.*/nll` as a regular expression.
 3. **Resources:** `system/gpu_percent`, `system/gpu_peak_allocated_mb`, `system/ram_percent`, `system/gpu_temperature_c`.
 4. **Throughput:** `performance/samples_per_second`, and `performance/.*_seconds` stacked.
-5. **Reinforcement learning:** `mappo/actor_loss`, `mappo/critic_loss`, `mappo/entropy`, `mappo/approx_kl`, `mappo/clip_fraction`, `mappo/explained_variance`, `self_play/win_rate`.
+5. **Reinforcement learning:** `mappo/actor_loss`, `mappo/critic_loss`, `mappo/entropy`, `mappo/approx_kl`, `mappo/clip_fraction`, `mappo/explained_variance`, `mappo/truncation_rate`, `self_play/win_rate`. Training stops by itself on nonfinite numbers, illegal actions and engine failures. Look closer when `approx_kl` stays above about 0.03, `clip_fraction` above 0.3, `explained_variance` stays near 0 after many updates, or `entropy` falls quickly.
 6. **Comparison:** group runs by `experimentId`, filter by `stage` and `datasetFingerprint`, and show `validation/best_loss` against `learningRate` or `batchSize`.
 
 ## Overhead

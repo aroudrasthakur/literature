@@ -17,13 +17,14 @@ import numpy as np
 import torch
 
 from literature_ai.contracts.errors import ContractError
-from literature_ai.contracts.seats import team_of
+from literature_ai.contracts.seats import SEAT_IDS, team_of
 from literature_ai.data.records import StreamedRecords
 from literature_ai.environments.pettingzoo_env import LiteratureAECEnv
 from literature_ai.models.config import ModelConfig
 from literature_ai.models.trainable import TrainablePolicy
 from literature_ai.training.advantages import compute_rollout_advantages, normalize_advantages
 from literature_ai.training.checkpoints import (
+    RL_STAGES,
     check_outputs,
     check_resume,
     keep_recovery_checkpoint,
@@ -62,6 +63,7 @@ from literature_ai.training.observability import (
     environment_metadata,
     training_metadata,
 )
+from literature_ai.training.parallel import GameSpec, ParallelCollector
 from literature_ai.training.persistence import RemoteBackup
 from literature_ai.training.policy_batch import RolloutBatch
 from literature_ai.training.population import (
@@ -80,8 +82,11 @@ from literature_ai.training.self_play import (
     assign_match_controllers,
     build_match_runtime,
     build_seat_agents,
+    current_policy_seats,
+    match_controllers,
 )
 from literature_ai.training.supervised import train_supervised
+from literature_ai.training.value_normalization import ValueNormalizer
 
 
 def _model_config(config: TrainingConfig) -> ModelConfig:
@@ -579,18 +584,27 @@ def _train_imitation(
     return result
 
 
+# Decisions in one pass when the behavior policy is checked, which bounds its memory use.
+VERIFIED_AT_ONCE = 512
+
+
 def _verify_behavior_probabilities(
     policy: TrainablePolicy, records, device: torch.device, batch: RolloutBatch | None = None
 ) -> None:
     policy.set_eval_mode()
     with torch.no_grad():
-        recomputed, _entropy, _values = (
-            recompute_record_outputs(policy, records, device)
-            if batch is None
-            else batch.evaluate(list(range(len(records))))
-        )
+        if batch is None:
+            recomputed, _entropy, _values = recompute_record_outputs(policy, records, device)
+        else:
+            rows = range(len(records))
+            recomputed = torch.cat(
+                [
+                    batch.evaluate(list(rows[start : start + VERIFIED_AT_ONCE]))[0]
+                    for start in range(0, len(rows), VERIFIED_AT_ONCE)
+                ]
+            )
     stored = torch.tensor([record.old_log_prob for record in records], dtype=torch.float32)
-    if torch.max(torch.abs(recomputed.cpu() - stored)) > LOG_PROB_TOLERANCE:
+    if not torch.max(torch.abs(recomputed.cpu() - stored)) <= LOG_PROB_TOLERANCE:
         raise ContractError(
             "recomputed masked action log probabilities diverged from the behavior policy"
         )
@@ -610,40 +624,47 @@ def _verify_behavior_probabilities(
 
 def _optimize_buffer(
     policy: TrainablePolicy,
-    buffer,
+    buffer: RolloutBuffer | list[RolloutBuffer],
     config: TrainingConfig,
     actor_optimizer,
     critic_optimizer,
     device: torch.device,
     observer: StepObserver | None = None,
     update: int = 0,
+    normalizer: ValueNormalizer | None = None,
 ) -> dict[str, float]:
-    records, advantages, returns = compute_rollout_advantages(
-        buffer, config.gamma, config.gae_lambda
-    )
+    """One PPO update on whole games that the same policy played."""
+    buffers = buffer if isinstance(buffer, list) else [buffer]
+    if len({item.policy_version for item in buffers}) != 1:
+        raise ContractError("an update cannot mix games of different policy versions")
+    normalizer = normalizer or ValueNormalizer()
+    # Each game has its own trajectories, so nothing is carried from one to the next.
     current = [
-        (record, advantage, ret)
-        for record, advantage, ret in zip(records, advantages, returns, strict=True)
-        if record.current_policy
+        item
+        for game in buffers
+        for item in zip(
+            *compute_rollout_advantages(game, config.gamma, config.gae_lambda, normalizer),
+            strict=True,
+        )
+        if item[0].current_policy
     ]
     if not current:
         raise ContractError("MAPPO collected no current-policy decisions")
     current_records = [item[0] for item in current]
+    advantages = np.asarray([item[1] for item in current], dtype=np.float64)
+    returns = np.asarray([item[2] for item in current], dtype=np.float64)
+    if not np.isfinite(advantages).all() or not np.isfinite(returns).all():
+        raise ContractError("nonfinite advantages or returns")
     # The check encodes every decision anew, and the epochs reuse that if the encoder is frozen.
     policy.set_train_mode(config.freeze_belief_encoder)
     batch = rollout_batch(policy, current_records, device)
     _verify_behavior_probabilities(policy, current_records, device, batch)
-    if not np.isfinite(advantages).all() or not np.isfinite(returns).all():
-        raise ContractError("nonfinite advantages or returns")
-    return mappo_optimize(
+    normalizer.update(returns)
+    stats = mappo_optimize(
         policy,
         current_records,
-        torch.tensor(
-            normalize_advantages(np.asarray([item[1] for item in current], dtype=np.float64)),
-            dtype=torch.float32,
-            device=device,
-        ),
-        torch.tensor([item[2] for item in current], dtype=torch.float32, device=device),
+        torch.tensor(normalize_advantages(advantages), dtype=torch.float32, device=device),
+        torch.tensor(normalizer.normalize(returns), dtype=torch.float32, device=device),
         config,
         actor_optimizer,
         critic_optimizer,
@@ -652,36 +673,118 @@ def _optimize_buffer(
         update,
         batch,
     )
+    return {
+        **stats,
+        "return_mean": float(returns.mean()),
+        "return_std": float(returns.std()),
+        "advantage_std": float(advantages.std()),
+        "value_center": normalizer.center,
+        "value_spread": normalizer.spread,
+    }
+
+
+UPDATE_STATS = ("return_mean", "return_std", "advantage_std", "value_center", "value_spread")
+
+
+def _value_normalizer(config: TrainingConfig, payload: dict[str, Any] | None) -> ValueNormalizer:
+    normalizer = ValueNormalizer(config.value_normalization, config.value_scale)
+    # The critic of an earlier stage was never trained, so it has no scale to keep.
+    if payload is not None and payload["stage"] in RL_STAGES:
+        saved = (payload.get("extras") or {}).get("valueNormalization")
+        normalizer.restore(saved or ValueNormalizer().state())
+    return normalizer
+
+
+def _open_collector(config: TrainingConfig, needed: bool = False) -> ParallelCollector | None:
+    """None when one game at a time is enough, which keeps the original path."""
+    if config.games_per_update == 1 and not needed:
+        return None
+    return ParallelCollector(
+        config.parallel_environments, config.bridge_workers, config.max_transitions_per_game
+    )
+
+
+@contextmanager
+def _explain_out_of_memory() -> Iterator[None]:
+    try:
+        yield
+    except torch.cuda.OutOfMemoryError as error:
+        raise ContractError(
+            "the GPU ran out of memory; lower batchSize or gamesPerUpdate. "
+            "The last saved checkpoint is intact"
+        ) from error
+
+
+def _check_truncation(progress: _Progress, warned: bool) -> bool:
+    """Say once when many games are cut, because then most rewards are never seen."""
+    if warned or progress.games < 5 or progress.truncated <= 0.2 * progress.games:
+        return warned
+    print(
+        f"warning: {progress.truncated} of {progress.games} games were cut before their end; "
+        "check maxTransitionsPerGame and maxDecisions",
+        file=sys.stderr,
+    )
+    return True
 
 
 def _update_metrics(
     config: TrainingConfig,
-    buffer: RolloutBuffer,
+    buffers: list[RolloutBuffer],
+    stats: dict[str, float],
     observer: StepObserver,
     update: int,
     completed: int,
     truncated: int,
     timings: tuple[float, float, float],
+    collector: ParallelCollector | None = None,
 ) -> dict[str, float]:
-    """One update: optimizer figures averaged over its minibatches, and its game."""
+    """One update: optimizer figures averaged over its minibatches, and its games."""
     started, rolled_out, optimized = timings
-    difficulties = list(buffer.match_difficulties.values())
+    games = len(buffers)
+    seconds = max(rolled_out - started, 1e-9)
+    lengths = [buffer.transition_count for buffer in buffers]
+    difficulties = [rating for item in buffers for rating in item.match_difficulties.values()]
+    retained = [share for buffer in buffers for share in buffer.memory_retention.values()]
+    totals = [
+        {seat: sum(row[seat] for row in buffer.transition_rewards) for seat in SEAT_IDS}
+        for buffer in buffers
+    ]
+    learned = [
+        total[seat]
+        for buffer, total in zip(buffers, totals, strict=True)
+        for seat in {record.seat_id for record in buffer.current_policy_records()}
+    ]
     metrics = {
         **observer.collect(),
         "mappo/update": update,
-        "mappo/team_reward_a": sum(row["A1"] for row in buffer.transition_rewards),
-        "mappo/team_reward_b": sum(row["B1"] for row in buffer.transition_rewards),
-        "mappo/decisions": len(buffer.current_policy_records()),
+        **{f"mappo/{name}": stats[name] for name in UPDATE_STATS},
+        "mappo/games": games,
+        "mappo/transitions": sum(lengths),
+        "mappo/truncation_rate": sum(buffer.truncated for buffer in buffers) / games,
+        "mappo/game_length_mean": sum(lengths) / games,
+        "mappo/game_length_max": max(lengths),
+        "mappo/mean_episode_reward": sum(learned) / len(learned),
+        "mappo/team_reward_a": sum(total["A1"] for total in totals) / games,
+        "mappo/team_reward_b": sum(total["B1"] for total in totals) / games,
+        "mappo/decisions": sum(len(buffer.current_policy_records()) for buffer in buffers),
         "mappo/completed_games": completed,
         "mappo/truncated_games": truncated,
-        "mappo/timeouts": buffer.timeout_count,
-        "mappo/illegal_actions": buffer.illegal_action_count,
+        "mappo/timeouts": sum(buffer.timeout_count for buffer in buffers),
+        "mappo/illegal_actions": sum(buffer.illegal_action_count for buffer in buffers),
+        "mappo/memory_retention": sum(retained) / max(len(retained), 1),
+        "mappo/environments": 1 if collector is None else collector.environments,
         "mappo/actor_learning_rate": config.actor_lr(),
         "mappo/critic_learning_rate": config.critic_lr(),
         "performance/rollout_seconds": rolled_out - started,
         "performance/update_seconds": optimized - rolled_out,
-        "performance/decisions_per_second": len(buffer.records) / max(rolled_out - started, 1e-9),
+        "performance/decisions_per_second": sum(len(item.records) for item in buffers) / seconds,
+        "performance/transitions_per_second": sum(lengths) / seconds,
+        "performance/games_per_minute": 60 * games / max(optimized - started, 1e-9),
     }
+    if collector is not None:
+        metrics["mappo/inference_batch_size"] = collector.stats.mean_batch
+        metrics["performance/bridge_seconds"] = collector.stats.bridge_seconds
+        metrics["performance/inference_seconds"] = collector.stats.inference_seconds
     if difficulties:
         metrics["mappo/difficulty_mean"] = sum(difficulties) / len(difficulties)
         metrics["mappo/difficulty_min"] = min(difficulties)
@@ -697,7 +800,7 @@ class _SelfPlayTally:
         self.truncated = 0
         self.wins = 0
         self.decided = 0
-        self.opponents = {"current": 0, "random": 0, "checkpoint": 0}
+        self.opponents = {"current": 0, "random": 0, "checkpoint": 0, "heuristic": 0}
 
     def add(self, buffer: RolloutBuffer, assignment: dict[str, OpponentSpec]) -> None:
         self.completed += int(buffer.terminated)
@@ -778,6 +881,10 @@ def _check_rl_settings(config: TrainingConfig, payload: dict[str, Any] | None) -
         raise ContractError(
             f"{config.stage} supports only fp32, a constant learning rate and no accumulation"
         )
+    if config.stage != "self_play" and config.opponent_population:
+        raise ContractError(
+            f"{config.stage} plays only against itself; opponentPopulation needs self_play"
+        )
     if payload is not None and config.initialization_mode == "resume":
         check_resume(payload, config, {})
 
@@ -820,6 +927,12 @@ def _stop_between_updates() -> Iterator[Callable[[], bool]]:
             signal.signal(number, handler)
 
 
+def _games_of(config: TrainingConfig, update: int, progress: _Progress) -> range:
+    """Numbers of the games in an update. A game keeps its number and seed when it is replayed."""
+    first = update * config.games_per_update
+    return range(first, first + min(config.games_per_update, config.max_games - progress.games))
+
+
 def _timed_save(config: TrainingConfig, last: float) -> bool:
     every = config.production.checkpoint_every_seconds
     return every is not None and time.monotonic() - last >= every
@@ -839,6 +952,9 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
     policy, agents, payload = _load_stage_policy(config)
     _check_rl_settings(config, payload)
     policy.to(device)
+    # Freeze before the first rollout. PyTorch rounds differently when the encoder could
+    # still need gradients, so a resumed run would not repeat the original one.
+    policy.set_train_mode(config.freeze_belief_encoder)
     actor_optimizer, critic_optimizer = _rl_optimizers(policy, config)
     difficulty_sampler = DifficultySampler(random.Random(config.seed + 50_000))
     if payload is not None and config.initialization_mode == "resume":
@@ -852,6 +968,7 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
         extras = payload.get("extras") or {}
         if extras.get("difficultySampler"):
             difficulty_sampler.restore(extras["difficultySampler"])
+    normalizer = _value_normalizer(config, payload)
     progress = _Progress.plan(config, payload)
     started = time.time()
     deadline = _rl_deadline(config, started)
@@ -896,6 +1013,7 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
             extras={
                 "difficultySampler": boundary,
                 "progress": progress.state(),
+                "valueNormalization": normalizer.state(),
                 "observability": logger.checkpoint_state(observer.step),
             },
             replace_own=replace_own,
@@ -905,11 +1023,13 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
         )
 
     directory = Path(config.checkpoint_dir)
-    env = LiteratureAECEnv(max_transitions=config.max_transitions_per_game)
+    collector = _open_collector(config)
+    env = LiteratureAECEnv(config.max_transitions_per_game) if collector is None else None
+    warned = False
     try:
         backups = _Backups(config, "mappo", logger)
         last_save = time.monotonic()
-        with _stop_between_updates() as interrupted:
+        with _stop_between_updates() as interrupted, _explain_out_of_memory():
             for update in range(progress.start, progress.target):
                 if progress.games >= config.max_games:
                     stop_reason = "game_budget"
@@ -917,62 +1037,85 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
                 if time.time() > deadline:
                     stop_reason = "time_budget"
                     break
-                difficulties = assign_match_difficulties(config, {}, difficulty_sampler)
-                for seat, agent in agents.items():
-                    _apply_difficulty(agent, difficulties[seat])
                 update_started = time.perf_counter()
-                buffer = collect_policy_rollout(
-                    env,
-                    agents,
-                    policy,
-                    tracker,
-                    config,
-                    policy_version=f"mappo-{update}",
-                    rng=random.Random(config.seed + update),
-                    device=device,
-                    seed=config.seed + update,
-                    deadline=deadline,
-                )
-                if buffer.boundary_reason == "wall_clock":
-                    # A resumed run plays this game again from the start.
+                buffers: list[RolloutBuffer] | None
+                if collector is None:
+                    difficulties = assign_match_difficulties(config, {}, difficulty_sampler)
+                    for seat, agent in agents.items():
+                        _apply_difficulty(agent, difficulties[seat])
+                    buffer = collect_policy_rollout(
+                        env,
+                        agents,
+                        policy,
+                        tracker,
+                        config,
+                        policy_version=f"mappo-{update}",
+                        rng=random.Random(config.seed + update),
+                        device=device,
+                        seed=config.seed + update,
+                        deadline=deadline,
+                    )
+                    buffers = None if buffer.boundary_reason == "wall_clock" else [buffer]
+                else:
+                    specs = [
+                        GameSpec(
+                            seed=config.seed + game,
+                            game_id=f"train-{game}",
+                            ratings=assign_match_difficulties(config, {}, difficulty_sampler),
+                        )
+                        for game in _games_of(config, update, progress)
+                    ]
+                    buffers = collector.collect(
+                        specs, policy, config, f"mappo-{update}", device, deadline
+                    )
+                if buffers is None:
+                    # A resumed run plays these games again from the start.
                     stop_reason = "time_budget"
                     break
                 rolled_out = time.perf_counter()
                 observer.restart_clock()
                 stats = _optimize_buffer(
                     policy,
-                    buffer,
+                    buffers,
                     config,
                     actor_optimizer,
                     critic_optimizer,
                     device,
                     observer,
                     update,
+                    normalizer,
                 )
                 updates.append(stats)
-                progress.count(buffer)
+                for buffer in buffers:
+                    progress.count(buffer)
+                warned = _check_truncation(progress, warned)
                 boundary = difficulty_sampler.state()
                 timings = (update_started, rolled_out, time.perf_counter())
                 logger.emit(
                     "update",
                     _update_metrics(
                         config,
-                        buffer,
+                        buffers,
+                        stats,
                         observer,
                         update,
                         progress.completed,
                         progress.truncated,
                         timings,
+                        collector,
                     ),
                     step=observer.step,
                     record={
                         "update": update,
                         **stats,
-                        "decisions": len(buffer.current_policy_records()),
+                        "games": len(buffers),
+                        "decisions": sum(len(item.current_policy_records()) for item in buffers),
                         "completed_matches": progress.completed,
                         "truncated_matches": progress.truncated,
-                        "boundary_reason": buffer.boundary_reason,
-                        "throughput_decisions_per_second": len(buffer.records)
+                        "boundary_reason": buffers[-1].boundary_reason,
+                        "throughput_decisions_per_second": sum(
+                            len(item.records) for item in buffers
+                        )
                         / max(time.time() - started, 1e-6),
                     },
                 )
@@ -1009,7 +1152,9 @@ def run_mappo(config: TrainingConfig, resume_path: str | None = None) -> dict:
         raise
     finally:
         logger.__exit__(*sys.exc_info())
-        env.close()
+        for source in (env, collector):
+            if source is not None:
+                source.close()
     result = {
         "updates": updates,
         "completed": progress.completed,
@@ -1031,6 +1176,16 @@ def _relocate_snapshots(population: OpponentPopulation, beside: Path) -> None:
         member.checkpoint = str(found)
 
 
+def _assignment_with_learners(
+    population: OpponentPopulation, game: int, rng: random.Random
+) -> dict[str, OpponentSpec]:
+    for attempt in range(16):
+        assignment = assign_match_controllers(population, game + attempt, game, rng)
+        if current_policy_seats(assignment):
+            return assignment
+    raise ContractError("self-play drew no current-policy seat; raise the weight of `current`")
+
+
 def run_self_play(config: TrainingConfig) -> dict:
     configure_runtime(config)
     check_outputs(config, ("self_play.pt", "self_play-latest.pt"))
@@ -1038,6 +1193,9 @@ def run_self_play(config: TrainingConfig) -> dict:
     policy, agents, payload = _load_stage_policy(config)
     _check_rl_settings(config, payload)
     policy.to(device)
+    # Freeze before the first rollout. PyTorch rounds differently when the encoder could
+    # still need gradients, so a resumed run would not repeat the original one.
+    policy.set_train_mode(config.freeze_belief_encoder)
     tracker = RewardTracker(RewardConfig.load(config.reward_config))
     curriculum = CurriculumScheduler(CurriculumConfig.load(config.curriculum_config))
     population = (
@@ -1088,9 +1246,12 @@ def run_self_play(config: TrainingConfig) -> dict:
                 if seat in streams:
                     streams[seat].restore(state)
     seat_rngs = {seat: stream.python for seat, stream in streams.items()}
+    normalizer = _value_normalizer(config, payload)
     tally = _SelfPlayTally()
     if progress.games:
-        vars(tally).update(extras.get("tally") or {})
+        saved_tally = dict(extras.get("tally") or {})
+        tally.opponents.update(saved_tally.pop("opponents", {}))
+        vars(tally).update(saved_tally)
     logger = _open_logger(config, policy, payload, device)
     observer = StepObserver(
         logger,
@@ -1132,6 +1293,7 @@ def run_self_play(config: TrainingConfig) -> dict:
             critic_optimizer=critic_optimizer,
             extras={
                 **boundary["extras"],
+                "valueNormalization": normalizer.state(),
                 "observability": logger.checkpoint_state(observer.step),
             },
             rng_state=boundary["rng"],
@@ -1155,10 +1317,15 @@ def run_self_play(config: TrainingConfig) -> dict:
         backups.saved(latest_path, progress.start + len(updates))
         last_save = time.monotonic()
 
-    env = LiteratureAECEnv(max_transitions=config.max_transitions_per_game)
+    # The engine process plays heuristic opponents, and only the collector asks it to.
+    collector = _open_collector(
+        config, needed=any(member.kind == "heuristic" for member in population.members)
+    )
+    env = LiteratureAECEnv(config.max_transitions_per_game) if collector is None else None
+    warned = False
     saved_update = -1
     try:
-        with _stop_between_updates() as interrupted:
+        with _stop_between_updates() as interrupted, _explain_out_of_memory():
             for update in range(progress.start, progress.target):
                 if progress.games >= config.max_games:
                     stop_reason = "game_budget"
@@ -1171,8 +1338,41 @@ def run_self_play(config: TrainingConfig) -> dict:
                 difficulties = {}
                 controlled = set()
                 assignment = {}
+                assignments: list[dict[str, OpponentSpec]] = []
+                buffers: list[RolloutBuffer] = []
                 update_started = time.perf_counter()
-                for attempt in range(16):
+                if collector is not None:
+                    frozen_cache.unpin_all()
+                    specs = []
+                    for game in _games_of(config, update, progress):
+                        assignment = _assignment_with_learners(population, game, opponent_rng)
+                        difficulties = assign_match_difficulties(
+                            config, assignment, difficulty_sampler
+                        )
+                        controllers, scripts = match_controllers(
+                            assignment, difficulties, policy, frozen_cache, device
+                        )
+                        controlled = current_policy_seats(assignment)
+                        assignments.append(assignment)
+                        specs.append(
+                            GameSpec(
+                                seed=config.seed + game,
+                                game_id=f"train-{game}",
+                                ratings=difficulties,
+                                controllers=controllers,
+                                scripts=scripts,
+                                learners=frozenset(controlled),
+                            )
+                        )
+                    collected = collector.collect(
+                        specs, policy, config, f"self-play-{update}", device, deadline
+                    )
+                    if collected is None:
+                        # A resumed run plays these games again from the start.
+                        stop_reason = "time_budget"
+                        break
+                    buffers = collected
+                for attempt in range(16 if collector is None else 0):
                     assignment = assign_match_controllers(
                         population,
                         update + attempt,
@@ -1216,46 +1416,58 @@ def run_self_play(config: TrainingConfig) -> dict:
                         break
                 if stop_reason is not None:
                     break
-                if buffer is None:
+                if buffer is not None:
+                    buffers, assignments = [buffer], [assignment]
+                if not any(item.current_policy_records() for item in buffers):
                     raise ContractError("self-play collected no current-policy decisions")
                 rolled_out = time.perf_counter()
                 observer.restart_clock()
                 stats = _optimize_buffer(
                     policy,
-                    buffer,
+                    buffers,
                     config,
                     actor_optimizer,
                     critic_optimizer,
                     device,
                     observer,
                     update,
+                    normalizer,
                 )
                 updates.append(
                     {
                         **stats,
                         "mode": mode,
+                        "games": len(buffers),
+                        # Of the last game in the update.
                         "current_seats": sorted(controlled),
                         "difficulties": dict(difficulties),
                     }
                 )
-                progress.count(buffer)
-                tally.add(buffer, assignment)
+                for item, seats in zip(buffers, assignments, strict=True):
+                    progress.count(item)
+                    tally.add(item, seats)
+                warned = _check_truncation(progress, warned)
                 timings = (update_started, rolled_out, time.perf_counter())
                 logger.emit(
                     "update",
                     {
                         **_update_metrics(
                             config,
-                            buffer,
+                            buffers,
+                            stats,
                             observer,
                             update,
                             tally.completed,
                             tally.truncated,
                             timings,
+                            collector,
                         ),
                         **tally.metrics(population),
                         "self_play/policy_version": update,
-                        "self_play/current_seats": len(controlled),
+                        "self_play/current_seats": sum(
+                            len(current_policy_seats(seats)) for seats in assignments
+                        )
+                        / len(assignments),
                         "self_play/snapshots": snapshot_counter,
                     },
                     step=observer.step,
@@ -1317,7 +1529,9 @@ def run_self_play(config: TrainingConfig) -> dict:
         raise
     finally:
         logger.__exit__(*sys.exc_info())
-        env.close()
+        for source in (env, collector):
+            if source is not None:
+                source.close()
     result = {"updates": updates, "population": population.state()}
     return result if stop_reason is None else {**result, "stop_reason": stop_reason}
 
@@ -1498,11 +1712,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.stage == "mappo":
         result = run_mappo(config)
-        print(json.dumps({"updates": len(result["updates"])}))
+        print(json.dumps({"updates": len(result["updates"]), **_stop_status(result)}))
         return 0
     if args.stage == "self_play":
         result = run_self_play(config)
-        print(json.dumps({"updates": len(result["updates"])}))
+        print(json.dumps({"updates": len(result["updates"]), **_stop_status(result)}))
         return 0
     if args.stage == "joint_finetuning":
         result = run_joint_finetuning(config)

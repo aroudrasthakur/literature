@@ -22,6 +22,7 @@ from literature_ai.contracts.version import (
 )
 from literature_ai.training.observability import ObservabilityConfig, reject_generation_seed
 from literature_ai.training.production import ProductionConfig
+from literature_ai.training.value_normalization import VALUE_NORMALIZATIONS
 
 TRAINING_SCHEMA_VERSION = 1
 SUPPORTED_STAGES = (
@@ -112,6 +113,11 @@ ALLOWED_CONFIG_FIELDS = {
     "prefetchChunks",
     "pinMemory",
     "checkpointEverySteps",
+    "parallelEnvironments",
+    "bridgeWorkers",
+    "gamesPerUpdate",
+    "valueNormalization",
+    "valueScale",
     "production",
     *RESERVED_CONFIG_FIELDS,
 }
@@ -182,6 +188,13 @@ class TrainingConfig:
     prefetch_chunks: int = 4
     pin_memory: bool = True
     checkpoint_every_steps: int | None = None
+    # Games that are played side by side, and the engine processes that hold them.
+    parallel_environments: int = 1
+    bridge_workers: int = 1
+    # Whole games that one PPO update learns from.
+    games_per_update: int = 1
+    value_normalization: str = "none"
+    value_scale: float = 100.0
     production: ProductionConfig = field(default_factory=ProductionConfig)
     observability: ObservabilityConfig = field(default_factory=ObservabilityConfig)
 
@@ -270,6 +283,20 @@ class TrainingConfig:
                 raise ContractError(f"unknown seat in difficulty map: {seat}")
             if rating < 0 or rating > 100:
                 raise ContractError("per-seat difficulty must be between 0 and 100")
+        if min(self.parallel_environments, self.bridge_workers, self.games_per_update) < 1:
+            raise ContractError(
+                "parallelEnvironments, bridgeWorkers and gamesPerUpdate must be positive"
+            )
+        if self.bridge_workers > self.parallel_environments:
+            raise ContractError("bridgeWorkers cannot exceed parallelEnvironments")
+        if self.parallel_environments > self.games_per_update:
+            raise ContractError(
+                "parallelEnvironments cannot exceed gamesPerUpdate, or some would stay empty"
+            )
+        if self.value_normalization not in VALUE_NORMALIZATIONS or self.value_scale <= 0.0:
+            raise ContractError(
+                f"valueNormalization must be one of {VALUE_NORMALIZATIONS} with a positive scale"
+            )
         if self.policy_cache_capacity < 1:
             raise ContractError("policy cache capacity must be positive")
         if self.difficulty_distribution:
@@ -378,6 +405,11 @@ class TrainingConfig:
             "prefetchChunks": self.prefetch_chunks,
             "pinMemory": self.pin_memory,
             "checkpointEverySteps": self.checkpoint_every_steps,
+            "parallelEnvironments": self.parallel_environments,
+            "bridgeWorkers": self.bridge_workers,
+            "gamesPerUpdate": self.games_per_update,
+            "valueNormalization": self.value_normalization,
+            "valueScale": self.value_scale,
             "production": self.production.to_dict(),
             "observability": self.observability.to_dict(),
             "rulesetId": RULESET_ID,
@@ -464,6 +496,11 @@ class TrainingConfig:
             prefetch_chunks=int(payload.get("prefetchChunks", 4)),
             pin_memory=bool(payload.get("pinMemory", True)),
             checkpoint_every_steps=_optional_int(payload.get("checkpointEverySteps")),
+            parallel_environments=int(payload.get("parallelEnvironments", 1)),
+            bridge_workers=int(payload.get("bridgeWorkers", 1)),
+            games_per_update=int(payload.get("gamesPerUpdate", 1)),
+            value_normalization=str(payload.get("valueNormalization", "none")),
+            value_scale=float(payload.get("valueScale", 100.0)),
             production=ProductionConfig.from_dict(payload.get("production")),
             observability=ObservabilityConfig.from_dict(payload.get("observability")),
         )

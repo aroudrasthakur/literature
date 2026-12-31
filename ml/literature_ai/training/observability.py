@@ -144,18 +144,21 @@ UPLOADED_METRICS = frozenset(
             "explained_variance actor_grad_norm critic_grad_norm actor_learning_rate "
             "critic_learning_rate team_reward_a team_reward_b decisions completed_games "
             "truncated_games timeouts illegal_actions difficulty_mean difficulty_min "
-            "difficulty_max"
+            "difficulty_max games transitions truncation_rate game_length_mean game_length_max "
+            "mean_episode_reward return_mean return_std advantage_std value_center value_spread "
+            "memory_retention environments inference_batch_size"
         ),
         "self_play": (
             "policy_version win_rate decided_games current_seats population_size "
             "population_checkpoints snapshots opponents_current opponents_random "
-            "opponents_checkpoint"
+            "opponents_checkpoint opponents_heuristic"
         ),
         "evaluation": (
             "win_rate win_rate_low win_rate_high matches completed truncated failed "
             "completion_rate truncation_rate request_success_rate declaration_accuracy "
             "average_sets_won average_sets_lost average_set_difference "
-            "average_completed_game_length average_decisions illegal_action_rate "
+            "average_completed_game_length average_decisions average_retained_events "
+            "average_memory_retention illegal_action_rate "
             "timeout_frequency inference_latency_seconds wall_clock_seconds"
         ),
         "system": (
@@ -166,7 +169,8 @@ UPLOADED_METRICS = frozenset(
         "performance": (
             "samples_per_second steps_per_second step_seconds data_seconds forward_seconds "
             "loss_seconds backward_seconds optimizer_seconds epoch_seconds validation_seconds "
-            "rollout_seconds update_seconds decisions_per_second elapsed_seconds eta_seconds"
+            "rollout_seconds update_seconds decisions_per_second transitions_per_second "
+            "games_per_minute bridge_seconds inference_seconds elapsed_seconds eta_seconds"
         ),
         "checkpoints": (
             "size_mb save_seconds step epoch validation_loss created_unix last_step age_seconds "
@@ -203,6 +207,7 @@ UPLOADED_METADATA = frozenset(
         "hardware.cuda resume.parentRunId resume.step resume.epoch resume.checkpoint "
         "precision precisionMode gradientAccumulation effectiveBatchSize maxBatchEvents "
         "lengthBucketing lrSchedule warmupSteps subsetMode maxOptimizerSteps timeBudgetSeconds "
+        "parallelEnvironments bridgeWorkers gamesPerUpdate valueNormalization valueScale "
         "checkpointEverySteps checkpointEverySeconds validationEveryEpochs validationEverySteps "
         "validationCacheReused"
     ).split()

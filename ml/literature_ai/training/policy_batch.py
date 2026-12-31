@@ -25,6 +25,10 @@ from literature_ai.training.imitation import encode_imitation_batch, score_encod
 
 __all__ = ["ActorScores", "FrozenEncodings", "RolloutBatch", "encode_decision", "score_views"]
 
+# Tokens in one Transformer pass without gradients, which bounds its memory use.
+ENCODING_TOKENS = 8_192
+FIXED_TOKENS = 1 + CARD_COUNT
+
 _NO_OWNERS = np.full(CARD_COUNT, -1, dtype=np.int8)
 _NOTHING_UNKNOWN = np.zeros(CARD_COUNT, dtype=bool)
 
@@ -46,6 +50,13 @@ def score_views(
     policy: TrainablePolicy, views: list[EncodedView], device: torch.device
 ) -> list[ActorScores]:
     """Log-probabilities of the legal actions of each decision, in their own order."""
+    width = max(view.history_length for view in views) + FIXED_TOKENS
+    if len(views) > 1 and len(views) * width > ENCODING_TOKENS:
+        middle = len(views) // 2
+        return [
+            *score_views(policy, views[:middle], device),
+            *score_views(policy, views[middle:], device),
+        ]
     batch = collate_demonstrations(views, device, pin_memory=False)
     with torch.no_grad():
         encoded = encode_imitation_batch(policy, batch)
@@ -57,11 +68,6 @@ def score_views(
         for row, view in enumerate(views)
         if view.demonstration is not None
     ]
-
-
-# Tokens in one Transformer pass without gradients, which bounds its memory use.
-ENCODING_TOKENS = 8_192
-FIXED_TOKENS = 1 + CARD_COUNT
 
 
 def _view_key(view: EncodedView) -> bytes:

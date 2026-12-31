@@ -134,6 +134,59 @@ def _apply_difficulty(agent: LiteratureAgent, rating: int) -> None:
     agent.memory = SeatMemory(agent.seat_id, agent.difficulty, agent.seed, agent.memory.config)
 
 
+def _frozen_policy(
+    checkpoint: str | None,
+    device: torch.device,
+    cache: dict[str, TrainablePolicy] | PolicyCache,
+) -> TrainablePolicy:
+    if checkpoint is None:
+        raise ContractError("checkpoint opponent is missing a path")
+    if isinstance(cache, PolicyCache):
+        frozen = cache.get(checkpoint)
+        if frozen is None:
+            frozen = load_frozen_policy(checkpoint, device)
+            cache.put(checkpoint, frozen)
+        cache.pin(checkpoint)
+        return frozen
+    if checkpoint not in cache:
+        cache[checkpoint] = load_frozen_policy(checkpoint, device)
+    return cache[checkpoint]
+
+
+def match_controllers(
+    assignment: dict[str, OpponentSpec],
+    ratings: dict[str, int],
+    current_policy: TrainablePolicy,
+    cache: dict[str, TrainablePolicy] | PolicyCache,
+    device: torch.device,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Controllers, and the seats that a generator policy plays in the engine process."""
+    controllers: dict[str, Any] = {}
+    scripts: dict[str, str] = {}
+    for seat, spec in assignment.items():
+        spec.validate()
+        rating = int(ratings[seat])
+        if spec.kind == "heuristic":
+            scripts[seat] = str(spec.policy)
+        elif spec.kind == "random":
+            controllers[seat] = RandomLegalController(seat, rating, spec.opponent_id)
+        elif spec.kind == "current":
+            controllers[seat] = NeuralPolicyController(
+                seat, current_policy, rating, "current", "current", "current", True
+            )
+        else:
+            controllers[seat] = NeuralPolicyController(
+                seat,
+                _frozen_policy(spec.checkpoint, device, cache),
+                rating,
+                spec.opponent_id,
+                spec.policy_version,
+                "checkpoint",
+                False,
+            )
+    return controllers, scripts
+
+
 def build_match_runtime(
     assignment: dict[str, OpponentSpec],
     current_policy: TrainablePolicy,
@@ -145,8 +198,7 @@ def build_match_runtime(
     difficulties: dict[str, int] | None = None,
     allow_zero_current: bool = False,
 ) -> tuple[dict[str, LiteratureAgent], dict[str, Any], set[str]]:
-    agents: dict[str, LiteratureAgent] = {}
-    controllers: dict[str, Any] = {}
+    del seat_rngs
     controlled = current_policy_seats(assignment)
     if not controlled and not allow_zero_current:
         raise ContractError("match assignment has no current-policy seats")
@@ -158,82 +210,30 @@ def build_match_runtime(
         )
         for seat in SEAT_IDS
     }
-    cache = frozen_cache if isinstance(frozen_cache, PolicyCache) else None
-    legacy_cache = None if cache is not None else frozen_cache
-    if cache is not None:
-        cache.unpin_all()
+    if isinstance(frozen_cache, PolicyCache):
+        frozen_cache.unpin_all()
+    controllers, scripts = match_controllers(
+        assignment, ratings, current_policy, frozen_cache, device
+    )
+    if scripts:
+        raise ContractError("heuristic opponents need the parallel collector")
+    agents: dict[str, LiteratureAgent] = {}
     for index, seat in enumerate(SEAT_IDS):
-        spec = assignment[seat]
         rating = int(ratings[seat])
-        if spec.kind == "current":
-            agent = current_agents[seat]
-            _apply_difficulty(agent, rating)
-            agents[seat] = agent
-            controllers[seat] = NeuralPolicyController(
-                seat,
-                current_policy,
-                rating,
-                "current",
-                "current",
-                "current",
-                True,
-            )
+        if assignment[seat].kind == "current":
+            agents[seat] = current_agents[seat]
+            _apply_difficulty(agents[seat], rating)
             continue
-        if spec.kind == "random":
-            agent = LiteratureAgent(
-                seat,
-                rating,
-                config.seed + 100 + index,
-                current_agents["A1"].transformer,
-                current_agents["A1"].actor,
-                current_agents["A1"].critic,
-                current_agents["A1"].config,
-            )
-            controllers[seat] = RandomLegalController(seat, rating, spec.opponent_id)
-            agents[seat] = agent
-            continue
-        agent = LiteratureAgent(
+        shared = getattr(controllers[seat], "policy", current_agents["A1"])
+        agents[seat] = LiteratureAgent(
             seat,
             rating,
             config.seed + 100 + index,
-            current_agents["A1"].transformer,
-            current_agents["A1"].actor,
-            current_agents["A1"].critic,
+            shared.transformer,
+            shared.actor,
+            shared.critic,
             current_agents["A1"].config,
         )
-        if spec.kind == "checkpoint":
-            if spec.checkpoint is None:
-                raise ContractError("checkpoint opponent is missing a path")
-            frozen = None
-            if cache is not None:
-                frozen = cache.get(spec.checkpoint)
-                if frozen is None:
-                    frozen = load_frozen_policy(spec.checkpoint, device)
-                    cache.put(spec.checkpoint, frozen)
-                cache.pin(spec.checkpoint)
-            else:
-                assert legacy_cache is not None
-                if spec.checkpoint not in legacy_cache:
-                    legacy_cache[spec.checkpoint] = load_frozen_policy(spec.checkpoint, device)
-                frozen = legacy_cache[spec.checkpoint]
-            agent.transformer = frozen.transformer
-            agent.actor = frozen.actor
-            agent.critic = frozen.critic
-            controllers[seat] = NeuralPolicyController(
-                seat,
-                frozen,
-                rating,
-                spec.opponent_id,
-                spec.policy_version,
-                "checkpoint",
-                False,
-            )
-            agents[seat] = agent
-            continue
-        if spec.kind == "heuristic":
-            raise ContractError("heuristic agents are not implemented")
-        raise ContractError(f"unsupported opponent kind: {spec.kind}")
-    del seat_rngs
     return agents, controllers, controlled
 
 

@@ -138,6 +138,8 @@ RL_FIXED_ON_RESUME = (
     "difficultyBySeat",
     "difficultyDistribution",
 )
+# Settings of these stages that older checkpoints do not have, with what they did.
+RL_DEFAULTS = {"gamesPerUpdate": 1, "valueNormalization": "none", "valueScale": 100.0}
 
 
 def check_resume(
@@ -147,6 +149,10 @@ def check_resume(
     saved, current = payload["trainingConfig"], config.to_dict()
     fixed = FIXED_ON_RESUME + (RL_FIXED_ON_RESUME if config.stage in RL_STAGES else ())
     changed = [name for name in fixed if name in saved and saved[name] != current[name]]
+    if config.stage in RL_STAGES:
+        changed += [
+            name for name, old in RL_DEFAULTS.items() if saved.get(name, old) != current[name]
+        ]
     before = ProductionConfig.from_dict(saved.get("production")).to_dict()
     after = current["production"]
     changed += [f"production.{name}" for name in FIXED_PRODUCTION if before[name] != after[name]]

@@ -6,6 +6,7 @@ from literature_ai.contracts.errors import ContractError
 from literature_ai.contracts.seats import SEAT_IDS
 from literature_ai.training.returns import interval_discounted_reward, seat_decision_windows
 from literature_ai.training.rollout_buffer import DecisionRecord, RolloutBuffer
+from literature_ai.training.value_normalization import ValueNormalizer
 
 
 def generalized_advantage_estimation(
@@ -47,7 +48,10 @@ def compute_rollout_advantages(
     buffer: RolloutBuffer,
     gamma: float,
     gae_lambda: float,
+    normalizer: ValueNormalizer | None = None,
 ) -> tuple[list[DecisionRecord], np.ndarray, np.ndarray]:
+    """Advantages and returns in reward units. The buffer holds raw critic predictions."""
+    scale = normalizer or ValueNormalizer()
     records: list[DecisionRecord] = []
     advantages: list[float] = []
     returns: list[float] = []
@@ -66,7 +70,7 @@ def compute_rollout_advantages(
             )
             for _record, start, end in windows
         ]
-        values = [record.old_value for record in seat_records]
+        values = [scale.denormalize(record.old_value) for record in seat_records]
         steps = [max(end - start, 1) for _record, start, end in windows]
         if buffer.terminated and not buffer.truncated:
             bootstrap = 0.0
@@ -75,7 +79,7 @@ def compute_rollout_advantages(
                 raise ContractError(
                     "nonterminal rollout boundary is missing a seat bootstrap value"
                 )
-            bootstrap = buffer.bootstrap_values[seat_id]
+            bootstrap = scale.denormalize(buffer.bootstrap_values[seat_id])
         seat_advantages, seat_returns = generalized_advantage_estimation(
             rewards,
             values,

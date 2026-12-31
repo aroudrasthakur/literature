@@ -9,6 +9,14 @@ from typing import Any
 from literature_ai.contracts.errors import ContractError
 
 SUPPORTED_OPPONENT_KINDS = ("current", "checkpoint", "random", "heuristic")
+# Policies of the dataset generator, which plays them inside the engine process.
+RANDOM_POLICY = "random-legal"
+HEURISTIC_POLICIES = (
+    "heuristic-basic",
+    "heuristic-balanced",
+    "heuristic-bold",
+    "heuristic-cautious",
+)
 
 
 @dataclass
@@ -19,12 +27,14 @@ class OpponentSpec:
     difficulty: int = 100
     weight: float = 1.0
     policy_version: str = "unspecified"
+    # The generator policy of a heuristic opponent.
+    policy: str | None = None
 
     def validate(self) -> None:
         if self.kind not in SUPPORTED_OPPONENT_KINDS:
             raise ContractError(f"unsupported opponent kind: {self.kind}")
-        if self.kind == "heuristic":
-            raise ContractError("heuristic agents are not implemented")
+        if self.kind == "heuristic" and self.policy not in HEURISTIC_POLICIES:
+            raise ContractError(f"heuristic opponents need a policy from {HEURISTIC_POLICIES}")
         if self.kind == "checkpoint" and not self.checkpoint:
             raise ContractError("checkpoint opponents require a checkpoint path")
         if self.difficulty < 0 or self.difficulty > 100:
@@ -106,6 +116,7 @@ class OpponentPopulation:
                     "difficulty": member.difficulty,
                     "weight": member.weight,
                     "policyVersion": member.policy_version,
+                    **({"policy": member.policy} if member.policy else {}),
                 }
                 for member in self.members
             ],
@@ -131,6 +142,7 @@ class OpponentPopulation:
                     difficulty=int(item.get("difficulty", 100)),
                     weight=float(item.get("weight", 1.0)),
                     policy_version=str(item.get("policyVersion", "unspecified")),
+                    policy=item.get("policy"),
                 )
             )
         return population

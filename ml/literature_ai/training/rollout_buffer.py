@@ -90,7 +90,8 @@ class RolloutBuffer:
         self.match_difficulties: dict[str, int] = {}
         self.public_log: list[dict[str, Any]] = []
         self.retained_memory_sizes: dict[str, int] = {}
-        self.forgetting_passes: dict[str, int] = {}
+        # Share of the public events that a seat still remembers at the end.
+        self.memory_retention: dict[str, float] = {}
 
     @property
     def transition_count(self) -> int:
